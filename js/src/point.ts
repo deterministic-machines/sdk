@@ -48,8 +48,6 @@ export type WatchInput = ApiWatchPoint | string;
 
 export interface SeekOptions extends CallOptions {
   atNs?: number;
-  thread?: number;
-  event?: number;
   watch?: readonly WatchInput[];
 }
 
@@ -69,7 +67,7 @@ export interface DecodedArgument {
 }
 
 export interface StopEvent {
-  kind: "syscall" | "page_fault";
+  kind: "syscall" | "page_fault" | "arrival";
   syscall?: number;
   name?: string;
   args?: string[];
@@ -77,6 +75,7 @@ export interface StopEvent {
   address?: string;
   write?: boolean;
   present?: boolean;
+  rip?: string;
 }
 
 export interface DirEntry {
@@ -220,12 +219,21 @@ function parseStopEvent(at: ApiStopEvent): StopEvent {
       decoded: (at.syscall.decoded ?? []).map(parseDecodedArgument),
     };
   }
-  return {
-    kind: "page_fault",
-    address: at.page_fault.address,
-    write: at.page_fault.write,
-    present: at.page_fault.present,
-  };
+  if ("page_fault" in at) {
+    return {
+      kind: "page_fault",
+      address: at.page_fault.address,
+      write: at.page_fault.write,
+      present: at.page_fault.present,
+    };
+  }
+  if ("arrival" in at) {
+    return {
+      kind: "arrival",
+      rip: at.arrival.rip,
+    };
+  }
+  throw new DvmError(`unexpected stop event shape: ${JSON.stringify(at)}`);
 }
 
 function parseDecodedArgument(item: ApiDecodedArgument): DecodedArgument {

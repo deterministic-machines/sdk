@@ -73,6 +73,7 @@ class StopEvent:
     address: Optional[str] = None
     write: Optional[bool] = None
     present: Optional[bool] = None
+    rip: Optional[str] = None
 
     @classmethod
     def from_api(cls, payload: Mapping[str, Any]) -> StopEvent:
@@ -95,6 +96,9 @@ class StopEvent:
                 write=bool(fault["write"]),
                 present=bool(fault["present"]),
             )
+        if "arrival" in payload:
+            arrival = payload["arrival"]
+            return cls(kind="arrival", rip=str(arrival["rip"]))
         raise ValueError(f"unexpected stop event shape: {payload!r}")
 
 

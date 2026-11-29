@@ -97,9 +97,11 @@ scope end if still active. A stopped sandbox cannot be sought.
   is the server's answer frames. For a supplied program, dvm combines
   its stdout and stderr in `stdout`; `stderr` is dvm's own diagnostics.
 - `pause`, `resume` and `stop` act on an active sandbox.
-- `seek(at_ns=None, thread=None, event=None, watch=None)` returns a
-  `SandboxPoint` with metadata (`ns`, `thread`, `process`, `operations`,
-  `event`, `at`, `stats`), `step(watch=None)` (returning `None` after the
+- `seek(at_ns=None, watch=None)` seeks to a recording time in nanoseconds or
+  to the end (pass a stop's `ns` / `recording_ns` to seek back to it) and
+  returns a `SandboxPoint` with metadata (`ns`, `thread`, `process`,
+  `operations`, `event`, `at` — `"syscall"`, `"page_fault"`, or `"arrival"`
+  with `rip` — and `stats`), `step(watch=None)` (returning `None` after the
   last event), `stat(path, follow_symlinks=True)`, `list_dir(path)`, and
   `read_file(path)`. Resources are released automatically when idle and
   restored transparently if queried again.

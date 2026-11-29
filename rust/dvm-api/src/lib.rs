@@ -118,6 +118,8 @@ mod typescript_tests {
             "export type Me = ",
             "export type SandboxRequest = ",
             "export type SandboxAnswer = ",
+            r#"export type SeekTarget = { "kind": "end" } | { "kind": "at_ns", ns: number, };"#,
+            r#"{ "arrival": { rip: string, } }"#,
         ] {
             assert!(written.contains(declaration), "{declaration}");
         }

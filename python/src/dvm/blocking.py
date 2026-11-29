@@ -171,17 +171,9 @@ class Sandbox:
         self,
         *,
         at_ns: Optional[int] = None,
-        thread: Optional[int] = None,
-        event: Optional[int] = None,
         watch: Optional[Sequence[Any]] = None,
     ) -> SandboxPoint:
-        return SandboxPoint(
-            _run(
-                self._sandbox.seek(
-                    at_ns=at_ns, thread=thread, event=event, watch=watch
-                )
-            )
-        )
+        return SandboxPoint(_run(self._sandbox.seek(at_ns=at_ns, watch=watch)))
 
     def close(self) -> None:
         _run(self._sandbox.close())
