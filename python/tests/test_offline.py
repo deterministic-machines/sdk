@@ -133,9 +133,16 @@ def test_seek_step_and_files():
             target = body["target"]
             if target["kind"] == "at_ns":
                 return httpx.Response(200, json=stop(7, 10, target["ns"], "openat"))
-            if target["kind"] == "event":
-                return httpx.Response(200, json=stop(target["thread"], target["event"], 500, "openat"))
-            return httpx.Response(200, json=stop(7, 99, 999, "exit_group"))
+            arrival = {
+                "thread": 7,
+                "process": 1,
+                "operations": 99,
+                "event": 99,
+                "recording_ns": 999,
+                "at": {"arrival": {"rip": "0x401234"}},
+                "stats": {"syscalls": 99},
+            }
+            return httpx.Response(200, json=arrival)
         if path == "/api/sandboxes/5/points/step":
             step_calls += 1
             body = json.loads(request.content)
@@ -173,13 +180,14 @@ def test_seek_step_and_files():
         entries = await p1.list_dir("/etc")
         assert entries[0].raw_name == b"hosts"
         assert await p1.read_file("/etc/hosts") == b"hello"
-        with pytest.raises(ValueError):
-            await sandbox.seek(at_ns=1, thread=1, event=1)
-        with pytest.raises(ValueError):
-            await sandbox.seek(thread=1)
+        end = await sandbox.seek()
+        assert (end.at.kind, end.at.rip) == ("arrival", "0x401234")
 
     asyncio.run(run())
-    assert [entry["target"] for entry in seeks] == [{"kind": "at_ns", "ns": 500}]
+    assert [entry["target"] for entry in seeks] == [
+        {"kind": "at_ns", "ns": 500},
+        {"kind": "end"},
+    ]
 
 
 def test_idempotent_calls_retry_transient_failures_and_preserve_offsets():

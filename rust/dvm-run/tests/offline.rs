@@ -269,7 +269,10 @@ fn sample_stop(thread: u64, event: u64, ns: u64, name: &str) -> DvmStop {
 #[tokio::test]
 async fn seek_step_and_files_use_stateless_point_routes() {
     use axum::extract::Query;
+    use std::sync::Mutex;
 
+    let seeks = Arc::new(Mutex::new(Vec::<SeekSandbox>::new()));
+    let recorded_seeks = seeks.clone();
     let step_calls = Arc::new(AtomicUsize::new(0));
     let step_count = step_calls.clone();
 
@@ -280,13 +283,25 @@ async fn seek_step_and_files_use_stateless_point_routes() {
         )
         .route(
             "/api/sandboxes/1/points/seek",
-            post(|Json(body): Json<SeekSandbox>| async move {
-                match body.target {
-                    SeekTarget::AtNs { ns } => Json(sample_stop(7, 10, ns, "openat")),
-                    SeekTarget::Event { thread, event } => {
-                        Json(sample_stop(thread, event, 500, "openat"))
+            post(move |Json(body): Json<SeekSandbox>| {
+                let recorded_seeks = recorded_seeks.clone();
+                async move {
+                    let target = body.target;
+                    recorded_seeks.lock().unwrap().push(body);
+                    match target {
+                        SeekTarget::AtNs { ns } => Json(sample_stop(7, 10, ns, "openat")),
+                        SeekTarget::End => Json(DvmStop {
+                            thread: 7,
+                            process: 1,
+                            operations: 99,
+                            event: 99,
+                            recording_ns: Some(999),
+                            at: StopEvent::Arrival {
+                                rip: "0x401234".to_owned(),
+                            },
+                            stats: HashMap::from([("syscalls".to_owned(), 99)]),
+                        }),
                     }
-                    SeekTarget::End => Json(sample_stop(7, 99, 999, "exit_group")),
                 }
             }),
         )
@@ -371,6 +386,23 @@ async fn seek_step_and_files_use_stateless_point_routes() {
     assert_eq!(stat.size, 5);
     assert_eq!(p1.list_dir("/etc").await.unwrap()[0].name, "hosts");
     assert_eq!(p1.read_file("/etc/hosts").await.unwrap(), b"hello");
+
+    let end = sbx.seek_end().await.unwrap();
+    assert_eq!(
+        end.at(),
+        &StopEvent::Arrival {
+            rip: "0x401234".to_owned(),
+        }
+    );
+    let recorded = seeks.lock().unwrap();
+    assert_eq!(
+        recorded.iter().map(|s| s.target).collect::<Vec<_>>(),
+        vec![SeekTarget::AtNs { ns: 500 }, SeekTarget::End]
+    );
+    assert_eq!(
+        dvm_run::api::WatchPoints::from(recorded[0].watches.clone()).as_slice(),
+        &[WatchPoint::FileSyscalls]
+    );
 }
 
 #[tokio::test(start_paused = true)]

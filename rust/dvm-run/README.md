@@ -108,9 +108,11 @@ cleanup to finish.
   server's answer frames. For a supplied program, dvm merges its
   stdout/stderr in `stdout`; `stderr` is dvm's own diagnostics.
 - `pause`, `resume`, `stop`, `state`, and connecting by id act as before.
-- `seek(target)` (`seek_end()`, `seek_at_ns(ns)`) returns a `SandboxPoint`
-  with metadata (`ns()`, `thread()`, `process()`, `operations()`,
-  `event()`, `at()`, `stats()`), `step()` (returning `None` at exit),
+- `seek(target)` (`seek_end()`, `seek_at_ns(ns)`) seeks to a recording time
+  in nanoseconds or to the end (pass a stop's `ns()` / `recording_ns` to seek
+  back to it) and returns a `SandboxPoint` with metadata (`ns()`, `thread()`,
+  `process()`, `operations()`, `event()`, `at()` — syscall, page fault, or
+  interrupt arrival — and `stats()`), `step()` (returning `None` at exit),
   `stat(path)`, `list_dir(path)`, and `read_file(path)`. Idle backend
   resources are released automatically and restored transparently on the
   next query. API types are in `dvm_run::api`.

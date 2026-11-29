@@ -183,17 +183,8 @@ export class Sandbox implements AsyncDisposable {
   }
 
   async seek(options: SeekOptions = {}): Promise<SandboxPoint> {
-    const { atNs, thread, event, watch, signal } = options;
-    if (atNs !== undefined && (thread !== undefined || event !== undefined)) {
-      throw new DvmError("pass atNs or thread and event, not both");
-    }
-    if ((thread === undefined) !== (event === undefined)) {
-      throw new DvmError("thread and event must be passed together");
-    }
-    let target: ApiSeekTarget;
-    if (atNs !== undefined) target = { kind: "at_ns", ns: atNs };
-    else if (thread !== undefined && event !== undefined) target = { kind: "event", thread, event };
-    else target = { kind: "end" };
+    const { atNs, watch, signal } = options;
+    const target: ApiSeekTarget = atNs !== undefined ? { kind: "at_ns", ns: atNs } : { kind: "end" };
     return seekPoint(this.#calls.connection, this.id, target, watch, signal);
   }
 
