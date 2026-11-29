@@ -42,7 +42,8 @@ export type ApiWatchPoint =
 
 export type ApiSeekTarget =
   | { kind: "end" }
-  | { kind: "at_ns"; ns: number };
+  | { kind: "at_ns"; ns: number }
+  | { kind: "event"; thread: number; event: number };
 
 export type ApiDecodedArgument =
   | { arg: number; path: string; truncated?: boolean }

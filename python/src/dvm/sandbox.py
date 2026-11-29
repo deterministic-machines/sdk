@@ -209,11 +209,20 @@ class AsyncSandbox:
         self,
         *,
         at_ns: Optional[int] = None,
+        thread: Optional[int] = None,
+        event: Optional[int] = None,
         watch: Optional[Sequence[Any]] = None,
     ) -> AsyncSandboxPoint:
-        target: dict[str, Any] = (
-            {"kind": "at_ns", "ns": at_ns} if at_ns is not None else {"kind": "end"}
-        )
+        if at_ns is not None and (thread is not None or event is not None):
+            raise ValueError("pass at_ns or thread and event, not both")
+        if (thread is None) != (event is None):
+            raise ValueError("thread and event must be passed together")
+        if at_ns is not None:
+            target: dict[str, Any] = {"kind": "at_ns", "ns": at_ns}
+        elif thread is not None and event is not None:
+            target = {"kind": "event", "thread": thread, "event": event}
+        else:
+            target = {"kind": "end"}
         return await seek_point(self._connection, self.id, target, watch)
 
     async def close(self) -> None:

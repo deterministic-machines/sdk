@@ -272,6 +272,10 @@ impl Sandbox {
         self.seek(SeekTarget::AtNs { ns })
     }
 
+    pub fn seek_event(&self, thread: u64, event: u64) -> SeekBuilder {
+        self.seek(SeekTarget::Event { thread, event })
+    }
+
     /// Ends input and waits at scope end, including cancellation. A paused
     /// sandbox or a supplied program is stopped instead.
     pub async fn scope<T>(&self, operation: impl AsyncFnOnce(&Self) -> Result<T>) -> Result<T> {

@@ -48,6 +48,8 @@ export type WatchInput = ApiWatchPoint | string;
 
 export interface SeekOptions extends CallOptions {
   atNs?: number;
+  thread?: number;
+  event?: number;
   watch?: readonly WatchInput[];
 }
 

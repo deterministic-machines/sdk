@@ -290,6 +290,9 @@ async fn seek_step_and_files_use_stateless_point_routes() {
                     recorded_seeks.lock().unwrap().push(body);
                     match target {
                         SeekTarget::AtNs { ns } => Json(sample_stop(7, 10, ns, "openat")),
+                        SeekTarget::Event { thread, event } => {
+                            Json(sample_stop(thread, event, 500, "openat"))
+                        }
                         SeekTarget::End => Json(DvmStop {
                             thread: 7,
                             process: 1,
@@ -387,6 +390,9 @@ async fn seek_step_and_files_use_stateless_point_routes() {
     assert_eq!(p1.list_dir("/etc").await.unwrap()[0].name, "hosts");
     assert_eq!(p1.read_file("/etc/hosts").await.unwrap(), b"hello");
 
+    let back = sbx.seek_event(p2.thread(), p2.event()).await.unwrap();
+    assert_eq!((back.thread(), back.event()), (7, 20));
+
     let end = sbx.seek_end().await.unwrap();
     assert_eq!(
         end.at(),
@@ -397,7 +403,14 @@ async fn seek_step_and_files_use_stateless_point_routes() {
     let recorded = seeks.lock().unwrap();
     assert_eq!(
         recorded.iter().map(|s| s.target).collect::<Vec<_>>(),
-        vec![SeekTarget::AtNs { ns: 500 }, SeekTarget::End]
+        vec![
+            SeekTarget::AtNs { ns: 500 },
+            SeekTarget::Event {
+                thread: 7,
+                event: 20
+            },
+            SeekTarget::End
+        ]
     );
     assert_eq!(
         dvm_run::api::WatchPoints::from(recorded[0].watches.clone()).as_slice(),

@@ -101,9 +101,9 @@ or compile the TypeScript example.
   server's answer frames. A supplied program's stdout and stderr are
   merged into `stdout` by dvm; `stderr` is dvm's own diagnostics.
 - `pause`, `resume`, `stop`, `state`, and `connect` act as before.
-- `seek({ atNs, watch }?)` seeks to a recording time in nanoseconds or to the
-  end (pass a stop's `ns` / `recording_ns` to seek back to it) and returns a
-  `SandboxPoint` (`ns`, `thread`, `process`, `operations`, `event`, `at` —
+- `seek({ atNs, thread, event, watch }?)` seeks to about a recording time in
+  nanoseconds, exactly to a thread's event (pass a stop's `thread` and `event`
+  to seek back to it), or to the end, and returns a `SandboxPoint` (`ns`, `thread`, `process`, `operations`, `event`, `at` —
   `"syscall"`, `"page_fault"`, or `"arrival"` with `rip` — and `stats`),
   `step(options?)` (returning `null` at exit), `stat(path)`,
   `listDir(path)`, and `readFile(path)`. Idle backend resources are
