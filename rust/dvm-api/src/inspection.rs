@@ -151,9 +151,11 @@ impl From<SyscallName> for String {
 pub enum SeekTarget {
     #[default]
     End,
-    AtNs {
-        ns: u64,
-    },
+    /// About where the recording was at this time: progress is sampled a
+    /// millisecond apart.
+    AtNs { ns: u64 },
+    /// Exactly at a thread's event, as a stop names it.
+    Event { thread: u64, event: u64 },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -189,10 +191,9 @@ pub struct DvmStop {
 
 impl DvmStop {
     pub fn seek_target(&self) -> SeekTarget {
-        match self.recording_ns {
-            Some(ns) => SeekTarget::AtNs { ns },
-            None if self.operations == 0 => SeekTarget::AtNs { ns: 0 },
-            None => SeekTarget::End,
+        SeekTarget::Event {
+            thread: self.thread,
+            event: self.event,
         }
     }
 }
@@ -306,7 +307,7 @@ mod tests {
     }
 
     #[test]
-    fn seek_target_only_accepts_end_and_time() {
+    fn seek_target_is_the_end_a_time_or_an_event() {
         assert_eq!(
             serde_json::from_str::<SeekSandbox>("{}").unwrap().target,
             SeekTarget::End
@@ -315,13 +316,18 @@ mod tests {
             serde_json::from_str::<SeekTarget>(r#"{"kind":"at_ns","ns":42}"#).unwrap(),
             SeekTarget::AtNs { ns: 42 }
         );
-        assert!(
-            serde_json::from_str::<SeekTarget>(r#"{"kind":"event","thread":1,"event":2}"#).is_err()
+        assert_eq!(
+            serde_json::from_str::<SeekTarget>(r#"{"kind":"event","thread":1,"event":2}"#).unwrap(),
+            SeekTarget::Event {
+                thread: 1,
+                event: 2
+            }
         );
+        assert!(serde_json::from_str::<SeekTarget>(r#"{"kind":"event","thread":1}"#).is_err());
     }
 
     #[test]
-    fn stop_event_round_trips_arrival_stops_and_derives_seek_target() {
+    fn stop_event_round_trips_arrival_stops_and_seeks_back_to_its_event() {
         let raw = r#"{"thread":2,"process":1,"operations":14,"event":21,"recording_ns":500,"at":{"arrival":{"rip":"0x401234"}},"stats":{"syscalls":9}}"#;
         let stop: DvmStop = serde_json::from_str(raw).unwrap();
         assert_eq!(
@@ -334,14 +340,12 @@ mod tests {
             serde_json::from_str::<DvmStop>(&serde_json::to_string(&stop).unwrap()).unwrap(),
             stop
         );
-        assert_eq!(stop.seek_target(), SeekTarget::AtNs { ns: 500 });
-
-        let mut at_end = stop.clone();
-        at_end.recording_ns = None;
-        assert_eq!(at_end.seek_target(), SeekTarget::End);
-
-        let mut at_start = at_end;
-        at_start.operations = 0;
-        assert_eq!(at_start.seek_target(), SeekTarget::AtNs { ns: 0 });
+        assert_eq!(
+            stop.seek_target(),
+            SeekTarget::Event {
+                thread: 2,
+                event: 21
+            }
+        );
     }
 }

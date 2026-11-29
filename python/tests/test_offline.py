@@ -133,6 +133,10 @@ def test_seek_step_and_files():
             target = body["target"]
             if target["kind"] == "at_ns":
                 return httpx.Response(200, json=stop(7, 10, target["ns"], "openat"))
+            if target["kind"] == "event":
+                return httpx.Response(
+                    200, json=stop(target["thread"], target["event"], 500, "openat")
+                )
             arrival = {
                 "thread": 7,
                 "process": 1,
@@ -180,12 +184,19 @@ def test_seek_step_and_files():
         entries = await p1.list_dir("/etc")
         assert entries[0].raw_name == b"hosts"
         assert await p1.read_file("/etc/hosts") == b"hello"
+        back = await sandbox.seek(thread=p2.thread, event=p2.event)
+        assert (back.thread, back.event) == (7, 20)
         end = await sandbox.seek()
         assert (end.at.kind, end.at.rip) == ("arrival", "0x401234")
+        with pytest.raises(ValueError):
+            await sandbox.seek(at_ns=1, thread=1, event=1)
+        with pytest.raises(ValueError):
+            await sandbox.seek(thread=1)
 
     asyncio.run(run())
     assert [entry["target"] for entry in seeks] == [
         {"kind": "at_ns", "ns": 500},
+        {"kind": "event", "thread": 7, "event": 20},
         {"kind": "end"},
     ]
 

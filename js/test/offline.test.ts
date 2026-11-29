@@ -126,11 +126,12 @@ test("seek, step, and files use stateless point routes", async () => {
     const url = new URL(request.url);
     if (url.pathname === "/api/sandboxes/5/points/seek") {
       const body = (await request.json()) as {
-        target: { kind: string; ns?: number };
+        target: { kind: string; ns?: number; thread?: number; event?: number };
       };
       seeks.push(body);
       const target = body.target;
       if (target.kind === "at_ns") return Response.json(stop(7, 10, target.ns!, "openat"));
+      if (target.kind === "event") return Response.json(stop(target.thread!, target.event!, 500, "openat"));
       return Response.json({
         thread: 7,
         process: 1,
@@ -182,11 +183,15 @@ test("seek, step, and files use stateless point routes", async () => {
   assert.equal((await p1.stat("/etc/hosts", { followSymlinks: false })).size, 5);
   assert.deepEqual((await p1.listDir("/etc"))[0]?.rawName, new TextEncoder().encode("hosts"));
   assert.deepEqual(await p1.readFile("/etc/hosts"), new TextEncoder().encode("hello"));
+  const back = await sandbox.seek({ thread: p2.thread, event: p2.event });
+  assert.deepEqual([back.thread, back.event], [7, 20]);
   const end = await sandbox.seek();
   assert.deepEqual([end.at.kind, end.at.rip], ["arrival", "0x401234"]);
+  await assert.rejects(() => sandbox.seek({ atNs: 1, thread: 1, event: 1 }), DvmError);
+  await assert.rejects(() => sandbox.seek({ thread: 1 }), DvmError);
   assert.deepEqual(
     seeks.map((s) => (s as { target: unknown }).target),
-    [{ kind: "at_ns", ns: 500 }, { kind: "end" }],
+    [{ kind: "at_ns", ns: 500 }, { kind: "event", thread: 7, event: 20 }, { kind: "end" }],
   );
 });
 
