@@ -12,8 +12,6 @@ doesn't promise.
   order across threads, with the same output and exit code.
 - A replay may part from its recording, and says so when it does. A seek
   whose replay failed is refused with `409` and dvm's reason.
-- In the panel, playing a run again to its end says whether its exit code
-  and output match the recording's, or where they first differ.
 
 ## What it doesn't
 
@@ -32,5 +30,5 @@ doesn't promise.
 
 ## What it costs
 
-Playing a run again is free. Replays count toward how many things you have
+Playing a run again is free. Your plan limits how many replays you have
 going at once ([Plans, limits and credit](/concepts/plans/)).

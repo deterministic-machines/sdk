@@ -17,15 +17,19 @@ A sandbox doesn't start on less credit than pays for a minute of it:
 it is refused with `402` and
 `your credit is used up: what's left pays for less than a minute of this sandbox`.
 
+A plan may lift some of this: the [pricing page](https://dvm.run/pricing/)
+says which limits each plan has, and where credit stops nothing.
+
 ## Limits
 
 Your plan sets:
 
-- **how many you have going at once.** Running sandboxes and replays both
-  count. One more is refused with `409`:
+- **how many sandboxes you have going at once**: queued, running or
+  paused. One more is refused with `409`:
   `you have N sandboxes going, the most the <plan> plan allows; stop one first`.
-  A seek beyond it is refused with `409`:
-  `too many timeline seeks in progress; try again in a moment`.
+- **how many replays you have going at once**, counted apart from your
+  sandboxes, up to the same number. A seek that needs one more is refused
+  with `409`: `too many timeline seeks in progress; try again in a moment`.
 - **how large a sandbox may be**, in vCPUs and memory. A larger one is
   refused with `400`:
   `a sandbox on the <plan> plan may have up to <cpus> vCPUs and <memory> MiB`.
