@@ -583,7 +583,7 @@ async fn idempotent_calls_retry_transient_transport_body_and_gateway_errors() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn non_idempotent_posts_retry_only_before_execution_and_controller_503_is_not_retried() {
+async fn non_idempotent_posts_retry_only_before_execution_and_a_503_is_asked_again() {
     use axum::response::IntoResponse;
     use tokio::io::AsyncReadExt;
 
@@ -674,8 +674,8 @@ async fn non_idempotent_posts_retry_only_before_execution_and_controller_503_is_
                     (
                         StatusCode::SERVICE_UNAVAILABLE,
                         Json(serde_json::json!({
-                            "error": "returning",
-                            "message": "still seeking"
+                            "message": "the sandbox is returning to that point",
+                            "stop_error": "returning"
                         })),
                     )
                 }
@@ -697,7 +697,8 @@ async fn non_idempotent_posts_retry_only_before_execution_and_controller_503_is_
     let point = s1.seek_end().await.unwrap();
     assert!(matches!(
         point.stat("/etc/hosts").await,
-        Err(Error::Refused { status: 503, reason }) if reason == "still seeking"
+        Err(Error::Refused { status: 503, reason })
+            if reason == "the sandbox is returning to that point"
     ));
-    assert_eq!(returning.load(Ordering::SeqCst), 1);
+    assert_eq!(returning.load(Ordering::SeqCst), 5);
 }

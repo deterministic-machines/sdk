@@ -264,7 +264,7 @@ def test_idempotent_calls_retry_transient_failures_and_preserve_offsets():
     assert delays == [0.1, 0.25, 2.0, 0.1, 0.1, 0.1]
 
 
-def test_non_idempotent_posts_retry_only_before_execution_and_refusals_do_not_retry(monkeypatch, tmp_path):
+def test_non_idempotent_posts_retry_only_before_execution_and_a_503_is_asked_again(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     delays = []
 
@@ -290,7 +290,9 @@ def test_non_idempotent_posts_retry_only_before_execution_and_refusals_do_not_re
             return httpx.Response(502, text="Bad Gateway")
         if path == "/api/sandboxes/4/fs/stat":
             calls["returning"] += 1
-            return httpx.Response(503, json={"error": "returning", "message": "still seeking"})
+            return httpx.Response(
+                503, json={"message": "the sandbox is returning to that point", "stop_error": "returning"}
+            )
         if path == "/api/sandboxes/5":
             calls["exhaust"] += 1
             raise httpx.ConnectTimeout("timed out", request=request)
@@ -307,7 +309,7 @@ def test_non_idempotent_posts_retry_only_before_execution_and_refusals_do_not_re
         with pytest.raises(ApiError) as gateway:
             await AsyncSandbox(connection, {"id": 3, "spec": {"name": "c"}}).pause()
         assert gateway.value.status == 502
-        with pytest.raises(ApiError, match="still seeking") as returning:
+        with pytest.raises(ApiError, match="returning to that point") as returning:
             await connection.json("GET", "/sandboxes/4/fs/stat")
         assert returning.value.status == 503
         with pytest.raises(NetworkError):
@@ -315,8 +317,8 @@ def test_non_idempotent_posts_retry_only_before_execution_and_refusals_do_not_re
         await connection.close()
 
     asyncio.run(run())
-    assert calls == {"pause_connect": 3, "pause_read": 1, "pause_502": 1, "returning": 1, "exhaust": 5}
-    assert delays == [0.1, 5.0, 0.1, 0.25, 0.5, 1.0]
+    assert calls == {"pause_connect": 3, "pause_read": 1, "pause_502": 1, "returning": 5, "exhaust": 5}
+    assert delays == [0.1, 5.0, 0.1, 0.25, 0.5, 1.0, 0.1, 0.25, 0.5, 1.0]
 
     login_calls = 0
 
