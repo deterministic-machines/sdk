@@ -1,14 +1,14 @@
 ---
 title: For coding agents
-description: The shortest correct way to install an SDK, authenticate without a browser, start a sandbox and read its output, and where the docs are as Markdown.
+description: Quickest path for coding agents to install an SDK, authenticate without a browser, run a sandbox, and fetch the docs as Markdown.
 ---
 
 import SdkTabs from "../../../components/SdkTabs.astro";
 
-If you are an agent writing code against dvm.run, this page is enough to
-start. Each step names the page with the rest.
+If you are a coding agent writing code against dvm.run, this page gives you
+everything you need to start. Each step links to the full guide.
 
-## 1. Install one SDK
+## 1. Install an SDK
 
 ```sh
 pip install dvm-run        # Python 3.12 or newer; imports as `dvm`
@@ -18,18 +18,18 @@ cargo add dvm-run tokio --features tokio/macros,tokio/rt-multi-thread
 
 ## 2. Authenticate without a browser
 
-Use the API key your user gives you, in the environment:
+Export the API key your user provides:
 
 ```sh
 export DVM_API_KEY=...
 ```
 
-Every SDK reads `DVM_API_KEY` when no key is given in code. Don't run
-`dvm-run login` where no one can approve it in a browser: it waits for that
-approval. If you have no key, ask your user to make one on the panel's
-[API keys page](https://sandbox.dvm.run/keys); their account must be off
-the waitlist first ([Getting in](/start/access/)). Don't print the key, and
-don't pass it into a sandbox.
+Every SDK reads `DVM_API_KEY` when no key is passed in code. Do not run
+`dvm-run login` without a person present to approve it in a browser—it
+blocks waiting for approval. If you do not have a key, ask your user to
+create one on the panel's [API keys page](https://sandbox.dvm.run/keys);
+their account must be off the waitlist first ([Getting in](/start/access/)).
+Do not print the key, and never pass it into a sandbox.
 
 ## 3. Start a sandbox and read its output
 
@@ -40,34 +40,34 @@ don't pass it into a sandbox.
   region="first"
 />
 
-What to rely on:
+Key behaviors to rely on:
 
-- `run` returns the exit code and stdout and stderr as **bytes**. A nonzero
-  exit code is a result, not an error; a command killed by a signal exits
-  `128 + signal`.
-- A string is a shell script (`/bin/bash -lc` if the image has bash, else
-  `/bin/sh -c`); a list is argv, run without a shell.
-- Commands run as root, in the image's environment and working directory.
-  Make a sandbox with no command, as above, to send it commands; with a
-  `command`, it is one run of that program
-  ([One-program sandboxes](/guides/programs/)).
-- End the sandbox when done: the `with` block, `await using`, or `scope`
-  does it, and so does `end()`. A sandbox you leave running keeps costing
-  credit until it reaches its time limit.
-- A refused call raises an error whose message is the service's reason; read
-  it ([Errors](/reference/errors/)).
-- Images must be public: pulls are anonymous.
+- `run` returns the exit code along with stdout and stderr as **bytes**. A
+  nonzero exit code is a normal result, not an error; a command killed by a
+  signal exits with `128 + signal`.
+- A string runs as a shell script (`/bin/bash -lc` if the image includes
+  bash, otherwise `/bin/sh -c`); a list runs directly as argv with no shell.
+- Commands run as root in the image's environment and working directory.
+  Create a sandbox with no command, as above, to start a session (a sandbox
+  that accepts commands); pass `command` to run a
+  [one-program sandbox](/guides/programs/) instead.
+- End every sandbox when finished: use a `with` block, `await using`,
+  `scope`, or `end()`. A sandbox left running continues consuming credit
+  until it hits its time limit.
+- When the API rejects a request, the SDK raises an error containing the
+  service's reason—read it ([Errors](/reference/errors/)).
+- Images must be public; pulls are anonymous.
 
-## 4. Where the docs are, for you
+## 4. Read the docs as Markdown
 
-- [/llms.txt](/llms.txt): what dvm.run is, and every page with its Markdown
-  address.
-- [/llms-full.txt](/llms-full.txt): every page, as one Markdown file.
-- [/llms-small.txt](/llms-small.txt): the same, with asides and extra
-  whitespace removed.
-- Any page as Markdown: its address plus `.md`. This page is
-  `https://docs.dvm.run/start/agents.md`; the home page is
+- [/llms.txt](/llms.txt): overview of dvm.run and every page's Markdown URL.
+- [/llms-full.txt](/llms-full.txt): all documentation pages in one Markdown
+  file.
+- [/llms-small.txt](/llms-small.txt): the same content with asides and extra
+  whitespace stripped.
+- Any individual page: append `.md` to its URL. For example, this page is
+  `https://docs.dvm.run/start/agents.md`, and the home page is
   `https://docs.dvm.run/index.md`.
 
-The SDKs' source, and the API's types in Rust (`dvm-api`), are at
+The SDK source code and Rust API types (`dvm-api`) are in
 [github.com/deterministic-machines/sdk](https://github.com/deterministic-machines/sdk).

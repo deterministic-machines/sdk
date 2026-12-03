@@ -1,16 +1,20 @@
 ---
 title: Environment and secrets
-description: Environment variables for a whole sandbox or one command, and what happens to a secret you pass in - it becomes part of the recording.
+description: Set environment variables for a sandbox or a single command, and understand how secrets are stored in recordings.
 ---
 
 import SdkTabs from "../../../components/SdkTabs.astro";
 import { Aside } from "@astrojs/starlight/components";
 
-## Variables
+Use this page to pass environment variables to a whole sandbox or to an
+individual command, and to handle secrets safely given that every run is
+recorded.
 
-`env` on a sandbox adds variables to the image's for every process in it.
-`env` on a command adds to the sandbox's for that command alone, and
-replaces any of the same name.
+## Environment variables
+
+Setting `env` on a sandbox adds variables to the image's environment for
+every process inside it. Setting `env` on a command adds variables for that
+command alone, overriding any sandbox variable with the same name.
 
 <SdkTabs
   python="python/examples/environment.py"
@@ -19,31 +23,31 @@ replaces any of the same name.
   region="environment"
 />
 
-A sandbox's variable names are letters, digits and `_`, not starting with
-a digit, each named once. Names and values can't hold a NUL byte. A
-command's names can't be empty or hold `=`.
+Sandbox variable names must contain only letters, digits, and `_`, cannot
+start with a digit, and must be unique. Names and values cannot contain a
+NUL byte. Command variable names cannot be empty or contain `=`.
 
-The sandbox's spec, returned when you make or fetch it, lists its
-variables with their values.
+The sandbox's spec, returned when you create or fetch the sandbox, includes
+its sandbox-level environment variables and their values.
 
 ## Secrets
 
 <Aside type="danger" title="A secret becomes part of the recording">
-Whatever you pass into a sandbox is kept: in the sandbox's spec, which the
-API and the panel show, and in its recording. A variable, a command's
-arguments, its stdin and the files you write are all in the recording, and
-the files can be read back at any point of the run. What a program reads from the network, or any private data it fetches, is
-recorded too.
+Everything you pass into a sandbox is stored—in the sandbox's spec (visible
+through the API and the panel) and in its recording. Environment variables,
+command arguments, stdin, and written files all enter the recording, and
+files can be read back at any point in the run. Data the program reads from
+the network, including private data it fetches, is recorded as well.
 
-Give a sandbox only secrets you can revoke: a key or token made for it,
-with the least access it needs, revoked once the run is done. Never pass
-your dvm.run API key into a sandbox.
+Give a sandbox only revocable secrets: a key or token scoped to the minimum
+access needed, revoked once the run finishes. Never pass your dvm.run API
+key into a sandbox.
 </Aside>
 
-If a command needs a secret, pass it to that command alone, from your own
-environment, rather than to the whole sandbox: then it isn't in the
-sandbox's spec. It is still kept with the commands you sent, and in the
-recording.
+When a single command needs a secret, pass it to that command from your own
+environment instead of setting it on the whole sandbox. That keeps it out of
+the sandbox's spec, though it is still stored with the commands you sent and
+in the recording.
 
 <SdkTabs
   python="python/examples/environment.py"
@@ -52,6 +56,6 @@ recording.
   region="secret"
 />
 
-You can delete a sandbox in the panel, which deletes its record, its
-output and its recording. What dvm.run keeps, and for how long, is in its
-[privacy policy](https://dvm.run/privacy/).
+Deleting a sandbox in the panel deletes its record, output, and recording.
+See the [privacy policy](https://dvm.run/privacy/) for what dvm.run retains
+and for how long.

@@ -1,12 +1,13 @@
 ---
 title: Errors
-description: Each status dvm.run refuses with, what it means, and what each SDK raises for it.
+description: HTTP error statuses returned by dvm.run, what each means, and how each SDK surfaces them.
 ---
 
-A refusal is an HTTP status and a JSON body whose `message` says why. The
-SDKs raise it with that message: `ApiError.message` in Python,
-`ApiError.reason` in TypeScript, and the `reason` of `dvm_run::Error` in
-Rust. A program's exit code is never an error.
+When dvm.run rejects a request, it returns an HTTP status code and a JSON
+body with a `message` field explaining why. Each SDK surfaces that text on
+its error: `ApiError.message` in Python, `ApiError.reason` in TypeScript,
+and the `reason` of `dvm_run::Error` in Rust. A program's exit code is
+never treated as an error.
 
 ## Statuses
 
@@ -19,32 +20,33 @@ Rust. A program's exit code is never an error.
 | `404` | No such sandbox, or not yours (`no sandbox N`); or, at a point of a run, no such file. | `NotFoundError` | `Error::NotFound` |
 | `409` | What you asked can't be done in the state it's in. | `ConflictError` | `Error::Conflict` |
 
-No SDK has a class of its own for `402` or `403`: check the status.
+None of the SDKs defines a dedicated class for `402` or `403`; check the
+status code instead.
 
 ## `409` in detail
 
-- **Too many going**:
+- **Too many active sandboxes:**
   `you have N sandboxes going, the most the <plan> plan allows; stop one first`.
-- **Too many seeks**:
+- **Too many concurrent seeks:**
   `too many timeline seeks in progress; try again in a moment`.
-- **A session's input**: `this sandbox runs a program and takes no input`,
+- **Session input errors:** `this sandbox runs a program and takes no input`,
   `the run has not started yet`, `the run already ended`,
   `input already ended at length N`.
-- **An action on a changed run**:
+- **Concurrent run modification:**
   `run N changed meanwhile; reload it and try <action> again`.
-- **A sandbox that ended**: `sandbox N has ended`. The SDKs raise
-  `SandboxEndedError` (`Error::SandboxEnded`) instead, or
+- **Sandbox already ended:** `sandbox N has ended`. Instead of a conflict
+  error, the SDKs raise `SandboxEndedError` (`Error::SandboxEnded`), or
   `SandboxFailedError` (`Error::SandboxFailed`) with the reason when dvm or
-  the platform ended it.
-- **Inspection**: `sandbox N is still running`,
+  the platform terminated the sandbox.
+- **Inspection errors:** `sandbox N is still running`,
   `sandbox N was stopped before exit`, `sandbox N failed before exit`,
   `… ran on an older dvm than its runner's now: run it again`, or the
   reason a replay failed ([Inspecting a finished run](/guides/inspect/)).
 
-## Inspection's own statuses
+## Inspection statuses
 
-At a point of a run, file and stop refusals also name their kind, as
-`file_error` or `stop_error`:
+When inspecting a point in a run, file and stop errors also report their
+kind as `file_error` or `stop_error`:
 
 | Status | Means |
 | --- | --- |
@@ -72,7 +74,7 @@ At a point of a run, file and stop refusals also name their kind, as
 
 ## Retries
 
-The SDKs try again, after 0.1, 0.25, 0.5 and 1 second, on `408` and `429`,
-and on `502`, `503` and `504` for requests that are safe to send twice.
-A `Retry-After` is honored up to 5 seconds. They wait up to 60 seconds for
-an answer.
+The SDKs retry after 0.1, 0.25, 0.5, and 1 second on `408` and `429`, and
+on `502`, `503`, and `504` for requests that are safe to repeat. A
+`Retry-After` header is honored up to 5 seconds. They wait up to 60 seconds
+for a response.

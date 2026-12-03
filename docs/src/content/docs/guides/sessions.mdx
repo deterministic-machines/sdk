@@ -1,20 +1,20 @@
 ---
 title: Sessions
-description: A sandbox that takes commands - run them, start them and feed them, signal them, move files, and end the session.
+description: Run commands, stream stdin, send signals, transfer files, and end an interactive sandbox session.
 ---
 
 import SdkTabs from "../../../components/SdkTabs.astro";
 import { Aside } from "@astrojs/starlight/components";
 
-A sandbox made with no `command` and no `entrypoint` is a session: it
-takes commands from your code until you end it. Its first process is a
-small server that runs your commands and moves files; the image's own
-program does not run. A sandbox with a command is
-[one run of that program](/guides/programs/) instead.
+A sandbox created without `command` or `entrypoint` is a session—an
+interactive sandbox that accepts commands and file operations until you end
+it. Its first process is the session server instead of the image's default
+program. Pass a command or entrypoint to run a
+[one-program sandbox](/guides/programs/) instead.
 
 ## Run a command
 
-`run` starts a command, sends it its input, and waits for it to finish.
+Call `run` to start a command, send its input, and wait for it to finish.
 
 <SdkTabs
   python="python/examples/sessions.py"
@@ -23,29 +23,28 @@ program does not run. A sandbox with a command is
   region="run"
 />
 
-- **A string is a script**, run by `/bin/bash -lc` if the image has
-  `/bin/bash`, else by `/bin/sh -c`. A list is argv, run with no shell, its
-  program found on `PATH`.
-- **The result** is the exit code, and all of stdout and stderr as bytes.
-  A nonzero exit code is a result, not an error. A command killed by a
-  signal exits `128 + signal`. A program that isn't there exits 127, and
-  one that can't be run exits 126 with the reason on stderr.
-- **Environment.** A command gets the sandbox's environment, with `env`
-  added on top. Without `cwd` it runs in the image's working directory.
-- **User.** Commands run as root unless `user` names another, as
-  `docker exec --user` does: a name or uid, optionally with `:group` or
-  `:gid`, looked up in the image's `/etc/passwd` and `/etc/group`. An
-  unknown user still starts the command, which writes the reason to stderr
-  and exits 126.
-- **Input.** `stdin` is sent, then closed. Without it, the command's input
-  is empty.
+- **Shell vs. argv.** A string runs as a script via `/bin/bash -lc` if the
+  image has `/bin/bash`, or `/bin/sh -c` otherwise. A list runs directly as
+  argv with no shell, finding the executable on `PATH`.
+- **Result.** Returns the exit code plus stdout and stderr as bytes. A
+  nonzero exit code is a result, not an error. A signal-killed command exits
+  with `128 + signal`, a missing executable exits 127, and a non-runnable
+  one exits 126 with the reason on stderr.
+- **Environment and directory.** Commands inherit the sandbox's environment,
+  with `env` overlaid. Without `cwd`, they run in the image's working
+  directory.
+- **User.** Commands run as root unless `user` sets another (same format as
+  `docker exec --user`: name or UID, optionally `:group` or `:gid`, from
+  `/etc/passwd` and `/etc/group`). An unknown user still starts the command,
+  which writes the error to stderr and exits 126.
+- **Input.** `stdin` is sent and closed; without it, input is empty.
 
-Commands in one session run at the same time if you start them so.
+Multiple commands can run concurrently in one session.
 
-## Start a command and talk to it
+## Start and interact with a command
 
-`start` returns once the command has started, with a handle. Without
-`stdin`, its input stays open for you: write to it, then close it.
+Call `start` to launch a command and get a handle once it starts. Without
+`stdin`, input stays open so you can write and close it later.
 
 <SdkTabs
   python="python/examples/sessions.py"
@@ -54,16 +53,15 @@ Commands in one session run at the same time if you start them so.
   region="start"
 />
 
-- `write_stdin` queues bytes and returns without waiting for the command
-  to read them.
-- `signal(n)` sends signal `n`, from 1 to 64, to the command's whole
-  process group. No answer comes back; the exit code says what happened.
-- `wait` gives the same result as `run`. The output is collected as it
-  comes, so a command that writes a lot holds it all in memory until then.
+- `write_stdin` queues bytes without waiting for the command to read them.
+- `signal(n)` sends signal `n` (1 to 64) to the command's process group. The
+  server sends no response; check the exit code.
+- `wait` returns the same result as `run`. Output buffers in memory as it
+  arrives until collected.
 
-## Move files
+## Read and write files
 
-`write_file` writes a whole file, and `read_file` reads one, as bytes.
+Call `write_file` to write a file and `read_file` to read one, as bytes.
 
 <SdkTabs
   python="python/examples/sessions.py"
@@ -72,22 +70,21 @@ Commands in one session run at the same time if you start them so.
   region="files"
 />
 
-- A new file's mode is `0o644` unless you give one, less the umask. An
-  existing file keeps its mode.
-- The parent directory must exist: none is made.
-- A write isn't atomic. One that fails partway can leave part of the file.
-- `read_file` reads a regular file. A directory or a missing file is
-  refused with the reason.
-- A relative path starts from the image's working directory.
+- New files get mode `0o644` minus the umask unless you pass a mode;
+  existing files keep their mode.
+- The parent directory must exist; none is created.
+- Writes are not atomic; a failed write can leave a partial file.
+- `read_file` reads regular files only; directories and missing files fail
+  with the reason.
+- Relative paths start from the image's working directory.
 
-To read files once the sandbox has ended, use a point in its recording
+To read files after exit, seek to a point (a recorded moment in the run)
 ([Inspecting a finished run](/guides/inspect/)).
 
 ## End the session
 
-`end` ends the session's input and waits for the sandbox to exit. Commands
-still running are killed. It returns the sandbox's exit code: 0 once the
-server has stopped.
+Call `end` to close session input and wait for exit. Running commands are
+killed. Returns the sandbox's exit code (0 once the session server stops).
 
 <SdkTabs
   python="python/examples/sessions.py"
@@ -96,26 +93,26 @@ server has stopped.
   region="end"
 />
 
-Resume a paused sandbox before you end it, or stop it instead. The `with`
-block, `await using` or `scope` does this for you
+Resume a paused sandbox before ending it, or stop it instead. A `with`
+block, `await using`, or `scope` handles cleanup automatically
 ([Python](/sdks/python/), [TypeScript](/sdks/typescript/),
 [Rust](/sdks/rust/)).
 
-Only a sandbox that exited, as `end` makes it, can be inspected. A
-sandbox that was stopped can't.
+Only sandboxes that exited cleanly (via `end`) can be inspected. Stopped
+sandboxes cannot.
 
 <Aside type="caution">
-A session's input is part of its recording. Every command, its arguments,
-its environment, its stdin and every file you write are kept in the
-recording, and read back by anyone who can inspect it.
+A session's input becomes part of its recording. Every command, its
+arguments, environment, stdin, and every file you write are stored in the
+recording and readable by anyone who can inspect it.
 </Aside>
 
 ## Pause, resume, stop
 
-These work on any sandbox; [One-program sandboxes](/guides/programs/)
-shows them.
+These controls work on any sandbox; see
+[One-program sandboxes](/guides/programs/).
 
-- `pause` holds the sandbox where it is; `resume` lets it go on.
-- `stop` ends it at once. A stopped sandbox can't be inspected.
-- `state` says where it is: `queued`, `running`, `paused`, then `exited`
-  with its exit code, `stopped`, or `failed` with the reason.
+- `pause` freezes the sandbox; `resume` continues it.
+- `stop` terminates it immediately. Stopped sandboxes cannot be inspected.
+- `state` returns `queued`, `running`, or `paused`, then `exited` (with exit
+  code), `stopped`, or `failed` (with reason).

@@ -1,12 +1,12 @@
 ---
 title: TypeScript reference
-description: Every class and call of the dvm-run npm package, as it exports them.
+description: API reference for every class, method, and type exported by the dvm-run npm package.
 ---
 
-Written from the package's source (`js/src`), version 0.3.0. It is written
-by hand, not generated: the TypeDoc plugin for this site doesn't support
-the TypeScript 7 the package is built with. Every call takes, last, an
-options object with an `AbortSignal` as `signal`.
+Reference for every export of the package (version 0.3.0), written by hand
+from `js/src` because this site's TypeDoc plugin does not support the
+TypeScript 7 version the package builds with. Every async call accepts a
+trailing options object with an `AbortSignal` under `signal`.
 
 ## `Sandbox`
 
@@ -43,9 +43,9 @@ options object with an `AbortSignal` as `signal`.
 | `.listDir(path)` | `DirEntry[]` | |
 | `.stat(path, options?)` | `FileStat` | Options: `followSymlinks`, true unless given. |
 
-`watch` is a list of `"syscall"`, `"syscall:<name>"`, `"file-syscalls"`,
-`"socket-syscalls"`, `"processes"`, `"page-fault"` (each `-` may be `_`),
-or the API's own objects.
+`watch` accepts a list of watch points—`"syscall"`, `"syscall:<name>"`,
+`"file-syscalls"`, `"socket-syscalls"`, `"processes"`, or `"page-fault"`
+(hyphens `-` and underscores `_` are interchangeable)—or raw API objects.
 
 ## `Command`
 
@@ -70,16 +70,21 @@ or the API's own objects.
 
 Also exported: `SandboxOptions`, `ClientOptions`, `CallOptions`,
 `CommandOptions`, `WriteFileOptions`, `SeekOptions`, `StepOptions`,
-`StatOptions`, `WatchInput`, `NetworkMode`, `RunKind`.
+`StatOptions`, `WatchInput`, `NetworkMode`, and `RunKind`.
 
 ## Errors
 
-`DvmError`, and under it `NetworkError`; `ApiError` (`status`, `reason`)
-and its `InvalidRequestError`, `AuthenticationError`, `NotFoundError`,
-`ConflictError`; `SandboxEndedError` (`sandboxId`, `state`) and its
-`SandboxFailedError` (`reason`). See [Errors](/reference/errors/).
+All errors inherit from `DvmError`:
+
+- `NetworkError`
+- `ApiError` (`status`, `reason`), with subclasses `InvalidRequestError`,
+  `AuthenticationError`, `NotFoundError`, and `ConflictError`
+- `SandboxEndedError` (`sandboxId`, `state`), with subclass
+  `SandboxFailedError` (`reason`)
+
+See [Errors](/reference/errors/) for details.
 
 ## Command line
 
-`npx dvm-run login [--api-url URL] [--no-browser]`
+Run `npx dvm-run login [--api-url URL] [--no-browser]`
 ([Getting in](/start/access/)).

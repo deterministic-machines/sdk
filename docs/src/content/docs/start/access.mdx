@@ -1,46 +1,48 @@
 ---
 title: Getting in
-description: Sign in with GitHub, wait to be let in, then get an API key from the panel or from a terminal.
+description: Sign in with GitHub, leave the waitlist, and set an API key from the panel or a terminal.
 ---
 
 import { Steps, Tabs, TabItem, Aside } from "@astrojs/starlight/components";
 
+Follow these steps to set up an account and authenticate the SDKs.
+
 <Steps>
 
-1. **Sign in.** Open [sandbox.dvm.run](https://sandbox.dvm.run/), the panel,
-   and sign in with GitHub. An account is one person.
+1. **Sign in.** Open [sandbox.dvm.run](https://sandbox.dvm.run/) (the panel)
+   and sign in with GitHub. Each account is one person.
 
-2. **Wait to be let in.** A new account waits on the waitlist. While it
-   waits, the panel shows that it waits, and you can leave an email address
-   and a line on what you want dvm.run for; with an address, you are told
-   when you are in. Until then, every API call but a few answers
-   `403` with the message `you're on the waitlist: you can use dvm once we let you in`,
-   and you can't make a key.
+2. **Wait for access.** New accounts start on the waitlist. The panel shows
+   your status and lets you leave an email address and a note on your use
+   case; with an email, you are notified when approved. Until then, almost
+   every API call returns `403` with
+   `you're on the waitlist: you can use dvm once we let you in`, and you
+   cannot create an API key.
 
-3. **Get an API key**, in the panel or from a terminal, as below.
+3. **Get an API key** from the panel or a terminal, as below.
 
 </Steps>
 
-Once you're in, your account has credit to start with. What a sandbox
-costs and what each plan allows are on [Plans, limits and credit](/concepts/plans/).
+Approved accounts include starter credit. See
+[Plans, limits and credit](/concepts/plans/) for billing and plan limits.
 
-## A key from the panel
+## Create an API key in the panel
 
-The panel's [API keys page](https://sandbox.dvm.run/keys) makes a key and
-shows it once: copy it then. Give it to the SDK as `DVM_API_KEY`:
+Create a key on the panel's [API keys page](https://sandbox.dvm.run/keys).
+The secret appears once—copy it and export it as `DVM_API_KEY`:
 
 ```sh
 export DVM_API_KEY=...
 ```
 
-Use this where no one is there to approve a login, such as CI or a machine
-an agent runs on.
+Use a panel key where no person can approve a browser login, such as CI or
+an autonomous agent.
 
-## A key from a terminal: `dvm-run login`
+## Log in from a terminal: `dvm-run login`
 
-Each SDK ships a command line, `dvm-run`, whose one command, `login`, gets a
-key for the machine it runs on, approved in your browser, and saves it where
-all three SDKs find it.
+Each SDK ships the `dvm-run` CLI with one command, `login`. It requests a
+key for your machine, opens your browser to approve it, and saves it for all
+three SDKs.
 
 <Tabs syncKey="sdk">
   <TabItem label="Python">
@@ -63,43 +65,51 @@ all three SDKs find it.
   </TabItem>
 </Tabs>
 
-It prints a link and a code, and opens the link in your browser. The page
-there, where you are signed in to the panel, names the machine and shows the
-same code: approve it, and the terminal gets a new key named
-`Login on <machine>`. A login not approved within 10 minutes lapses.
+It prints a URL and verification code, and opens the URL in your browser.
+Confirm the machine name and code on the panel page to approve; the terminal
+receives a key named `Login on <machine>`. Unapproved logins expire after 10
+minutes.
 
-- `--no-browser` only prints the link. Over SSH, open it in any browser
-  where you are signed in.
-- `--api-url URL` logs in to another dvm.run. Without it, `DVM_API_URL`, else
-  `https://sandbox.dvm.run`.
+- `--no-browser` prints the URL only. Over SSH, open it in any signed-in
+  browser.
+- `--api-url URL` targets another dvm.run instance instead of `DVM_API_URL`
+  or `https://sandbox.dvm.run`.
 
-The key is saved in `dvm/credentials.json` under `$XDG_CONFIG_HOME`, else
-under `~/.config`, readable by you alone, by the address it is for. A new
-login for the same address replaces the key saved for it.
+The key is saved in `dvm/credentials.json` under `$XDG_CONFIG_HOME` (or
+`~/.config`), readable only by you and keyed by API URL. Logging in again
+for the same API URL replaces its saved key.
 
 <Aside>
-A login needs someone to approve it in a browser. An agent with no one there
-uses a key you made, as `DVM_API_KEY`.
+Browser login requires human approval. For unattended agents, create a panel
+key and pass it as `DVM_API_KEY`.
 </Aside>
 
-## How an SDK finds its key
+## How SDKs resolve the API URL and key
 
-The address is the one given in code, else `DVM_API_URL`, else
-`https://sandbox.dvm.run`. The key is the one given in code, else
-`DVM_API_KEY`, else the key `dvm-run login` saved for that address. With
-none, the SDK raises an error that says so before it sends anything.
+API URL order:
 
-| | Address and key in code | From the environment |
+1. Passed in code.
+2. `DVM_API_URL`.
+3. `https://sandbox.dvm.run`.
+
+API key order:
+
+1. Passed in code.
+2. `DVM_API_KEY`.
+3. Saved by `dvm-run login` for that API URL.
+
+With no key, the SDK raises an error before sending a request.
+
+| | Passed in code | From the environment |
 | --- | --- | --- |
 | Python | `Sandbox.create(image, api_url=..., api_key=...)`, also on `connect` | any call without them |
 | TypeScript | `Sandbox.create(image, { apiUrl, apiKey })`, also on `connect` | any call without them |
 | Rust | `Client::new(api_url, api_key)` | `Client::from_env()` |
 
-Every request carries the key as `Authorization: Bearer <key>`.
+Every request sends `Authorization: Bearer <key>`.
 
-## Keys
+## How API keys work
 
-A key acts as you: it has no scopes and no expiry, and lasts until you
-revoke it on the API keys page. Only the panel makes and revokes keys; a key
-can't make another. Treat a key as a password, and revoke one you think
-someone else has.
+A key acts as you: no scopes, no expiry, valid until revoked on the API keys
+page. Only the panel creates and revokes keys; a key cannot create another.
+Treat each key as a password, and revoke it if exposed.

@@ -1,16 +1,15 @@
 ---
 title: Python reference
-description: Every class and call of the dvm-run Python package, as dvm exports it.
+description: API reference for every public class and method exported by the dvm-run Python package.
 ---
 
-Written from the package's source (`python/src/dvm`), version 0.3.0. It is
-written by hand, not generated: the package has docstrings but no
-documentation generator that builds into a static site like this one. The
-names below are `dvm.__all__`.
+Written by hand from `python/src/dvm` (version 0.3.0) because the package's
+docstrings are not generated into this static site; covers every symbol in
+`dvm.__all__`.
 
-`Sandbox`, `SandboxPoint` and `Command` block. `AsyncSandbox`,
-`AsyncSandboxPoint` and `AsyncCommand` have the same calls, each a
-coroutine.
+`Sandbox`, `SandboxPoint`, and `Command` are blocking; `AsyncSandbox`,
+`AsyncSandboxPoint`, and `AsyncCommand` provide the same methods as
+coroutines.
 
 ## `Sandbox`
 
@@ -48,9 +47,10 @@ coroutine.
 | `.list_dir(path)` | `list[DirEntry]` | |
 | `.stat(path, *, follow_symlinks=True)` | `FileStat` | |
 
-`watch` is a list of `"syscall"`, `"syscall:<name>"`, `"file-syscalls"`,
-`"socket-syscalls"`, `"processes"`, `"page-fault"` (each `-` may be `_`),
-or the API's own objects as `dict`s.
+`watch` accepts a list of watch points—`"syscall"`, `"syscall:<name>"`,
+`"file-syscalls"`, `"socket-syscalls"`, `"processes"`, or `"page-fault"`
+(hyphens `-` and underscores `_` are interchangeable)—or raw API objects as
+`dict`s.
 
 ## `Command`
 
@@ -75,12 +75,17 @@ or the API's own objects as `dict`s.
 
 ## Errors
 
-`DvmError`, and under it `NetworkError`; `ApiError` (`status`, `message`)
-and its `InvalidRequestError`, `AuthenticationError`, `NotFoundError`,
-`ConflictError`; `SandboxEndedError` (`sandbox_id`, `state`) and its
-`SandboxFailedError` (`reason`). See [Errors](/reference/errors/).
+All exceptions inherit from `DvmError`:
+
+- `NetworkError`
+- `ApiError` (`status`, `message`), with subclasses `InvalidRequestError`,
+  `AuthenticationError`, `NotFoundError`, and `ConflictError`
+- `SandboxEndedError` (`sandbox_id`, `state`), with subclass
+  `SandboxFailedError` (`reason`)
+
+See [Errors](/reference/errors/) for details.
 
 ## Command line
 
-`dvm-run login [--api-url URL] [--no-browser]`, also
-`python -m dvm login` ([Getting in](/start/access/)).
+Run `dvm-run login [--api-url URL] [--no-browser]` or `python -m dvm login`
+([Getting in](/start/access/)).

@@ -1,30 +1,30 @@
 ---
 title: HTTP API
-description: The routes the three SDKs call - making and driving a sandbox, its input and output, and inspecting its run - with their bodies and answers.
+description: HTTP routes called by the SDKs to manage sandboxes, stream session I/O, and inspect runs.
 ---
 
-The SDKs are clients of one HTTP API. You can call it yourself; this page
-lists the routes the SDKs call, and nothing more. The types are in Rust in
-[`dvm-api`](https://docs.rs/dvm-api), and every JSON field below is
-theirs.
+All three SDKs call this HTTP API. Use this page to call it directly; it
+lists only the routes the SDKs use. Rust types live in
+[`dvm-api`](https://docs.rs/dvm-api), and every JSON field below matches
+them.
 
-## Calls
+## Request conventions
 
-- **Address**: `https://sandbox.dvm.run/api`, then the route.
-- **Key**: every route but the login's takes
+- **Base URL:** `https://sandbox.dvm.run/api` plus the route.
+- **API key:** every route except login requires
   `Authorization: Bearer <key>` ([Getting in](/start/access/)).
-- **Bodies** are JSON (`Content-Type: application/json`), except the
-  input route's and the output and file routes' answers, which are raw
-  bytes.
-- **Refusals** are a status and a JSON body with a `message`, which says
-  why in words ([Errors](/reference/errors/)).
-- **Ids**, offsets, versions and seeds are integers below 2<sup>53</sup>.
+- **Bodies:** JSON (`Content-Type: application/json`), except input requests
+  and output/file responses, which are raw bytes.
+- **Errors:** an HTTP error status and a JSON body with `message`
+  ([Errors](/reference/errors/)).
+- **IDs:** IDs, offsets, versions, and seeds are integers below
+  2<sup>53</sup>.
 
 ## Sandboxes
 
 ### `POST /sandboxes`
 
-Makes a sandbox, and answers `201` with it. The body's fields:
+Creates a sandbox and returns `201` with it. Request body fields:
 
 | Field | Type | Left out |
 | --- | --- | --- |
@@ -38,11 +38,11 @@ Makes a sandbox, and answers `201` with it. The body's fields:
 | `environment` | `[{"name": …, "value": …}]` | the image's alone |
 | `network` | `{"mode": "public"}`, `{"mode": "none"}`, or `{"mode": "allowlist", "allow": […]}` | `public` |
 
-With no `command` and no `entrypoint`, it is a
-[session](/guides/sessions/). The ranges are on
-[One-program sandboxes](/guides/programs/).
+Omitting both `command` and `entrypoint` creates a
+[session](/guides/sessions/) (a sandbox that accepts commands). See
+[One-program sandboxes](/guides/programs/) for parameter ranges.
 
-A sandbox, as every route here answers it, has:
+Every sandbox route returns a sandbox object with these fields:
 
 | Field | |
 | --- | --- |
@@ -54,67 +54,65 @@ A sandbox, as every route here answers it, has:
 
 ### `GET /sandboxes/{id}`
 
-The sandbox. With `?newer_than=<version>`, it waits until the run's
-version passes that one, or about 30 seconds pass, then answers: the SDKs
-wait for a state this way. `404` if there is no such sandbox, or it isn't
-yours.
+Returns the sandbox. With `?newer_than=<version>`, waits until the run's
+version passes that value or about 30 seconds elapse (how the SDKs wait for
+state changes). Returns `404` if missing or not yours.
 
 ### `POST /sandboxes/{id}/pause`, `/resume`, `/stop`
 
-Pauses, resumes or stops the run, and answers its `run`. `409` if the run
-can't take that action in the state it's in, such as one that ended.
+Pauses, resumes, or stops the run and returns its `run`. Returns `409` if
+invalid in the current state (such as after ending).
 
 ### `PUT /sandboxes/{id}/network`
 
-Sets where its connections out may go from now on, and answers the
-sandbox. The body is a `network` as above. `409` once the sandbox has
-ended.
+Updates where outbound connections may go and returns the sandbox. Body is a
+`network` object as above. Returns `409` once ended.
 
-## A session's input and output
+## Session input and output
 
-A session is driven by bytes: you append frames to its input, and read its
-answers from its output ([The sandbox protocol](/reference/wire/)).
+Sessions run over byte streams: append frames (a JSON header line plus raw
+payload bytes) to input and read response frames from output
+([The sandbox protocol](/reference/wire/)).
 
 ### `POST /sandboxes/{id}/input?offset=<n>&end=<true|false>`
 
-Appends the raw body (`application/octet-stream`, at most 64 KiB) to the
-input at byte `offset`, counted from the start of the whole input. It
-answers `{"length": <n>, "ended": <bool>}`, the input's length after it.
+Appends the raw body (`application/octet-stream`, max 64 KiB) at byte
+`offset` from the start of input. Returns `{"length": <n>, "ended": <bool>}`.
 
-- An `offset` before the length skips the bytes already there, so you can
-  send a chunk again safely; an offset past the length is refused.
-- `end=true` ends the input with this chunk: the session's server reads to
+- An `offset` below the current length skips already-received bytes (safe
+  to retry); past the length is rejected.
+- `end=true` closes input after this chunk; the session server reads up to
   there and exits.
-- While the sandbox hasn't read what came before, the call waits.
-- `409` for a sandbox running its own program
-  (`this sandbox runs a program and takes no input`), one not started yet,
-  one that ended, or input already ended.
+- Waits while the sandbox has not consumed earlier input.
+- Returns `409` for a one-program sandbox
+  (`this sandbox runs a program and takes no input`), unstarted or ended
+  sandboxes, or already-ended input.
 
 ### `GET /sandboxes/{id}/output?offset=<n>&stderr_offset=<m>`
 
-What the sandbox's first process wrote, after byte `offset` of its stdout
-and `stderr_offset` of its stderr, as one frame
-([Output frames](/reference/wire/#output-frames)). With `offset`, it waits
-for new bytes, up to about 30 seconds; without, it answers at once from
-the start. For a session, stdout is the server's answer frames; for a
-program, its own output.
+Returns bytes written by the first process after stdout `offset` and
+`stderr_offset` as one frame
+([Output frames](/reference/wire/#output-frames)). With `offset`, waits up
+to about 30 seconds for new bytes; without, returns immediately from the
+start. For a session, stdout holds session server response frames; for a
+one-program sandbox, its own output.
 
 ## Inspection
 
-These work once the sandbox has exited
+Available once a sandbox exits
 ([Inspecting a finished run](/guides/inspect/)).
 
 ### `POST /sandboxes/{id}/points/seek`
 
-The body has `target`, and may have `watch_points`:
+Body takes `target` and optional `watch_points` (events to stop on):
 
-- `target` is `{"kind": "end"}`, `{"kind": "at_ns", "ns": …}`, or
+- `target`: `{"kind": "end"}`, `{"kind": "at_ns", "ns": …}`, or
   `{"kind": "event", "thread": …, "event": …}`.
-- `watch_points` is a list of up to 32, each `{"kind": …}`: `syscall`,
-  `named_syscall` with a `name`, `page_fault`, `processes`,
-  `file_syscalls` or `socket_syscalls`.
+- `watch_points`: up to 32 objects, each `{"kind": …}`: `syscall`,
+  `named_syscall` with `name`, `page_fault`, `processes`, `file_syscalls`,
+  or `socket_syscalls`.
 
-It answers the point it reached:
+Returns the point reached:
 
 | Field | |
 | --- | --- |
@@ -125,32 +123,34 @@ It answers the point it reached:
 
 ### `POST /sandboxes/{id}/points/step`
 
-`{"thread": …, "event": …, "watch_points": […]}`: from that point to the
-next watched event. It answers the point, or `null` when the run has no
-more.
+Send `{"thread": …, "event": …, "watch_points": […]}` to advance from that
+point to the next watched event. Returns the new point, or `null` when no
+more watched events remain.
 
 ### `GET /sandboxes/{id}/fs/stat`, `/fs/list`, `/fs/read`
 
-Query: `thread`, `event` and an absolute `path`; `/fs/stat` also takes
-`follow_symlinks=true|false`. At that point of the run:
+Query parameters: `thread`, `event`, and an absolute `path`; `/fs/stat`
+also accepts `follow_symlinks=true|false`. At that point in the run:
 
-- `/fs/stat` answers the file's status: `type`, `mode`, `uid`, `gid`,
+- `/fs/stat` returns the file's metadata: `type`, `mode`, `uid`, `gid`,
   `size`, `links`, `mtime` and `ctime` as `[seconds, nanoseconds]`, a
-  link's `target` as hex bytes, and its `mount`.
-- `/fs/list` answers the directory's entries: `name`, `raw_name` as hex
+  symlink's `target` as hex bytes, and its `mount`.
+- `/fs/list` returns the directory's entries: `name`, `raw_name` as hex
   bytes, and `type`.
-- `/fs/read` answers the file's bytes.
+- `/fs/read` returns the raw file bytes.
 
-A point not held where you name is sought again first.
+If the sandbox is not currently held at the named point, it seeks there
+again first.
 
 ## Login
 
-`dvm-run login` uses these, with no key:
+`dvm-run login` calls these endpoints without an API key:
 
-- `POST /cli-logins` with `{"machine": "<name>"}` answers `approve_url`,
-  `code`, `collect_token` and `expires_at`.
+- `POST /cli-logins` with `{"machine": "<name>"}` returns `approve_url`,
+  `code`, `collect_token`, and `expires_at`.
 - `POST /cli-logins/key` with `{"collect_token": "…"}` waits up to 30
-  seconds and answers `null` until the login is approved, then the new key
-  once, as `secret`.
+  seconds and returns `null` until approved, then returns the new key once
+  as `secret`.
 
-It then calls `GET /me` with the new key to say who you are.
+The CLI then calls `GET /me` with the new key to display who you are signed
+in as.

@@ -1,75 +1,80 @@
 ---
 title: Rust
-description: The dvm-run crate on tokio, its builders and Client, and why a sandbox needs scope to end.
+description: Install the dvm-run crate on tokio, use Client and builders, and clean up sandboxes with scope.
 ---
 
 import Example from "../../../components/Example.astro";
+
+Add the Rust SDK to a tokio project and learn its conventions for builders,
+cleanup, and errors.
 
 ```sh
 cargo add dvm-run tokio --features tokio/macros,tokio/rt-multi-thread
 ```
 
-The crate is `dvm-run` on crates.io, for Rust 1.88 or newer, edition 2024.
-Its calls are futures that run on tokio. The API's own types are in
-`dvm-api`, re-exported as `dvm_run::api`. `cargo install dvm-run` installs
-the `dvm-run` command line ([Getting in](/start/access/)).
+The `dvm-run` crate on crates.io targets Rust 1.88 or newer (edition 2024)
+with tokio futures. API types live in `dvm-api`, re-exported as
+`dvm_run::api`. Run `cargo install dvm-run` for the `dvm-run` CLI
+([Getting in](/start/access/)).
 
-## A client, then builders
+## Client and builders
 
-Make a `Client` once: `Client::from_env()` reads `DVM_API_URL` and
-`DVM_API_KEY` (or the key `dvm-run login` saved), and `Client::new(url, key)`
-takes them. A sandbox, a command, a write, a seek and a step are each a
-builder: set what differs, then `.await` it.
+Create one `Client`: `Client::from_env()` reads `DVM_API_URL` and
+`DVM_API_KEY` (or the key saved by `dvm-run login`); `Client::new(url, key)`
+takes them directly. Sandbox creation, commands, writes, seeks, and steps
+each return a builder—configure what differs, then `.await` it.
 
 <Example file="rust/dvm-run/examples/programs.rs" region="program" />
 
-`create_sandbox` returns once the sandbox runs (or has already exited).
-`connect_sandbox(id)` gives a handle to one made elsewhere. A `Sandbox` is
-`Clone`, and its clones share one session.
+`create_sandbox` resolves once the sandbox runs (or has exited).
+`connect_sandbox(id)` attaches to an existing sandbox. `Sandbox` is `Clone`,
+and clones share one session.
 
-## Ending a sandbox
+## End a sandbox
 
-Dropping a `Sandbox` does not end it or stop it: a sandbox left that way
-keeps running. Run your work inside `scope`, which ends it when the work
-returns, fails, or is dropped:
+Dropping a `Sandbox` leaves it running. Wrap work in `scope`, which cleans
+up when the closure returns, fails, or is dropped:
 
-- a sandbox that takes commands has its input ended, and `scope` waits for
-  it to exit;
-- a paused sandbox, or one running a program you gave it, is stopped;
-- a sandbox that has already ended is left as it is.
+- a session (a sandbox accepting commands) closes its input, and `scope`
+  waits for exit;
+- a paused sandbox or one-program sandbox is stopped;
+- an ended sandbox is left unchanged.
 
-Or call `end()` or `stop()` yourself. A `create_sandbox` future dropped
-before the sandbox starts stops it.
+Or call `end()` or `stop()` directly. Dropping a `create_sandbox` future
+before startup stops the sandbox.
 
 ## Bytes and results
 
-`run` and `Command::wait` return a `CommandResult` with `exit_code`, and
-`stdout` and `stderr` as `Vec<u8>`. A command's exit code is never an
-error. A command is `impl Into<CommandLine>`: a `&str` or `String` is a
-shell script, and an array or `Vec` of strings is argv.
+`run` and `Command::wait` return a `CommandResult` with `exit_code`, plus
+`stdout` and `stderr` as `Vec<u8>`. A command's exit code is never an error.
+Commands take `impl Into<CommandLine>`: `&str` or `String` runs as a shell
+script; an array or `Vec` of strings runs as argv.
 
 ## Errors
 
-Every call returns `dvm_run::Result<T>`, whose error is one enum,
-`dvm_run::Error`: `InvalidRequest` (400), `Authentication` (401),
-`NotFound` (404), `Conflict` (409), and `Refused { status, reason }` for any
-other refusal, such as 402 and 403. `SandboxEnded` and `SandboxFailed` say
-the sandbox ended first. `SandboxRequest` is a refusal from the sandbox
-itself. `NoApiKey`, `Credentials`, `Network` and `Unexpected` are the rest.
-[Errors](/reference/errors/) lists them all.
+Every call returns `dvm_run::Result<T>` with `dvm_run::Error`:
+
+- **HTTP statuses:** `InvalidRequest` (400), `Authentication` (401),
+  `NotFound` (404), `Conflict` (409), and `Refused { status, reason }` for
+  others (such as 402 and 403).
+- **Lifecycle:** `SandboxEnded` and `SandboxFailed` when the sandbox ended
+  first.
+- **Session server:** `SandboxRequest` when the sandbox rejects a request.
+- **Client/transport:** `NoApiKey`, `Credentials`, `Network`, `Unexpected`.
+
+See [Errors](/reference/errors/).
 
 <Example file="rust/dvm-run/examples/errors.rs" region="errors" />
 
-A command, file or `end` call on a sandbox running its own program returns
-`Error::Conflict` before it sends anything, where Python and TypeScript
-raise a plain `DvmError`. A signal outside 1 to 64 returns
-`Error::SandboxRequest`.
+Calling a command, file call, or `end` on a one-program sandbox returns
+`Error::Conflict` locally (Python and TypeScript raise a plain `DvmError`).
+A signal outside 1 to 64 returns `Error::SandboxRequest`.
 
 ## Where next
 
-- [Sessions](/guides/sessions/): commands and files.
-- [Rust reference](/reference/rust/), and the generated API docs on
+- [Sessions](/guides/sessions/): run commands and transfer files.
+- [Rust reference](/reference/rust/), plus docs on
   [docs.rs/dvm-run](https://docs.rs/dvm-run) and
   [docs.rs/dvm-api](https://docs.rs/dvm-api).
-- [The crate on crates.io](https://crates.io/crates/dvm-run) and
-  [its source](https://github.com/deterministic-machines/sdk/tree/main/rust).
+- [crates.io](https://crates.io/crates/dvm-run) and
+  [source](https://github.com/deterministic-machines/sdk/tree/main/rust).

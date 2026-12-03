@@ -1,38 +1,38 @@
 ---
 title: Network
-description: Where a sandbox may connect - the internet, nothing, or an allowlist - and changing it while the sandbox runs.
+description: Control where a sandbox can connect—the internet, nowhere, or an allowlist—and update the policy while it runs.
 ---
 
 import SdkTabs from "../../../components/SdkTabs.astro";
 
-A sandbox's network says where its connections out may go. Nothing
-outside can connect in: a sandbox publishes no ports.
+A sandbox's network mode controls where its outbound connections can go.
+Inbound connections are never allowed; sandboxes publish no ports.
 
-| Mode | Reaches |
+| Mode | Allowed destinations |
 | --- | --- |
-| `public`, the default | the internet |
+| `public` (default) | the internet |
 | `none` | nothing, not even a DNS resolver |
-| `allowlist` | a DNS resolver, and only the entries you list |
+| `allowlist` | a DNS resolver and only the entries you list |
 
-In every mode, a sandbox never reaches the machine it runs on, that
-machine's local network, or link-local addresses such as a cloud's
-metadata service.
+In every mode, a sandbox is blocked from reaching the host machine, the
+host's local network, and link-local addresses such as cloud metadata
+services.
 
-## An allowlist
+## Allowlist mode
 
-An entry is one of:
+Each allowlist entry is one of:
 
-- a name, such as `pypi.org`;
-- a name's subdomains, such as `*.pythonhosted.org`;
+- a hostname, such as `pypi.org`;
+- a wildcard subdomain, such as `*.pythonhosted.org`;
 - an IPv4 address, such as `8.8.8.8`;
-- an IPv4 network, such as `8.8.8.0/24`.
+- an IPv4 CIDR range, such as `8.8.8.0/24`.
 
-A name allows the internet addresses the resolver gives for it. A list has
-at most 256 entries. IPv6 isn't supported. An address or network in the
-fenced ranges above is refused.
+A hostname permits the internet addresses returned by the DNS resolver. An
+allowlist holds at most 256 entries. IPv6 is not supported, and any address
+or network inside the blocked ranges above is rejected.
 
-In Python and TypeScript, `allow` alone makes an allowlist. In Rust, pass
-`SandboxNetwork::Allowlist { allow }`.
+In Python and TypeScript, passing `allow` selects allowlist mode
+automatically. In Rust, pass `SandboxNetwork::Allowlist { allow }`.
 
 <SdkTabs
   python="python/examples/network.py"
@@ -43,6 +43,8 @@ In Python and TypeScript, `allow` alone makes an allowlist. In Rust, pass
 
 ## No network
 
+Block all outbound traffic, including DNS:
+
 <SdkTabs
   python="python/examples/network.py"
   typescript="js/examples/network.ts"
@@ -50,15 +52,15 @@ In Python and TypeScript, `allow` alone makes an allowlist. In Rust, pass
   region="none"
 />
 
-## Changing it as it runs
+## Change the network while running
 
-`set_network` (`setNetwork` in TypeScript) sets where new connections may
-go from then on. Connections already open stay open. The sandbox's spec
-shows the network it has now. A sandbox that has ended can't change, and
-the call raises the error for how it ended.
+Call `set_network` (`setNetwork` in TypeScript) to change where new
+connections can go from that point onward. Already open connections remain
+open, and the sandbox's spec reflects the active network setting. Calling it
+on a sandbox that has ended raises the error for how it ended.
 
-Install what a task needs with `public` or an allowlist, then shut the
-network with `none` before the part you want sealed, as above.
+A common pattern is to install dependencies with `public` or an allowlist,
+then switch to `none` before running untrusted code, as shown above.
 
-dvm records the bytes of each connection as part of the run
+dvm records the bytes transferred on every connection as part of the run
 ([What a recording holds](/concepts/recording/)).

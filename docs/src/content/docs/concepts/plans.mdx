@@ -1,40 +1,39 @@
 ---
 title: Plans, limits and credit
-description: How plans, limits and credit work, and what each refusal means. Every number is on the pricing page.
+description: How plans, limits, and credit work, and what each limit error means.
 ---
 
-Every number on this page, the plans' limits and the rates, is on
-[dvm.run/pricing](https://dvm.run/pricing/). This page says only how they
-work.
+This page explains how credit and plan limits work and what each error
+means. For current plan limits and rates, see
+[dvm.run/pricing](https://dvm.run/pricing/).
 
 ## Credit
 
-Sandboxes are paid from your account's credit. A sandbox costs by its
-vCPUs and its memory for as long as it runs, paused time included.
-Replaying a run to inspect it is free.
+Sandboxes draw from your account's credit based on their vCPUs, memory, and
+total lifetime—including paused time. Replaying a run to inspect it is free.
 
-A sandbox doesn't start on less credit than pays for a minute of it:
-it is refused with `402` and
+A sandbox will not start if your remaining credit cannot cover at least one
+minute of it; the API returns `402` with
 `your credit is used up: what's left pays for less than a minute of this sandbox`.
 
-A plan may lift some of this: the [pricing page](https://dvm.run/pricing/)
-says which limits each plan has, and where credit stops nothing.
+Some plans relax these restrictions: see the
+[pricing page](https://dvm.run/pricing/) for each plan's limits and where
+credit limits do not apply.
 
 ## Limits
 
-Your plan sets:
+All limits apply per account. Your plan sets:
 
-- **how many sandboxes you have going at once**: queued, running or
-  paused. One more is refused with `409`:
+- **Concurrent sandboxes.** How many active sandboxes (queued, running, or
+  paused) you can have at once. Starting another returns `409` with
   `you have N sandboxes going, the most the <plan> plan allows; stop one first`.
-- **how many replays you have going at once**, counted apart from your
-  sandboxes, up to the same number. A seek that needs one more is refused
-  with `409`: `too many timeline seeks in progress; try again in a moment`.
-- **how large a sandbox may be**, in vCPUs and memory. A larger one is
-  refused with `400`:
+- **Concurrent replays.** Counted separately from active sandboxes, up to
+  the same limit. A seek that exceeds it returns `409` with
+  `too many timeline seeks in progress; try again in a moment`.
+- **Sandbox size.** The maximum vCPUs and memory per sandbox. Requesting
+  more returns `400` with
   `a sandbox on the <plan> plan may have up to <cpus> vCPUs and <memory> MiB`.
-- **how long a sandbox may run.** A sandbox runs for at most its plan's
-  longest, or what your credit pays for as it starts if that is less. At
-  its time limit it fails, and says so; it can still be inspected.
-
-Limits count per account.
+- **Maximum duration.** A sandbox runs for at most your plan's time limit,
+  or as long as your starting credit covers if that is shorter. When it
+  reaches its time limit, it fails with that reason and can still be
+  inspected.

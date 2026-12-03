@@ -1,13 +1,12 @@
 ---
 title: Rust reference
-description: The dvm-run crate's types and calls in brief, and where its generated docs are.
+description: Summary of the dvm-run crate's types and methods, plus links to generated rustdoc on docs.rs.
 ---
 
-The full, generated reference is rustdoc's, on docs.rs:
-[dvm-run](https://docs.rs/dvm-run) and [dvm-api](https://docs.rs/dvm-api).
-It is generated from the same source as each release, so this site links
-to it rather than building its own. This page is a written summary, from
-`rust/dvm-run/src`, version 0.3.0.
+This page summarizes the dvm-run crate from `rust/dvm-run/src` (version
+0.3.0). For the full generated API reference, see
+[dvm-run](https://docs.rs/dvm-run) and [dvm-api](https://docs.rs/dvm-api)
+on docs.rs, which are generated directly from each release.
 
 ## `Client`
 
@@ -19,14 +18,15 @@ to it rather than building its own. This page is a written summary, from
 | `.create_sandbox(image)` | `SandboxBuilder` | Await it for the `Sandbox`, once it runs, or has exited. |
 | `.connect_sandbox(id).await` | `Result<Sandbox>` | A handle to a sandbox made elsewhere. |
 
-`SandboxBuilder` sets `.command(argv)`, `.entrypoint(s)`, `.cpus(n)`,
-`.memory_mib(n)`, `.seed(n)`, `.env(name, value)`, `.name(s)` and
-`.network(SandboxNetwork)`. Dropped before the sandbox starts, it stops
-it.
+`SandboxBuilder` configures `.command(argv)`, `.entrypoint(s)`, `.cpus(n)`,
+`.memory_mib(n)`, `.seed(n)`, `.env(name, value)`, `.name(s)`, and
+`.network(SandboxNetwork)`. Dropping the future before the sandbox starts
+stops the sandbox.
 
 ## `Sandbox`
 
-`Clone`; clones share one session. Dropping it neither ends nor stops it.
+Implements `Clone`; clones share the same session. Dropping a handle
+neither ends nor stops the sandbox.
 
 | Call | Returns | |
 | --- | --- | --- |
@@ -45,8 +45,8 @@ it.
 | `.seek_end()`, `.seek_at_ns(ns)`, `.seek_event(thread, event)`, `.seek(SeekTarget)` | `SeekBuilder` | `.watch(WatchPoint)`, `.watches(…)`, then await a `SandboxPoint`. |
 | `.scope(async \|sandbox\| { … }).await` | `Result<T>` | Runs the work, then ends a session's input and waits, or stops a paused sandbox or a program, even if the work fails or is dropped. |
 
-A command is `impl Into<CommandLine>`: a `&str` or `String` is a script, an
-array or `Vec` of strings is argv.
+Commands accept `impl Into<CommandLine>`: a `&str` or `String` runs as a
+shell script, and an array or `Vec` of strings runs as argv.
 
 ## `SandboxPoint`
 
@@ -70,26 +70,26 @@ array or `Vec` of strings is argv.
 | `.write_stdin(bytes).await` | `Result<()>` | Queues the bytes. |
 | `.close_stdin().await` | `Result<()>` | After the queued bytes. |
 
-## The API's types
+## API types
 
-`dvm_run::api` is `dvm-api`: `SandboxNetwork`, `RunState`, `SeekTarget`,
-`WatchPoint`, `SyscallName`, `StopEvent`, `FileStatus`,
-`PathDirectoryEntry`, `RunOutput`, the frame codec, and the rest of the
-HTTP API's types.
+`dvm_run::api` re-exports `dvm-api`: `SandboxNetwork`, `RunState`,
+`SeekTarget`, `WatchPoint`, `SyscallName`, `StopEvent`, `FileStatus`,
+`PathDirectoryEntry`, `RunOutput`, the frame codec, and the remaining HTTP
+API types.
 
 ## Errors
 
-`dvm_run::Error`: `InvalidRequest`, `Authentication`, `NotFound`,
+`dvm_run::Error` variants: `InvalidRequest`, `Authentication`, `NotFound`,
 `Conflict`, `Refused { status, reason }`, `SandboxEnded`, `SandboxFailed`,
-`NoApiKey`, `Credentials`, `Network`, `SandboxRequest`, `Unexpected`. See
-[Errors](/reference/errors/).
+`NoApiKey`, `Credentials`, `Network`, `SandboxRequest`, and `Unexpected`.
+See [Errors](/reference/errors/).
 
 ## Also exported
 
-`login` and `LoggedIn`, the login `dvm-run login` runs; `save_key` and
-`credentials_path`, for the saved keys file; `DEFAULT_API_URL`.
+`login` and `LoggedIn` (the flow behind `dvm-run login`), `save_key` and
+`credentials_path` (for the saved credentials file), and `DEFAULT_API_URL`.
 
 ## Command line
 
-`cargo install dvm-run`, then `dvm-run login [--api-url URL] [--no-browser]`
-([Getting in](/start/access/)).
+Install with `cargo install dvm-run`, then run
+`dvm-run login [--api-url URL] [--no-browser]` ([Getting in](/start/access/)).
