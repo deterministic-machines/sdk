@@ -1,0 +1,28 @@
+---
+import Default from "@astrojs/starlight/components/PageTitle.astro";
+import { markdownPath } from "./markdown-address";
+
+const { id } = Astro.locals.starlightRoute;
+---
+
+<Default />
+{id !== "404" && (
+<p class="markdown-link">
+  <a href={markdownPath(id)} type="text/markdown">View as Markdown</a>
+</p>
+)}
+
+<style>
+  .markdown-link {
+    margin-top: 0.25rem;
+    font-size: var(--sl-text-xs);
+  }
+  .markdown-link a {
+    color: var(--sl-color-gray-3);
+    text-decoration: none;
+  }
+  .markdown-link a:hover {
+    color: var(--sl-color-text-accent);
+    text-decoration: underline;
+  }
+</style>
