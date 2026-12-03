@@ -3,4 +3,34 @@ title: Plans, limits and credit
 description: How plans, limits and credit work, and what each refusal means. Every number is on the pricing page.
 ---
 
-This page is written in the next commit.
+Every number on this page, the plans' limits and the rates, is on
+[dvm.run/pricing](https://dvm.run/pricing/). This page says only how they
+work.
+
+## Credit
+
+Sandboxes are paid from your account's credit. A sandbox costs by its
+vCPUs and its memory for as long as it runs, paused time included.
+Replaying a run to inspect it is free.
+
+A sandbox doesn't start on less credit than pays for a minute of it:
+it is refused with `402` and
+`your credit is used up: what's left pays for less than a minute of this sandbox`.
+
+## Limits
+
+Your plan sets:
+
+- **how many you have going at once.** Running sandboxes and replays both
+  count. One more is refused with `409`:
+  `you have N sandboxes going, the most the <plan> plan allows; stop one first`.
+  A seek beyond it is refused with `409`:
+  `too many timeline seeks in progress; try again in a moment`.
+- **how large a sandbox may be**, in vCPUs and memory. A larger one is
+  refused with `400`:
+  `a sandbox on the <plan> plan may have up to <cpus> vCPUs and <memory> MiB`.
+- **how long a sandbox may run.** A sandbox runs for at most its plan's
+  longest, or what your credit pays for as it starts if that is less. At
+  its time limit it fails, and says so; it can still be inspected.
+
+Limits count per account.

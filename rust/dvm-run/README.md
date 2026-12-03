@@ -1,6 +1,8 @@
 # dvm-run
 
-dvm.run's Rust SDK, on tokio.
+dvm.run's Rust SDK, on tokio. The guides and the API are documented at
+[docs.dvm.run](https://docs.dvm.run/), and every call on
+[docs.rs](https://docs.rs/dvm-run).
 
 ```sh
 cargo add dvm-run

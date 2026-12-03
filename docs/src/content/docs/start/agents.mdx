@@ -3,4 +3,71 @@ title: For coding agents
 description: The shortest correct way to install an SDK, authenticate without a browser, start a sandbox and read its output, and where the docs are as Markdown.
 ---
 
-This page is written in the next commit.
+import SdkTabs from "../../../components/SdkTabs.astro";
+
+If you are an agent writing code against dvm.run, this page is enough to
+start. Each step names the page with the rest.
+
+## 1. Install one SDK
+
+```sh
+pip install dvm-run        # Python 3.12 or newer; imports as `dvm`
+npm install dvm-run        # Node 22.12 or newer; ES modules only
+cargo add dvm-run tokio --features tokio/macros,tokio/rt-multi-thread
+```
+
+## 2. Authenticate without a browser
+
+Use the API key your user gives you, in the environment:
+
+```sh
+export DVM_API_KEY=...
+```
+
+Every SDK reads `DVM_API_KEY` when no key is given in code. Don't run
+`dvm-run login` where no one can approve it in a browser: it waits for that
+approval. If you have no key, ask your user to make one on the panel's
+[API keys page](https://sandbox.dvm.run/keys); their account must be off
+the waitlist first ([Getting in](/start/access/)). Don't print the key, and
+don't pass it into a sandbox.
+
+## 3. Start a sandbox and read its output
+
+<SdkTabs
+  python="python/examples/first_sandbox.py"
+  typescript="js/examples/first-sandbox.ts"
+  rust="rust/dvm-run/examples/first_sandbox.rs"
+  region="first"
+/>
+
+What to rely on:
+
+- `run` returns the exit code and stdout and stderr as **bytes**. A nonzero
+  exit code is a result, not an error; a command killed by a signal exits
+  `128 + signal`.
+- A string is a shell script (`/bin/bash -lc` if the image has bash, else
+  `/bin/sh -c`); a list is argv, run without a shell.
+- Commands run as root, in the image's environment and working directory.
+  Make a sandbox with no command, as above, to send it commands; with a
+  `command`, it is one run of that program
+  ([One-program sandboxes](/guides/programs/)).
+- End the sandbox when done: the `with` block, `await using`, or `scope`
+  does it, and so does `end()`. A sandbox you leave running keeps costing
+  credit until it reaches its time limit.
+- A refused call raises an error whose message is the service's reason; read
+  it ([Errors](/reference/errors/)).
+- Images must be public: pulls are anonymous.
+
+## 4. Where the docs are, for you
+
+- [/llms.txt](/llms.txt): what dvm.run is, and every page with its Markdown
+  address.
+- [/llms-full.txt](/llms-full.txt): every page, as one Markdown file.
+- [/llms-small.txt](/llms-small.txt): the same, with asides and extra
+  whitespace removed.
+- Any page as Markdown: its address plus `.md`. This page is
+  `https://docs.dvm.run/start/agents.md`; the home page is
+  `https://docs.dvm.run/index.md`.
+
+The SDKs' source, and the API's types in Rust (`dvm-api`), are at
+[github.com/deterministic-machines/sdk](https://github.com/deterministic-machines/sdk).

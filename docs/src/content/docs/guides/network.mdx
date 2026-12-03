@@ -3,4 +3,62 @@ title: Network
 description: Where a sandbox may connect - the internet, nothing, or an allowlist - and changing it while the sandbox runs.
 ---
 
-This page is written in the next commit.
+import SdkTabs from "../../../components/SdkTabs.astro";
+
+A sandbox's network says where its connections out may go. Nothing
+outside can connect in: a sandbox publishes no ports.
+
+| Mode | Reaches |
+| --- | --- |
+| `public`, the default | the internet |
+| `none` | nothing, not even a DNS resolver |
+| `allowlist` | a DNS resolver, and only the entries you list |
+
+In every mode, a sandbox never reaches the machine it runs on, that
+machine's local network, or link-local addresses such as a cloud's
+metadata service.
+
+## An allowlist
+
+An entry is one of:
+
+- a name, such as `pypi.org`;
+- a name's subdomains, such as `*.pythonhosted.org`;
+- an IPv4 address, such as `8.8.8.8`;
+- an IPv4 network, such as `8.8.8.0/24`.
+
+A name allows the internet addresses the resolver gives for it. A list has
+at most 256 entries. IPv6 isn't supported. An address or network in the
+fenced ranges above is refused.
+
+In Python and TypeScript, `allow` alone makes an allowlist. In Rust, pass
+`SandboxNetwork::Allowlist { allow }`.
+
+<SdkTabs
+  python="python/examples/network.py"
+  typescript="js/examples/network.ts"
+  rust="rust/dvm-run/examples/network.rs"
+  region="allowlist"
+/>
+
+## No network
+
+<SdkTabs
+  python="python/examples/network.py"
+  typescript="js/examples/network.ts"
+  rust="rust/dvm-run/examples/network.rs"
+  region="none"
+/>
+
+## Changing it as it runs
+
+`set_network` (`setNetwork` in TypeScript) sets where new connections may
+go from then on. Connections already open stay open. The sandbox's spec
+shows the network it has now. A sandbox that has ended can't change, and
+the call raises the error for how it ended.
+
+Install what a task needs with `public` or an allowlist, then shut the
+network with `none` before the part you want sealed, as above.
+
+dvm records the bytes of each connection as part of the run
+([What a recording holds](/concepts/recording/)).

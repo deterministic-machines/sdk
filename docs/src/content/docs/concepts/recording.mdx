@@ -3,4 +3,48 @@ title: What a recording holds
 description: dvm, the deterministic virtual machine every sandbox runs on, and what is kept of each run so it can be played again.
 ---
 
-This page is written in the next commit.
+Every sandbox runs on dvm, a deterministic virtual machine, and is recorded
+as it runs. You don't turn recording on, and you don't manage it: it is how
+every sandbox runs.
+
+## Determinism
+
+dvm runs a program so that its run can be played again exactly: the same
+instructions, in the same order across threads, giving the same output. A
+run's inputs from outside, such as what it reads from the network, can
+differ from one run to the next; the recording keeps them, so a replay of
+that run gets them again. Every run is recorded the same way, on any
+number of vCPUs.
+
+Running the same spec again makes another sandbox, recorded anew.
+
+## What a recording holds
+
+A recording holds what dvm needs to play its run again exactly. That
+includes what the program received from outside the sandbox:
+
+- for a [session](/guides/sessions/), its whole input: every command, its
+  arguments, environment and stdin, and every file you wrote;
+- what the program read from the network;
+
+and with the sandbox, dvm.run keeps its spec (name, image, command,
+entrypoint, environment variables, vCPUs, memory, seed and network), and
+its output.
+
+A secret you pass in, or private data the program fetches, becomes part
+of that record ([Environment and secrets](/guides/environment/)).
+
+## What you get from it
+
+- **Inspection.** Once a sandbox has exited, you can seek to any point of
+  its run, read its files there, and step through its events
+  ([Inspecting a finished run](/guides/inspect/)). Seeking means playing
+  the recording again to that point.
+- **The timeline.** The panel shows each sandbox's recording on a
+  timeline: its threads, when each was active, and when the run wrote
+  output.
+
+A recording is played again only by the version of dvm that made it.
+Once dvm has been updated, an older recording says so, and its run can't
+be inspected: run the sandbox again to record it anew. What replay does
+and doesn't promise is on [What replay promises](/concepts/replay/).

@@ -3,4 +3,55 @@ title: Environment and secrets
 description: Environment variables for a whole sandbox or one command, and what happens to a secret you pass in - it becomes part of the recording.
 ---
 
-This page is written in the next commit.
+import SdkTabs from "../../../components/SdkTabs.astro";
+import { Aside } from "@astrojs/starlight/components";
+
+## Variables
+
+`env` on a sandbox adds variables to the image's for every process in it.
+`env` on a command adds to the sandbox's for that command alone, and
+replaces any of the same name.
+
+<SdkTabs
+  python="python/examples/environment.py"
+  typescript="js/examples/environment.ts"
+  rust="rust/dvm-run/examples/environment.rs"
+  region="environment"
+/>
+
+A sandbox's variable names are letters, digits and `_`, not starting with
+a digit, each named once. Names and values can't hold a NUL byte. A
+command's names can't be empty or hold `=`.
+
+The sandbox's spec, returned when you make or fetch it, lists its
+variables with their values.
+
+## Secrets
+
+<Aside type="danger" title="A secret becomes part of the recording">
+Whatever you pass into a sandbox is kept: in the sandbox's spec, which the
+API and the panel show, and in its recording. A variable, a command's
+arguments, its stdin and the files you write are all in the recording, and
+the files can be read back at any point of the run. What a program reads from the network, or any private data it fetches, is
+recorded too.
+
+Give a sandbox only secrets you can revoke: a key or token made for it,
+with the least access it needs, revoked once the run is done. Never pass
+your dvm.run API key into a sandbox.
+</Aside>
+
+If a command needs a secret, pass it to that command alone, from your own
+environment, rather than to the whole sandbox: then it isn't in the
+sandbox's spec. It is still kept with the commands you sent, and in the
+recording.
+
+<SdkTabs
+  python="python/examples/environment.py"
+  typescript="js/examples/environment.ts"
+  rust="rust/dvm-run/examples/environment.rs"
+  region="secret"
+/>
+
+You can delete a sandbox in the panel, which deletes its record, its
+output and its recording. What dvm.run keeps, and for how long, is in its
+[privacy policy](https://dvm.run/privacy/).

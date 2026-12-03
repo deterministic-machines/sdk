@@ -3,4 +3,70 @@ title: Agent harness (Harbor)
 description: Run Harbor tasks, such as Terminal-Bench, in dvm.run sandboxes through the Python SDK's environment, and what it supports.
 ---
 
-This page is written in the next commit.
+The Python SDK holds an environment for Harbor, the harness that runs
+agent tasks such as Terminal-Bench:
+`dvm.harbor:DvmEnvironment`. Each of a task's environments becomes a
+recorded session sandbox, so you can inspect what the agent did once the
+task is done. Only the Python SDK has it.
+
+## Run a task
+
+Install the SDK in Harbor's own environment, then name the environment:
+
+```sh
+uv tool install harbor --with dvm-run
+harbor run -p <task dir> --agent oracle --env dvm.harbor:DvmEnvironment
+```
+
+Harbor isn't a dependency of `dvm-run`, and there is no Harbor extra. It
+finds the key as the SDK does: `DVM_API_URL`, `DVM_API_KEY`, or a key saved
+by `dvm-run login` ([Getting in](/start/access/)). It is tested with Harbor
+0.26.0.
+
+## What it supports
+
+- **Images.** Each environment is a session sandbox of the task's
+  `docker_image`, which must be a public, prebuilt Linux image with a POSIX
+  shell and `tar`. A Dockerfile beside it isn't built.
+- **Size.** The task's CPU count and memory. Storage is dvm.run's default;
+  Harbor's `storage_mb` isn't applied.
+- **Commands** run in Harbor's working directory, with its environment and
+  user. At a command's deadline, its process group is killed and the
+  command raises `TimeoutError`.
+- **Files** move with the SDK's file calls. Directories move as tar
+  archives, keeping executable bits, links within the directory and empty
+  directories.
+- **Network.** No network, the internet, or an allowlist of exact names,
+  `*.domain` names, IPv4 addresses and IPv4 networks; Harbor can change it
+  between phases. IPv6 isn't supported ([Network](/guides/network/)).
+- **Grading.** Harbor chooses shared or separate grading from the task.
+  For separate grading it moves the declared artifacts between sandboxes.
+  The sandboxes are named `<task>-agent` and `<task>-grading`, cut to
+  dvm.run's rule for names.
+
+It refuses, before it makes a sandbox: a missing image, image builds
+(`force_build` included), Docker Compose, more than one container, GPUs,
+TPUs, Windows, and host mounts.
+
+## After a task
+
+Stopping an environment ends its input and waits for the sandbox to exit,
+so the finished sandbox can be inspected. Only if that fails, or takes more
+than 30 seconds, is it stopped. Harbor's `delete` keeps the sandbox either
+way. The environment's `sandbox_id` gives its id: open it in the panel, or
+inspect it from the SDK ([Inspecting a finished run](/guides/inspect/)).
+
+## Terminal-Bench
+
+The published `terminal-bench/terminal-bench@latest` tasks name prebuilt
+images for both the agent and the grader:
+
+```sh
+harbor download terminal-bench/terminal-bench@latest -o tasks
+```
+
+A source checkout of a task may leave the image fields out. To use one,
+set `[environment].docker_image` and `[verifier.environment].docker_image`
+in its `task.toml` to the images it publishes, and
+`[verifier].environment_mode = "separate"`. A grader's image must already
+hold its tests.

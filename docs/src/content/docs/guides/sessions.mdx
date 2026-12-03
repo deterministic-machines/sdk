@@ -3,4 +3,119 @@ title: Sessions
 description: A sandbox that takes commands - run them, start them and feed them, signal them, move files, and end the session.
 ---
 
-This page is written in the next commit.
+import SdkTabs from "../../../components/SdkTabs.astro";
+import { Aside } from "@astrojs/starlight/components";
+
+A sandbox made with no `command` and no `entrypoint` is a session: it
+takes commands from your code until you end it. Its first process is a
+small server that runs your commands and moves files; the image's own
+program does not run. A sandbox with a command is
+[one run of that program](/guides/programs/) instead.
+
+## Run a command
+
+`run` starts a command, sends it its input, and waits for it to finish.
+
+<SdkTabs
+  python="python/examples/sessions.py"
+  typescript="js/examples/sessions.ts"
+  rust="rust/dvm-run/examples/sessions.rs"
+  region="run"
+/>
+
+- **A string is a script**, run by `/bin/bash -lc` if the image has
+  `/bin/bash`, else by `/bin/sh -c`. A list is argv, run with no shell, its
+  program found on `PATH`.
+- **The result** is the exit code, and all of stdout and stderr as bytes.
+  A nonzero exit code is a result, not an error. A command killed by a
+  signal exits `128 + signal`. A program that isn't there exits 127, and
+  one that can't be run exits 126 with the reason on stderr.
+- **Environment.** A command gets the sandbox's environment, with `env`
+  added on top. Without `cwd` it runs in the image's working directory.
+- **User.** Commands run as root unless `user` names another, as
+  `docker exec --user` does: a name or uid, optionally with `:group` or
+  `:gid`, looked up in the image's `/etc/passwd` and `/etc/group`. An
+  unknown user still starts the command, which writes the reason to stderr
+  and exits 126.
+- **Input.** `stdin` is sent, then closed. Without it, the command's input
+  is empty.
+
+Commands in one session run at the same time if you start them so.
+
+## Start a command and talk to it
+
+`start` returns once the command has started, with a handle. Without
+`stdin`, its input stays open for you: write to it, then close it.
+
+<SdkTabs
+  python="python/examples/sessions.py"
+  typescript="js/examples/sessions.ts"
+  rust="rust/dvm-run/examples/sessions.rs"
+  region="start"
+/>
+
+- `write_stdin` queues bytes and returns without waiting for the command
+  to read them.
+- `signal(n)` sends signal `n`, from 1 to 64, to the command's whole
+  process group. No answer comes back; the exit code says what happened.
+- `wait` gives the same result as `run`. The output is collected as it
+  comes, so a command that writes a lot holds it all in memory until then.
+
+## Move files
+
+`write_file` writes a whole file, and `read_file` reads one, as bytes.
+
+<SdkTabs
+  python="python/examples/sessions.py"
+  typescript="js/examples/sessions.ts"
+  rust="rust/dvm-run/examples/sessions.rs"
+  region="files"
+/>
+
+- A new file's mode is `0o644` unless you give one, less the umask. An
+  existing file keeps its mode.
+- The parent directory must exist: none is made.
+- A write isn't atomic. One that fails partway can leave part of the file.
+- `read_file` reads a regular file. A directory or a missing file is
+  refused with the reason.
+- A relative path starts from the image's working directory.
+
+To read files once the sandbox has ended, use a point in its recording
+([Inspecting a finished run](/guides/inspect/)).
+
+## End the session
+
+`end` ends the session's input and waits for the sandbox to exit. Commands
+still running are killed. It returns the sandbox's exit code: 0 once the
+server has stopped.
+
+<SdkTabs
+  python="python/examples/sessions.py"
+  typescript="js/examples/sessions.ts"
+  rust="rust/dvm-run/examples/sessions.rs"
+  region="end"
+/>
+
+Resume a paused sandbox before you end it, or stop it instead. The `with`
+block, `await using` or `scope` does this for you
+([Python](/sdks/python/), [TypeScript](/sdks/typescript/),
+[Rust](/sdks/rust/)).
+
+Only a sandbox that exited, as `end` makes it, can be inspected. A
+sandbox that was stopped can't.
+
+<Aside type="caution">
+A session's input is part of its recording. Every command, its arguments,
+its environment, its stdin and every file you write are kept in the
+recording, and read back by anyone who can inspect it.
+</Aside>
+
+## Pause, resume, stop
+
+These work on any sandbox; [One-program sandboxes](/guides/programs/)
+shows them.
+
+- `pause` holds the sandbox where it is; `resume` lets it go on.
+- `stop` ends it at once. A stopped sandbox can't be inspected.
+- `state` says where it is: `queued`, `running`, `paused`, then `exited`
+  with its exit code, `stopped`, or `failed` with the reason.

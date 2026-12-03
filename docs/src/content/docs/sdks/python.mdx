@@ -3,4 +3,75 @@ title: Python
 description: The dvm-run package for Python 3.12 or newer, blocking and asyncio, and how it ends a sandbox.
 ---
 
-This page is written in the next commit.
+import Example from "../../../components/Example.astro";
+
+```sh
+pip install dvm-run
+```
+
+The package is `dvm-run` on PyPI and imports as `dvm`. It needs Python 3.12
+or newer, and depends on `httpx` alone. It installs the `dvm-run` command
+line, also run as `python -m dvm` ([Getting in](/start/access/)).
+
+## Blocking or asyncio
+
+`Sandbox` and `SandboxPoint` block. `AsyncSandbox` and `AsyncSandboxPoint`
+are the same calls for asyncio, each awaited; `Command` and `AsyncCommand`
+are a started command's handle in each.
+
+<Example file="python/examples/asyncio_sandbox.py" region="async" />
+
+## Making and ending a sandbox
+
+`Sandbox.create(image, ...)` returns once the sandbox runs (or has already
+exited). Its keyword arguments are `command`, `entrypoint`, `cpus`,
+`memory_mib`, `seed`, `env`, `name`, `network`, `allow`, and `api_key` and
+`api_url`.
+
+Use it in a `with` block (`async with` for `AsyncSandbox`). When the block
+ends, however it ends:
+
+- a sandbox that takes commands has its input ended, and the block waits
+  for it to exit;
+- a paused sandbox, or one running a program you gave it, is stopped;
+- a sandbox that has already ended is left as it is.
+
+Then the handle's connection closes. Outside a `with` block, call `end()`
+or `stop()` yourself, then `close()`. `close()` alone closes the handle's
+connection and leaves the sandbox running.
+
+`Sandbox.connect(sandbox_id)` gives a handle to a sandbox made elsewhere,
+such as by another process.
+
+## Bytes and results
+
+`run` and `Command.wait()` return a `CommandResult` with `exit_code`,
+`stdout` and `stderr`; the output is `bytes`. File contents go in and come
+out as `bytes`. A command's exit code is never an error.
+
+## Errors
+
+Every error the SDK raises is a `DvmError`. A refusal from dvm.run is an
+`ApiError`, with `status` and `message`; 400, 401, 404 and 409 have their
+own subclasses. A call to a sandbox that has ended raises
+`SandboxEndedError`, or `SandboxFailedError` with its `reason` when dvm or
+the platform ended it. Calls the sandbox itself refuses, such as reading a
+file that isn't there, raise a plain `DvmError` with its message.
+[Errors](/reference/errors/) lists them all.
+
+<Example file="python/examples/errors.py" region="errors" />
+
+A call that would send a command to a sandbox running its own program
+raises `DvmError` before it sends anything.
+
+## Agent harness
+
+The package also holds an environment for Harbor, `dvm.harbor:DvmEnvironment`
+([Agent harness](/guides/harbor/)). Only Python has it.
+
+## Where next
+
+- [Sessions](/guides/sessions/): commands and files.
+- [Python reference](/reference/python/): every class and call.
+- [The package on PyPI](https://pypi.org/project/dvm-run/) and
+  [its source](https://github.com/deterministic-machines/sdk/tree/main/python).

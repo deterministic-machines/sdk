@@ -3,4 +3,70 @@ title: TypeScript
 description: The dvm-run package for Node 22.12 or newer, its options objects and AbortSignals, and how await using ends a sandbox.
 ---
 
-This page is written in the next commit.
+import Example from "../../../components/Example.astro";
+
+```sh
+npm install dvm-run
+```
+
+The package is `dvm-run` on npm: ES modules only, with its own types, for
+Node 22.12 or newer. It has no dependencies. It installs the `dvm-run`
+command line ([Getting in](/start/access/)).
+
+## Making and ending a sandbox
+
+`Sandbox.create(image, options)` resolves once the sandbox runs (or has
+already exited). The options are `command`, `entrypoint`, `cpus`,
+`memoryMib`, `seed`, `env`, `name`, `network`, `allow`, `apiKey`, `apiUrl`
+and `signal`.
+
+Declare it with `await using`. When the scope ends, however it ends:
+
+- a sandbox that takes commands has its input ended, and the scope waits
+  for it to exit;
+- a paused sandbox, or one running a program you gave it, is stopped;
+- a sandbox that has already ended is left as it is.
+
+`await using` needs a runtime that parses it, such as Node 24. On Node 22,
+call `end()` or `stop()` yourself in a `finally`, or call
+`sandbox[Symbol.asyncDispose]()` there. A sandbox you don't end keeps
+running.
+
+`Sandbox.connect(sandboxId)` gives a handle to a sandbox made elsewhere.
+
+## Bytes and results
+
+`run` and `Command.wait()` resolve to a `CommandResult` with `exitCode`,
+`stdout` and `stderr`; the output is `Uint8Array`. File contents go in and
+come out as `Uint8Array`. A command's exit code is never an error.
+
+Ids, offsets and seeds are JavaScript numbers: the API keeps them below
+2<sup>53</sup>.
+
+## Giving up on a call
+
+Every call takes an `AbortSignal` as `signal`. Aborting it rejects the call
+where it waits; it does not undo what was already sent. Aborting a
+command's `wait` leaves the command running: signal it to end it. Aborting
+`Sandbox.create` while it waits for the sandbox to start stops the sandbox.
+
+<Example file="js/examples/abort.ts" region="abort" />
+
+## Errors
+
+Every error the SDK throws is a `DvmError`. A refusal from dvm.run is an
+`ApiError`, with `status` and `reason`; 400, 401, 404 and 409 have their
+own subclasses. A call to a sandbox that has ended throws
+`SandboxEndedError`, or `SandboxFailedError` with its `reason` when dvm or
+the platform ended it. dvm.run out of reach is a `NetworkError`. Calls the
+sandbox itself refuses throw a plain `DvmError` with its message.
+[Errors](/reference/errors/) lists them all.
+
+<Example file="js/examples/errors.ts" region="errors" />
+
+## Where next
+
+- [Sessions](/guides/sessions/): commands and files.
+- [TypeScript reference](/reference/typescript/): every class and call.
+- [The package on npm](https://www.npmjs.com/package/dvm-run) and
+  [its source](https://github.com/deterministic-machines/sdk/tree/main/js).

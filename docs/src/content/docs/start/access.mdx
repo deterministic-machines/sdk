@@ -3,4 +3,103 @@ title: Getting in
 description: Sign in with GitHub, wait to be let in, then get an API key from the panel or from a terminal.
 ---
 
-This page is written in the next commit.
+import { Steps, Tabs, TabItem, Aside } from "@astrojs/starlight/components";
+
+<Steps>
+
+1. **Sign in.** Open [sandbox.dvm.run](https://sandbox.dvm.run/), the panel,
+   and sign in with GitHub. An account is one person.
+
+2. **Wait to be let in.** A new account waits on the waitlist. While it
+   waits, the panel shows that it waits, and you can leave an email address
+   and a line on what you want dvm.run for; with an address, you are told
+   when you are in. Until then, every API call but a few answers
+   `403` with the message `you're on the waitlist: you can use dvm once we let you in`,
+   and you can't make a key.
+
+3. **Get an API key**, in the panel or from a terminal, as below.
+
+</Steps>
+
+Once you're in, your account has credit to start with. What a sandbox
+costs and what each plan allows are on [Plans, limits and credit](/concepts/plans/).
+
+## A key from the panel
+
+The panel's [API keys page](https://sandbox.dvm.run/keys) makes a key and
+shows it once: copy it then. Give it to the SDK as `DVM_API_KEY`:
+
+```sh
+export DVM_API_KEY=...
+```
+
+Use this where no one is there to approve a login, such as CI or a machine
+an agent runs on.
+
+## A key from a terminal: `dvm-run login`
+
+Each SDK ships a command line, `dvm-run`, whose one command, `login`, gets a
+key for the machine it runs on, approved in your browser, and saves it where
+all three SDKs find it.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```sh
+    pip install dvm-run
+    dvm-run login            # or: python -m dvm login
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```sh
+    npm install dvm-run
+    npx dvm-run login
+    ```
+  </TabItem>
+  <TabItem label="Rust">
+    ```sh
+    cargo install dvm-run
+    dvm-run login
+    ```
+  </TabItem>
+</Tabs>
+
+It prints a link and a code, and opens the link in your browser. The page
+there, where you are signed in to the panel, names the machine and shows the
+same code: approve it, and the terminal gets a new key named
+`Login on <machine>`. A login not approved within 10 minutes lapses.
+
+- `--no-browser` only prints the link. Over SSH, open it in any browser
+  where you are signed in.
+- `--api-url URL` logs in to another dvm.run. Without it, `DVM_API_URL`, else
+  `https://sandbox.dvm.run`.
+
+The key is saved in `dvm/credentials.json` under `$XDG_CONFIG_HOME`, else
+under `~/.config`, readable by you alone, by the address it is for. A new
+login for the same address replaces the key saved for it.
+
+<Aside>
+A login needs someone to approve it in a browser. An agent with no one there
+uses a key you made, as `DVM_API_KEY`.
+</Aside>
+
+## How an SDK finds its key
+
+The address is the one given in code, else `DVM_API_URL`, else
+`https://sandbox.dvm.run`. The key is the one given in code, else
+`DVM_API_KEY`, else the key `dvm-run login` saved for that address. With
+none, the SDK raises an error that says so before it sends anything.
+
+| | Address and key in code | From the environment |
+| --- | --- | --- |
+| Python | `Sandbox.create(image, api_url=..., api_key=...)`, also on `connect` | any call without them |
+| TypeScript | `Sandbox.create(image, { apiUrl, apiKey })`, also on `connect` | any call without them |
+| Rust | `Client::new(api_url, api_key)` | `Client::from_env()` |
+
+Every request carries the key as `Authorization: Bearer <key>`.
+
+## Keys
+
+A key acts as you: it has no scopes and no expiry, and lasts until you
+revoke it on the API keys page. Only the panel makes and revokes keys; a key
+can't make another. Treat a key as a password, and revoke one you think
+someone else has.

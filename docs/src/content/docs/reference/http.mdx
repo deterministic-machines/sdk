@@ -3,4 +3,154 @@ title: HTTP API
 description: The routes the three SDKs call - making and driving a sandbox, its input and output, and inspecting its run - with their bodies and answers.
 ---
 
-This page is written in the next commit.
+The SDKs are clients of one HTTP API. You can call it yourself; this page
+lists the routes the SDKs call, and nothing more. The types are in Rust in
+[`dvm-api`](https://docs.rs/dvm-api), and every JSON field below is
+theirs.
+
+## Calls
+
+- **Address**: `https://sandbox.dvm.run/api`, then the route.
+- **Key**: every route but the login's takes
+  `Authorization: Bearer <key>` ([Getting in](/start/access/)).
+- **Bodies** are JSON (`Content-Type: application/json`), except the
+  input route's and the output and file routes' answers, which are raw
+  bytes.
+- **Refusals** are a status and a JSON body with a `message`, which says
+  why in words ([Errors](/reference/errors/)).
+- **Ids**, offsets, versions and seeds are integers below 2<sup>53</sup>.
+
+## Sandboxes
+
+### `POST /sandboxes`
+
+Makes a sandbox, and answers `201` with it. The body's fields:
+
+| Field | Type | Left out |
+| --- | --- | --- |
+| `image` | an image reference, as `docker run` takes it | needed |
+| `command` | argv | none |
+| `entrypoint` | a string | the image's |
+| `cpus` | integer | 1 |
+| `memory_mib` | integer | 1024 |
+| `seed` | integer | 0 |
+| `name` | string | from the image |
+| `environment` | `[{"name": …, "value": …}]` | the image's alone |
+| `network` | `{"mode": "public"}`, `{"mode": "none"}`, or `{"mode": "allowlist", "allow": […]}` | `public` |
+
+With no `command` and no `entrypoint`, it is a
+[session](/guides/sessions/). The ranges are on
+[One-program sandboxes](/guides/programs/).
+
+A sandbox, as every route here answers it, has:
+
+| Field | |
+| --- | --- |
+| `id` | its id |
+| `spec` | the fields above, as the sandbox has them now |
+| `run.state` | `{"kind": …}`: `queued`, `running`, `paused`, `exited` with `code`, `stopped`, or `failed` with `reason` |
+| `run.version` | grows with every change to the run |
+| `run.inspectable` | whether its run can be inspected now |
+
+### `GET /sandboxes/{id}`
+
+The sandbox. With `?newer_than=<version>`, it waits until the run's
+version passes that one, or about 30 seconds pass, then answers: the SDKs
+wait for a state this way. `404` if there is no such sandbox, or it isn't
+yours.
+
+### `POST /sandboxes/{id}/pause`, `/resume`, `/stop`
+
+Pauses, resumes or stops the run, and answers its `run`. `409` if the run
+can't take that action in the state it's in, such as one that ended.
+
+### `PUT /sandboxes/{id}/network`
+
+Sets where its connections out may go from now on, and answers the
+sandbox. The body is a `network` as above. `409` once the sandbox has
+ended.
+
+## A session's input and output
+
+A session is driven by bytes: you append frames to its input, and read its
+answers from its output ([The sandbox protocol](/reference/wire/)).
+
+### `POST /sandboxes/{id}/input?offset=<n>&end=<true|false>`
+
+Appends the raw body (`application/octet-stream`, at most 64 KiB) to the
+input at byte `offset`, counted from the start of the whole input. It
+answers `{"length": <n>, "ended": <bool>}`, the input's length after it.
+
+- An `offset` before the length skips the bytes already there, so you can
+  send a chunk again safely; an offset past the length is refused.
+- `end=true` ends the input with this chunk: the session's server reads to
+  there and exits.
+- While the sandbox hasn't read what came before, the call waits.
+- `409` for a sandbox running its own program
+  (`this sandbox runs a program and takes no input`), one not started yet,
+  one that ended, or input already ended.
+
+### `GET /sandboxes/{id}/output?offset=<n>&stderr_offset=<m>`
+
+What the sandbox's first process wrote, after byte `offset` of its stdout
+and `stderr_offset` of its stderr, as one frame
+([Output frames](/reference/wire/#output-frames)). With `offset`, it waits
+for new bytes, up to about 30 seconds; without, it answers at once from
+the start. For a session, stdout is the server's answer frames; for a
+program, its own output.
+
+## Inspection
+
+These work once the sandbox has exited
+([Inspecting a finished run](/guides/inspect/)).
+
+### `POST /sandboxes/{id}/points/seek`
+
+The body has `target`, and may have `watch_points`:
+
+- `target` is `{"kind": "end"}`, `{"kind": "at_ns", "ns": …}`, or
+  `{"kind": "event", "thread": …, "event": …}`.
+- `watch_points` is a list of up to 32, each `{"kind": …}`: `syscall`,
+  `named_syscall` with a `name`, `page_fault`, `processes`,
+  `file_syscalls` or `socket_syscalls`.
+
+It answers the point it reached:
+
+| Field | |
+| --- | --- |
+| `thread`, `process`, `event` | the thread it stopped in, its process, and the thread's event count |
+| `recording_ns` | about when, in the recording's time, if known |
+| `at` | one of `{"syscall": {number, name, args, decoded}}`, `{"page_fault": {address, write, present}}`, `{"arrival": {rip}}` |
+| `operations`, `stats` | counts up to there |
+
+### `POST /sandboxes/{id}/points/step`
+
+`{"thread": …, "event": …, "watch_points": […]}`: from that point to the
+next watched event. It answers the point, or `null` when the run has no
+more.
+
+### `GET /sandboxes/{id}/fs/stat`, `/fs/list`, `/fs/read`
+
+Query: `thread`, `event` and an absolute `path`; `/fs/stat` also takes
+`follow_symlinks=true|false`. At that point of the run:
+
+- `/fs/stat` answers the file's status: `type`, `mode`, `uid`, `gid`,
+  `size`, `links`, `mtime` and `ctime` as `[seconds, nanoseconds]`, a
+  link's `target` as hex bytes, and its `mount`.
+- `/fs/list` answers the directory's entries: `name`, `raw_name` as hex
+  bytes, and `type`.
+- `/fs/read` answers the file's bytes.
+
+A point not held where you name is sought again first.
+
+## Login
+
+`dvm-run login` uses these, with no key:
+
+- `POST /cli-logins` with `{"machine": "<name>"}` answers `approve_url`,
+  `code`, `collect_token` and `expires_at`.
+- `POST /cli-logins/key` with `{"collect_token": "…"}` waits up to 30
+  seconds and answers `null` until the login is approved, then the new key
+  once, as `secret`.
+
+It then calls `GET /me` with the new key to say who you are.

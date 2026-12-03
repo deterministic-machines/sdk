@@ -3,4 +3,101 @@ title: Frames and the sandbox protocol
 description: The frame format, the output route's answer, and the requests and answers a session's server takes and gives.
 ---
 
-This page is written in the next commit.
+import Example from "../../../components/Example.astro";
+
+You need this page only to drive a session without an SDK. The SDKs do all
+of it.
+
+## Frames
+
+A frame is a JSON object on one line, ended by a line feed (LF), then
+exactly as many raw bytes as its `bytes` field counts. An empty payload
+leaves `bytes` out.
+
+- The JSON line, without its LF, is at most 64 KiB.
+- The payload is at most 16 MiB.
+
+Each SDK has one codec for frames, matching `dvm-api`'s (`encode_frame`
+and `FrameDecoder`).
+
+## Output frames
+
+`GET /sandboxes/{id}/output` answers one frame. Its header:
+
+| Field | |
+| --- | --- |
+| `stdout` | how many of the payload's bytes are stdout; the rest are stderr |
+| `stderr` | how many are stderr |
+| `more` | the run is still going, or more is held: ask again |
+| `cut` | the page stopped short, at 4 MiB a stream: ask again from the new offsets |
+| `bytes` | the payload's length, left out when empty |
+
+The payload is stdout's bytes, then stderr's. Add each length to its
+offset and ask again until `more` and `cut` are both false. This reads one
+by hand, and needs no platform:
+
+<Example file="python/examples/output_frame.py" region="decode" />
+
+<Example file="python/examples/output_frame.py" region="example" />
+
+## A session's protocol
+
+A session's first process is `sandbox-server`. Your requests are frames
+appended to its input
+([`POST …/input`](/reference/http/#a-sessions-input-and-output)); its
+answers are frames on its stdout, which the output route returns. Its
+stderr stays empty.
+
+Read answers while you write requests: the server writes its answers as it
+goes, and a reader that falls behind slows it.
+
+### Ids
+
+Every request has an `id`, an unsigned integer. A `run`, a `read`, or the
+first piece of a `write` starts an operation, and its id must be greater
+than every id started before; gaps are fine, and the first may be 0. A
+lower id is refused with an error naming the last one started. A write's
+later pieces, and a command's `stdin` and `signal`, use the id of the
+operation they belong to.
+
+The SDKs use each request's input offset as its id.
+
+### Requests
+
+| Request | Fields | Payload |
+| --- | --- | --- |
+| `{"id": n, "run": {…}}` | `argv` (a list) or `script` (a string), exactly one; `env` (an object), `cwd`, `user`, `stdin` (true to keep it open; false gives `/dev/null`) | none |
+| `{"id": n, "stdin": {"close": bool}}` | `close`, false if left out | bytes for the command's stdin |
+| `{"id": n, "signal": s}` | a signal from 1 to 64, sent to the command's process group | none |
+| `{"id": n, "write": {…}}` | `path`; `mode` (decimal, 420 if left out) on the first piece; `last`, false if left out | a piece of the file |
+| `{"id": n, "read": {"path": …}}` | `path` | none |
+
+A `script` runs under `/bin/bash -lc` if the image has `/bin/bash`, else
+under `/bin/sh -c`. `stdin` and `signal` get no answer when they succeed.
+Unknown fields, two operations in one frame, or both `argv` and `script`
+are refused.
+
+### Answers
+
+| Answer | Means |
+| --- | --- |
+| `{"id": n, "started": {"pid": …, "argv": […]}}` | the command started; first for a command |
+| `{"id": n, "stdout": true}`, `{"id": n, "stderr": true}` | a chunk of the command's output, in the payload |
+| `{"id": n, "exited": {"code": c}}` | the command's process was reaped: its exit code, or 128 plus the killing signal |
+| `{"id": n, "written": true}` | a write's last piece was written |
+| `{"id": n, "data": true}` | a piece of a read file, at most 256 KiB, in the payload |
+| `{"id": n, "end": true}` | a read is done |
+| `{"id": n, "error": "…"}` | a request refused, or a file operation failed |
+| `{"error": "…"}` | a frame that couldn't be read at all |
+
+- A command's stdout and stderr each keep their order. No order is
+  promised between the two, or between commands.
+- A process the command started can still write under its id after
+  `exited`.
+- An error with no id also fails every write in progress, each with its
+  own error: the lost frame may have held a piece of any of them.
+
+### The end of a session
+
+When its input ends, the server kills every command still running and
+exits 0, which ends the sandbox.
