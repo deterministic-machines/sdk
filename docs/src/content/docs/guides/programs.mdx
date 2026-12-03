@@ -1,0 +1,82 @@
+---
+title: One-program sandboxes
+description: Run a single program in a sandbox, set size and seed, wait for exit, read output, and manage its lifecycle.
+---
+
+import SdkTabs from "../../../components/SdkTabs.astro";
+
+Pass `command` or `entrypoint` to run one program in a sandbox, like
+`docker run`. Unlike a session, it accepts no commands from your code and
+stdin is closed. Wait for exit, then read output.
+
+<SdkTabs
+  python="python/examples/programs.py"
+  typescript="js/examples/programs.ts"
+  rust="rust/dvm-run/examples/programs.rs"
+  region="program"
+/>
+
+## What runs
+
+- `command` is argv, replacing the image's `CMD`.
+- `entrypoint` replaces the image's `ENTRYPOINT`, with `command` as its
+  arguments.
+
+<SdkTabs
+  python="python/examples/programs.py"
+  typescript="js/examples/programs.ts"
+  rust="rust/dvm-run/examples/programs.rs"
+  region="entrypoint"
+/>
+
+The program inherits the image's environment, user, and working directory,
+plus any `env` you pass ([Environment and secrets](/guides/environment/)).
+Images must be public; pulls are anonymous.
+
+## Size, seed, and name
+
+| | Default | Range |
+| --- | --- | --- |
+| `cpus` | 1 | 1 to 8 vCPUs |
+| memory (`memory_mib`, `memoryMib`) | 1024 MiB | 128 to 16384 MiB |
+| `seed` | 0 | 0 to 2<sup>53</sup> − 1 |
+| `name` | from the image | up to 63 lowercase letters, digits and `-`, not starting or ending with `-` |
+
+Your plan may cap resources below these ranges; larger requests fail with
+your plan's limit ([Plans, limits and credit](/concepts/plans/)). The same
+image, command, and seed execute the same way
+([What a recording holds](/concepts/recording/)). Name is a label for you.
+
+These options also apply to a [session](/guides/sessions/) (a sandbox
+accepting commands).
+
+## Wait and read output
+
+- `wait` returns the exit code once the program exits, or raises the
+  matching error if stopped or failed ([Errors](/reference/errors/)).
+- `output` returns stdout and stderr written so far, as bytes.
+
+For a [session](/guides/sessions/), `output` returns the session server's
+response frames rather than command output
+([The sandbox protocol](/reference/wire/)). Use `run` there.
+
+## Pause, resume, stop, and reconnect
+
+<SdkTabs
+  python="python/examples/programs.py"
+  typescript="js/examples/programs.ts"
+  rust="rust/dvm-run/examples/programs.rs"
+  region="lifecycle"
+/>
+
+- `pause` freezes the sandbox; `resume` continues it.
+- `stop` terminates it (no-op if already ended). Stopped sandboxes cannot
+  be inspected; exited ones can.
+- `state` returns `queued`, `running`, or `paused`, then `exited` (with exit
+  code), `stopped`, or `failed` (with reason).
+- `connect` attaches another handle by sandbox ID from any process using an
+  API key on the same account.
+
+A sandbox that never exits runs until its time limit, then fails with that
+reason ([Plans, limits and credit](/concepts/plans/)). Exiting a `with`
+block, `await using`, or `scope` stops a running one-program sandbox.

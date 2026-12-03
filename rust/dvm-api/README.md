@@ -3,7 +3,9 @@
 [dvm.run](https://dvm.run)'s REST API: what it takes and returns, checked.
 dvm.run's controller serves it, and the Rust SDK,
 [`dvm-run`](https://crates.io/crates/dvm-run), calls it; both check a
-sandbox's spec with the same code. Use `dvm-run` to call dvm.run.
+sandbox's spec with the same code. Use `dvm-run` to call dvm.run. The
+API's routes are documented at
+[docs.dvm.run/reference/http](https://docs.dvm.run/reference/http/).
 
 `frame` defines the shared wire codec: a JSON object ending in LF, then
 its counted raw payload (`bytes`, omitted when empty). Headers are

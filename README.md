@@ -13,6 +13,9 @@ resources are managed automatically.
 | JavaScript, TypeScript | [`js/`](js) | [`dvm-run`](https://www.npmjs.com/package/dvm-run) |
 | Rust | [`rust/`](rust) | [`dvm-run`](https://crates.io/crates/dvm-run), over [`dvm-api`](https://crates.io/crates/dvm-api) |
 
+The documentation for all three, and for the API they call, is at
+[docs.dvm.run](https://docs.dvm.run/); its source is [`docs/`](docs).
+
 They call the same API and change together, so they live here together.
 Each is released on its own tag: `python-v0.3.0`, `js-v0.3.0`,
 `rust-v0.3.0`. The Rust crates hold the API's types (`dvm-api`), which
@@ -53,6 +56,14 @@ run anywhere (`nix develop -c bash -c "cd python && pytest"`,
 platform run against dvm.run, or a controller and runner of your own, given `DVM_API_URL` and
 `DVM_API_KEY` (Rust's with `cargo test -- --ignored`); dvm-platform's
 tests run them against its own.
+
+The docs site builds with `nix develop -c bash -c "cd docs && npm ci && npm run build"`,
+which fails on a broken internal link. Its code comes from
+`python/examples`, `js/examples` and `rust/dvm-run/examples`, between
+`docs:start NAME` and `docs:end NAME` lines, and each SDK's checks above
+build them: Python's tests compile them, `npm run check` type-checks
+them, and `cargo test` and clippy build them. With `DVM_API_URL` and
+`DVM_API_KEY`, Python's and JS's tests also run them against dvm.run.
 
 ## License
 

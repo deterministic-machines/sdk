@@ -1,0 +1,47 @@
+---
+title: What a recording holds
+description: How dvm records every sandbox run automatically, what is stored, and what you can do with it.
+---
+
+Every sandbox runs on dvm, a deterministic virtual machine, and is recorded
+automatically. You do not enable or manage recording. This page explains
+what a recording captures and how you can use it.
+
+## Determinism
+
+dvm runs programs so any run can be replayed identically: same instructions,
+same thread order, same output. External inputs, such as bytes read from the
+network, can vary across runs; the recording captures them so a replay sees
+the same inputs. Recording works identically on any vCPU count.
+
+Running the same spec again creates a new sandbox with a fresh recording.
+
+## What a recording holds
+
+A recording stores what dvm needs to replay a run identically, including all
+external inputs:
+
+- For a [session](/guides/sessions/) (a sandbox accepting commands and file
+  operations): its full input, which is every command, arguments, environment, stdin,
+  and every file you wrote.
+- Bytes read from the network.
+
+With each sandbox, dvm.run also stores its spec (name, image, command,
+entrypoint, environment variables, vCPUs, memory, seed, and network) and
+output.
+
+Any secret you pass in, or private data the program fetches, becomes part of
+that record ([Environment and secrets](/guides/environment/)).
+
+## What you can do with a recording
+
+- **Inspect a finished run.** After exit, seek (replay the recording to a
+  chosen moment) to any point in the run, read its files there, and step
+  through events ([Inspecting a finished run](/guides/inspect/)).
+- **View the timeline.** The panel shows each recording on a timeline: its
+  threads, when each ran, and when output was written.
+
+A recording replays only on the dvm version that created it. Once dvm
+updates, older recordings report this and cannot be inspected: run the
+sandbox again to record anew. See [What replay promises](/concepts/replay/)
+for what replay does and does not promise.

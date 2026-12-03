@@ -1,0 +1,47 @@
+---
+title: What dvm.run is
+description: Overview of dvm.run and a first sandbox in Python, TypeScript, and Rust.
+---
+
+import { LinkCard, CardGrid } from "@astrojs/starlight/components";
+import SdkTabs from "../../components/SdkTabs.astro";
+
+dvm.run runs Docker images in sandboxes you create, drive, and stop through
+an API from Python, TypeScript, or Rust. Every sandbox runs on dvm, a
+deterministic virtual machine, and is recorded automatically. Once it exits,
+seek (replay the recording to a chosen moment) to any point in the run, step
+through events, and read files as they existed then.
+
+## A first sandbox
+
+<SdkTabs
+  python="python/examples/first_sandbox.py"
+  typescript="js/examples/first-sandbox.ts"
+  rust="rust/dvm-run/examples/first_sandbox.rs"
+  region="first"
+/>
+
+This creates a sandbox from `python:3.12`, waits for it to start, runs a
+command, prints its exit code and output, and writes a file. Closing its
+input ends the sandbox. Seeking to the end returns a point (a recorded
+moment in the run) where you can read that file back.
+
+Install an SDK and set an API key to run it:
+
+```sh
+pip install dvm-run        # Python 3.12 or newer
+npm install dvm-run        # Node 22.12 or newer
+cargo add dvm-run tokio --features tokio/macros,tokio/rt-multi-thread
+export DVM_API_KEY=...     # a key from the panel, or run `dvm-run login`
+```
+
+Follow [Getting in](/start/access/) to get an account and API key.
+
+## Where next
+
+<CardGrid>
+  <LinkCard title="Getting in" href="/start/access/" description="Sign in, join the waitlist, and get an API key." />
+  <LinkCard title="For coding agents" href="/start/agents/" description="Shortest path to a working sandbox, plus Markdown docs." />
+  <LinkCard title="Sessions" href="/guides/sessions/" description="Run commands and transfer files." />
+  <LinkCard title="Inspecting a finished run" href="/guides/inspect/" description="Seek to a point, step through events, and read files." />
+</CardGrid>

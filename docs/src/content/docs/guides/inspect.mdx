@@ -1,0 +1,146 @@
+---
+title: Inspecting a finished run
+description: Seek to any point in a recorded sandbox run, read its files at that moment, and step through events.
+---
+
+import SdkTabs from "../../../components/SdkTabs.astro";
+
+Once a sandbox exits, you can replay its recording and seek (jump to a
+chosen moment in the execution) to any point in its run. At any point, you
+can read the sandbox's files as they existed then and step forward to the
+next event you are watching for.
+
+<SdkTabs
+  python="python/examples/inspect_run.py"
+  typescript="js/examples/inspect-run.ts"
+  rust="rust/dvm-run/examples/inspect_run.rs"
+  region="run"
+/>
+
+## Which runs can be inspected
+
+Any sandbox that exited can be inspected, regardless of exit code, as can
+one that reached its time limit. Seeking fails with `409` and the matching
+reason if the sandbox is:
+
+- still running: `sandbox N is still running`;
+- stopped: `sandbox N was stopped before exit`;
+- failed: `sandbox N failed before exit`;
+- recorded on an older dvm version than the runner now runs:
+  `... ran on an older dvm than its runner's now: run it again`.
+
+A session (a sandbox that accepts commands) exits when you close its input
+with `end()`, or at the end of a `with` block, `await using`, or `scope`.
+
+## Seek to a point
+
+Call `seek` with no target to jump to the end of the run.
+
+<SdkTabs
+  python="python/examples/inspect_run.py"
+  typescript="js/examples/inspect-run.ts"
+  rust="rust/dvm-run/examples/inspect_run.rs"
+  region="seek"
+/>
+
+There are three seek targets:
+
+| Target | Python, TypeScript | Rust | Lands |
+| --- | --- | --- | --- |
+| the end | `seek()` | `seek_end()` | where the run ended |
+| a time | `seek(at_ns=…)`, `seek({ atNs })` | `seek_at_ns(ns)` | near that time in the recording (progress is sampled 1 ms apart) |
+| an event | `seek(thread=…, event=…)`, `seek({ thread, event })` | `seek_event(thread, event)` | exactly at that thread and event |
+
+A point describes where execution stopped:
+
+- `thread`, `process`, and `event`: the thread where execution stopped, its
+  process, and the thread's event count. Together, a thread and an event
+  identify a point uniquely; seek to them to return to it.
+- `ns`: approximate timestamp in the recording, if known.
+- `at`: what the thread was doing: a `syscall` (with its number, name, raw
+  arguments, and values dvm decoded such as paths, strings, addresses, and
+  bytes), a `page_fault` (with its address, whether it was a write, and
+  whether the page was present), or an `arrival` (with the instruction
+  address `rip`).
+- `operations` and `stats`: counters dvm tracks for the run up to that
+  point.
+
+The first seek on a run starts its replay, which can take a while. Further
+points in the same run share that replay. Replaying a run is free
+([Plans, limits and credit](/concepts/plans/)).
+
+## Read files at a point
+
+<SdkTabs
+  python="python/examples/inspect_run.py"
+  typescript="js/examples/inspect-run.ts"
+  rust="rust/dvm-run/examples/inspect_run.rs"
+  region="files"
+/>
+
+- `read_file(path)` returns a regular file's bytes.
+- `list_dir(path)` returns a directory's entries, each with its name and
+  type.
+- `stat(path)` returns the type, mode, owner, size, link count, and modified
+  and changed timestamps as seconds and nanoseconds. It follows symbolic
+  links unless you opt out; a link's own status includes its target.
+
+Paths must be absolute. Missing paths return `404`. File bytes that dvm
+cannot serve from the recording return `422`. Mounts not yet supported
+return `501`.
+
+## Step through events
+
+Stepping moves forward from a point to the next matching event and returns
+that new point, or nothing once no more matching events remain.
+
+<SdkTabs
+  python="python/examples/inspect_run.py"
+  typescript="js/examples/inspect-run.ts"
+  rust="rust/dvm-run/examples/inspect_run.rs"
+  region="step"
+/>
+
+On any seek or step, you can specify up to 32 watch points (the event
+categories you want stepping to stop on):
+
+| Watch point | Python, TypeScript | Rust (`WatchPoint::`) |
+| --- | --- | --- |
+| every syscall | `"syscall"` | `Syscall` |
+| one syscall, by name | `"syscall:execve"` | `NamedSyscall { name }` |
+| file syscalls | `"file-syscalls"` | `FileSyscalls` |
+| socket syscalls | `"socket-syscalls"` | `SocketSyscalls` |
+| processes | `"processes"` | `Processes` |
+| page faults | `"page-fault"` | `PageFault` |
+
+Python and TypeScript also accept each watch point as the raw API object,
+such as `{"kind": "named_syscall", "name": "execve"}`. A syscall name must
+be 1 to 64 letters, digits, or `_`.
+
+If a run's first seek specifies no watch points, it defaults to file
+syscalls, processes, and socket syscalls. Later seeks or steps that omit
+watch points keep the current set; passing watch points replaces it.
+
+## Return to a point
+
+Save a point's thread and event number, then seek to them later to return to
+that exact moment.
+
+<SdkTabs
+  python="python/examples/inspect_run.py"
+  typescript="js/examples/inspect-run.ts"
+  rust="rust/dvm-run/examples/inspect_run.rs"
+  region="back"
+/>
+
+## Seek errors
+
+- `409`: the run cannot be inspected (see above), or replay failed (with
+  dvm's reason).
+- `409` with `too many timeline seeks in progress; try again in a moment`:
+  you reached your plan's limit on concurrent replays.
+- `503` with `the sandbox is returning to that point`: the SDKs wait and
+  retry automatically.
+
+A replay may differ from its recording, and dvm reports when it does
+([What replay promises](/concepts/replay/)).

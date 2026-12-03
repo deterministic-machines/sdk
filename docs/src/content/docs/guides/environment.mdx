@@ -1,0 +1,61 @@
+---
+title: Environment and secrets
+description: Set environment variables for a sandbox or a single command, and understand how secrets are stored in recordings.
+---
+
+import SdkTabs from "../../../components/SdkTabs.astro";
+import { Aside } from "@astrojs/starlight/components";
+
+Use this page to pass environment variables to a whole sandbox or to an
+individual command, and to see what happens to a secret you pass in, given
+that every run is recorded.
+
+## Environment variables
+
+Setting `env` on a sandbox adds variables to the image's environment for
+every process inside it. Setting `env` on a command adds variables for that
+command alone, overriding any sandbox variable with the same name.
+
+<SdkTabs
+  python="python/examples/environment.py"
+  typescript="js/examples/environment.ts"
+  rust="rust/dvm-run/examples/environment.rs"
+  region="environment"
+/>
+
+Sandbox variable names must contain only letters, digits, and `_`, cannot
+start with a digit, and must be unique. Names and values cannot contain a
+NUL byte. Command variable names cannot be empty or contain `=`.
+
+The sandbox's spec, returned when you create or fetch the sandbox, includes
+its sandbox-level environment variables and their values.
+
+## Secrets
+
+<Aside type="danger" title="A secret becomes part of the recording">
+Everything you pass into a sandbox is stored: in the sandbox's spec (visible
+through the API and the panel) and in its recording. Environment variables,
+command arguments, stdin, and written files all enter the recording, and
+files can be read back at any point in the run. Data the program reads from
+the network, including private data it fetches, is recorded as well.
+
+Give a sandbox only revocable secrets: a key or token scoped to the minimum
+access needed, revoked once the run finishes. Never pass your dvm.run API
+key into a sandbox.
+</Aside>
+
+When a single command needs a secret, pass it to that command from your own
+environment instead of setting it on the whole sandbox. That keeps it out of
+the sandbox's spec, though it is still stored with the commands you sent and
+in the recording.
+
+<SdkTabs
+  python="python/examples/environment.py"
+  typescript="js/examples/environment.ts"
+  rust="rust/dvm-run/examples/environment.rs"
+  region="secret"
+/>
+
+Deleting a sandbox in the panel deletes its record, output, and recording.
+See the [privacy policy](https://dvm.run/privacy/) for what dvm.run retains
+and for how long.

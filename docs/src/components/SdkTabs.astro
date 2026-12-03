@@ -1,0 +1,27 @@
+---
+import { TabItem, Tabs } from "@astrojs/starlight/components";
+import Example from "./Example.astro";
+
+/** The same example in each SDK, one tab each; the choice follows the
+ * reader from page to page. */
+interface Props {
+  python: string;
+  typescript: string;
+  rust: string;
+  region?: string;
+}
+
+const { python, typescript, rust, region } = Astro.props;
+---
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    <Example file={python} region={region} />
+  </TabItem>
+  <TabItem label="TypeScript">
+    <Example file={typescript} region={region} />
+  </TabItem>
+  <TabItem label="Rust">
+    <Example file={rust} region={region} />
+  </TabItem>
+</Tabs>

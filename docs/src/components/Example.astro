@@ -1,0 +1,15 @@
+---
+import { Code } from "@astrojs/starlight/components";
+import { example } from "./examples";
+
+/** A region of an example file, as CI builds it (README.md, Developing). */
+interface Props {
+  file: string;
+  region?: string;
+}
+
+const { file, region } = Astro.props;
+const { code, lang } = example(file, region);
+---
+
+<Code code={code} lang={lang} title={file} />

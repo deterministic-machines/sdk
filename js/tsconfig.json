@@ -1,6 +1,8 @@
 {
-  // Type-checks the source and its tests, which Node runs as they are: its
-  // TypeScript is erasable, and imports name the .ts files.
+  // Type-checks the source, its tests and the docs site's examples, which
+  // Node runs as they are: its TypeScript is erasable, and imports name the
+  // .ts files. The examples import "dvm-run", as a reader's code does: here,
+  // the source.
   "compilerOptions": {
     "target": "es2023",
     "lib": ["es2023", "esnext.disposable"],
@@ -14,7 +16,8 @@
     "allowImportingTsExtensions": true,
     "rewriteRelativeImportExtensions": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "paths": { "dvm-run": ["./src/index.ts"] }
   },
-  "include": ["src", "test"]
+  "include": ["src", "test", "examples"]
 }

@@ -1,0 +1,33 @@
+---
+title: What replay promises
+description: What replaying a recording promises, what it does not, and what happens when a replay differs.
+---
+
+Inspecting a finished run replays its recording. This page explains what
+replay promises and what it does not.
+
+## What replay promises
+
+- dvm aims to replay every run identically: same instructions, same thread
+  order, same output and exit code.
+- A replay may differ from its recording, and dvm reports it when it does. A
+  failed replay seek returns `409` with dvm's reason.
+
+## What replay does not promise
+
+- **Not every run is replayable.** Stopped sandboxes have incomplete
+  recordings and cannot be inspected. Failed sandboxes cannot be inspected
+  unless they failed at their time limit.
+- **Tied to the dvm version.** After dvm updates, older recordings return
+  `... ran on an older dvm than its runner's now: run it again`. Run the
+  sandbox again to record anew.
+- **Not a backup.** A sandbox, its output, or its recording may be lost.
+  Keep your own copy of anything you need, such as files read from a point
+  (a recorded moment in a run).
+- **No SLA.** Per dvm.run's [Terms](https://dvm.run/terms/), there is no
+  promise of uptime, support, or response time.
+
+## What replay costs
+
+Replaying is free. Your plan limits concurrent replays
+([Plans, limits and credit](/concepts/plans/)).

@@ -1,0 +1,161 @@
+/* Starlight in dvm.run's colours and type: the company's design system
+   (green-tinted neutrals, one mint accent, Geist and Geist Mono), its dark
+   and light tokens mapped onto Starlight's. The fonts are Geist's own
+   release, under the SIL Open Font License (../fonts/OFL.txt). */
+
+@font-face {
+  font-family: "Geist";
+  src: url("../fonts/Geist.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("../fonts/GeistMono.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --sl-font: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --sl-font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --dvm-background: #0a0d0c;
+  --dvm-card: #0f1412;
+  --dvm-muted: #070a09;
+  --dvm-border: #26312d;
+  --dvm-divider: #1a2320;
+  --dvm-grid: #141b18;
+
+  --sl-color-white: #e7ece9;
+  --sl-color-gray-1: #e7ece9;
+  --sl-color-gray-2: #e7ece9;
+  --sl-color-gray-3: #a5b1ac;
+  --sl-color-gray-4: #87958f;
+  --sl-color-gray-5: #26312d;
+  --sl-color-gray-6: #0f1412;
+  --sl-color-black: #0a0d0c;
+
+  --sl-color-accent-low: #0c2219;
+  --sl-color-accent: #4ee3a5;
+  --sl-color-accent-high: #7beebf;
+
+  --sl-color-text: var(--sl-color-gray-2);
+  --sl-color-text-accent: var(--sl-color-accent);
+  --sl-color-text-invert: #03130c;
+  --sl-color-bg: var(--dvm-background);
+  --sl-color-bg-nav: var(--dvm-background);
+  --sl-color-bg-sidebar: var(--dvm-background);
+  --sl-color-bg-inline-code: var(--dvm-grid);
+  --sl-color-bg-accent: var(--sl-color-accent);
+  --sl-color-hairline-light: var(--dvm-border);
+  --sl-color-hairline: var(--dvm-divider);
+  --sl-color-hairline-shade: var(--dvm-muted);
+  --sl-color-backdrop-overlay: #000000b3;
+
+  --sl-color-orange-low: #2b2210;
+  --sl-color-orange: #e8b45a;
+  --sl-color-orange-high: #f3d49c;
+  --sl-color-red-low: #2b1512;
+  --sl-color-red: #ff8173;
+  --sl-color-red-high: #ffc0b8;
+  --sl-color-green-low: #0c2219;
+  --sl-color-green: #5fd3bd;
+  --sl-color-green-high: #a9eadc;
+  --sl-color-blue-low: #142028;
+  --sl-color-blue: #91a6ba;
+  --sl-color-blue-high: #cdd8e3;
+  --sl-color-purple-low: #1f1a29;
+  --sl-color-purple: #b89cd8;
+  --sl-color-purple-high: #ddd0ee;
+}
+
+:root[data-theme="light"] {
+  --dvm-background: #f6f8f7;
+  --dvm-card: #ffffff;
+  --dvm-muted: #eef2f0;
+  --dvm-border: #d0d9d5;
+  --dvm-divider: #e1e7e4;
+  --dvm-grid: #e6ebe9;
+
+  --sl-color-white: #0b110f;
+  --sl-color-gray-1: #0b110f;
+  --sl-color-gray-2: #0b110f;
+  --sl-color-gray-3: #3c4843;
+  --sl-color-gray-4: #56635d;
+  --sl-color-gray-5: #d0d9d5;
+  --sl-color-gray-6: #e1e7e4;
+  --sl-color-gray-7: #eef2f0;
+  --sl-color-black: #f6f8f7;
+
+  --sl-color-accent-low: #dcf2e8;
+  --sl-color-accent: #08764f;
+  --sl-color-accent-high: #065c3e;
+
+  --sl-color-text-accent: var(--sl-color-accent);
+  --sl-color-text-invert: #ffffff;
+  --sl-color-bg-nav: var(--dvm-background);
+  --sl-color-bg-sidebar: var(--dvm-background);
+  --sl-color-bg-inline-code: var(--dvm-muted);
+  --sl-color-bg-accent: var(--sl-color-accent);
+  --sl-color-hairline-light: var(--dvm-border);
+  --sl-color-hairline: var(--dvm-divider);
+  --sl-color-hairline-shade: var(--dvm-border);
+  --sl-color-backdrop-overlay: #0b110f66;
+
+  --sl-color-orange-low: #f6ead6;
+  --sl-color-orange: #8a6022;
+  --sl-color-orange-high: #5c3f14;
+  --sl-color-red-low: #fbe8e5;
+  --sl-color-red: #b4392d;
+  --sl-color-red-high: #7d241b;
+  --sl-color-green-low: #dcf2ec;
+  --sl-color-green: #0e7564;
+  --sl-color-green-high: #0a5146;
+  --sl-color-blue-low: #e3e9ef;
+  --sl-color-blue: #5d7285;
+  --sl-color-blue-high: #3b4b5a;
+  --sl-color-purple-low: #ece7f2;
+  --sl-color-purple: #7d6898;
+  --sl-color-purple-high: #53436a;
+}
+
+/* Headings as the brand sets them: tight, semibold. */
+.sl-markdown-content :is(h1, h2, h3, h4),
+h1#_top {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+/* Links in running text, as the brand's article draws them. */
+.sl-markdown-content a:not(:where(.not-content *)) {
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.sl-markdown-content code:not(:where(.not-content *, pre *)) {
+  border: 1px solid var(--dvm-border);
+  border-radius: 4px;
+  padding: 0.0625rem 0.3125rem;
+}
+
+/* The top bar is the ground, split from the page by a hairline. */
+header.header {
+  border-bottom-color: var(--dvm-divider);
+}
+
+/* The current page in the sidebar: a raised chip, not a filled bar. */
+.sidebar-content a[aria-current="page"] {
+  background-color: var(--dvm-card);
+  color: var(--sl-color-white);
+  outline: 1px solid var(--dvm-border);
+  outline-offset: -1px;
+  font-weight: 500;
+}
+
+table {
+  font-variant-numeric: tabular-nums;
+}

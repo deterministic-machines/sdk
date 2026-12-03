@@ -1,6 +1,7 @@
 # dvm-run
 
-dvm.run's JavaScript SDK, for Node 22 and later.
+dvm.run's JavaScript SDK, for Node 22 and later. The guides, the API and
+every call are documented at [docs.dvm.run](https://docs.dvm.run/).
 
 ```sh
 npm install dvm-run

@@ -1,0 +1,17 @@
+// The docs on Cloudflare: a Worker that serves the built site (dist/) as
+// static assets, at docs.dvm.run. `wrangler deploy` creates the Worker,
+// uploads the assets, and attaches the custom domain.
+{
+  "name": "dvm-docs",
+  "compatibility_date": "2026-11-20",
+  "assets": {
+    "directory": "./dist",
+    // A path with no page gets dist/404.html, with a 404 status.
+    "not_found_handling": "404-page",
+  },
+  // docs.dvm.run has no DNS record of its own yet: a custom domain makes
+  // one, and the certificate, as it deploys.
+  "routes": [{ "pattern": "docs.dvm.run", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+}

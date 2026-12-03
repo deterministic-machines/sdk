@@ -1,0 +1,30 @@
+---
+import Default from "@astrojs/starlight/components/SocialIcons.astro";
+---
+
+<a class="top-link" href="https://dvm.run/">dvm.run</a>
+<a class="top-link sign-in" href="https://sandbox.dvm.run/">Sign in</a>
+<Default />
+
+<style>
+  .top-link {
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .top-link:hover {
+    color: var(--sl-color-white);
+  }
+  .sign-in {
+    padding: 0.25rem 0.75rem;
+    border-radius: 6px;
+    background-color: var(--sl-color-accent);
+    color: var(--sl-color-text-invert);
+    font-weight: 500;
+  }
+  .sign-in:hover {
+    background-color: var(--sl-color-accent-high);
+    color: var(--sl-color-text-invert);
+  }
+</style>
