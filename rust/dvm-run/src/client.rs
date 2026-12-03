@@ -308,7 +308,7 @@ impl Client {
             };
             if !status.is_success()
                 && let Some(delay) = delay
-                && retryable_status(status.as_u16(), &bytes, idempotent)
+                && retryable_status(status.as_u16(), idempotent)
             {
                 let wait = retry_after.map_or(delay, |hint| hint.max(delay).min(MAX_RETRY_AFTER));
                 tokio::time::sleep(wait).await;
@@ -324,25 +324,8 @@ fn retryable_error(error: &reqwest::Error, idempotent: bool, sending: bool) -> b
     !error.is_builder() && (idempotent || (sending && error.is_connect()))
 }
 
-fn retryable_status(status: u16, bytes: &[u8], idempotent: bool) -> bool {
-    if matches!(status, 408 | 429) {
-        return true;
-    }
-    if !idempotent {
-        return false;
-    }
-    matches!(status, 502 | 504) || (status == 503 && !is_controller_refusal(bytes))
-}
-
-fn is_controller_refusal(bytes: &[u8]) -> bool {
-    serde_json::from_slice::<serde_json::Value>(bytes)
-        .ok()
-        .and_then(|body| {
-            body.get("error")
-                .and_then(serde_json::Value::as_str)
-                .map(|_| ())
-        })
-        .is_some()
+fn retryable_status(status: u16, idempotent: bool) -> bool {
+    matches!(status, 408 | 429) || (idempotent && matches!(status, 502..=504))
 }
 
 fn retry_after_delay(headers: &HeaderMap) -> Option<Duration> {

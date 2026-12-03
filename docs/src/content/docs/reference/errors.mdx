@@ -45,18 +45,19 @@ status code instead.
 
 ## Inspection statuses
 
-When inspecting a point in a run, file and stop errors also report their
-kind as `file_error` or `stop_error`:
+When inspecting a point in a run, an error's body has, beside `message`, a
+`file_error` or `stop_error` field that names its kind, such as
+`{"message": "the sandbox is returning to that point", "stop_error": "returning"}`:
 
 | Status | Means |
 | --- | --- |
 | `400` | The path isn't absolute, isn't a directory for a list, or isn't a regular file for a read. |
 | `404` | No such file there. |
-| `409` | The sandbox isn't held at that point. |
+| `409` | `the sandbox isn't held at that point`. The routes seek there again first, so you see this only when that didn't hold either: ask again. |
 | `422` | The bytes aren't in the recording (`the sandbox never read the bytes from there`), or a number in the answer would reach 2<sup>53</sup>. |
 | `500` | dvm couldn't read the file. |
 | `501` | `dvm doesn't serve this mount's files yet`. |
-| `503` | `the sandbox is returning to that point`: the SDKs wait and try again. |
+| `503` | `the sandbox is returning to that point`: it wasn't there yet when the call's wait ran out. The SDKs ask again, up to four times. |
 
 ## Other errors the SDKs raise
 

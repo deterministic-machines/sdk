@@ -190,7 +190,7 @@ export class Connection {
         throw this.#networkError(error);
       }
 
-      if (!response.ok && delay !== undefined && retryableStatus(response.status, bytes, idempotent)) {
+      if (!response.ok && delay !== undefined && retryableStatus(response.status, idempotent)) {
         await this.#sleep(retryDelayMs(response.headers.get("retry-after"), delay), request.signal);
         continue;
       }
@@ -231,20 +231,9 @@ function causeCode(error: unknown): string | undefined {
   return undefined;
 }
 
-function retryableStatus(status: number, bytes: Uint8Array, idempotent: boolean): boolean {
+function retryableStatus(status: number, idempotent: boolean): boolean {
   if (status === 408 || status === 429) return true;
-  if (!idempotent) return false;
-  if (status === 502 || status === 504) return true;
-  return status === 503 && !isControllerRefusal(bytes);
-}
-
-function isControllerRefusal(bytes: Uint8Array): boolean {
-  try {
-    const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
-    return Boolean(parsed && typeof parsed === "object" && "error" in parsed && typeof parsed.error === "string");
-  } catch {
-    return false;
-  }
+  return idempotent && (status === 502 || status === 503 || status === 504);
 }
 
 function retryDelayMs(header: string | null, fallback: number): number {

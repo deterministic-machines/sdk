@@ -38,10 +38,12 @@ HTTP input bodies as needed.
 
 `GET /api/sandboxes/{id}/output?offset=N&stderr_offset=M` returns
 `application/octet-stream`: one frame with a header containing stdout
-and stderr lengths and `more`, followed by stdout bytes then stderr
-bytes. For example, `{"stdout":2,"stderr":0,"more":false,"bytes":2}`
-followed by LF and `hi`. Each response holds at most 4 MiB per stream.
-The SDKs advance both offsets and keep polling until `more` is false.
+and stderr lengths, `more` and `cut`, followed by stdout bytes then
+stderr bytes. For example,
+`{"stdout":2,"stderr":0,"more":false,"cut":false,"bytes":2}` followed by
+LF and `hi`. Each response holds at most 4 MiB per stream, and `cut` says
+it stopped there. The SDKs advance both offsets and keep asking until
+`more` and `cut` are both false.
 A session's stdout contains sandbox answer frames; a supplied program's
 stdout contains its output directly. Bytes remain raw across the sandbox
 protocol, runner–controller connection, and SDK HTTP API. `ByteChunk`

@@ -152,19 +152,7 @@ def _retryable_response(response: httpx.Response, *, idempotent: bool) -> bool:
     status = response.status_code
     if status in (408, 429):
         return True
-    if not idempotent:
-        return False
-    if status in (502, 504):
-        return True
-    return status == 503 and not _is_controller_refusal(response)
-
-
-def _is_controller_refusal(response: httpx.Response) -> bool:
-    try:
-        body = response.json()
-    except ValueError:
-        return False
-    return isinstance(body, Mapping) and isinstance(body.get("error"), str)
+    return idempotent and status in (502, 503, 504)
 
 
 def _retry_delay(response: httpx.Response, default: float) -> float:

@@ -308,7 +308,10 @@ test("non-idempotent posts only retry connect errors and caller aborts never ret
     }
     if (url.pathname === "/api/sandboxes/4/fs/stat") {
       calls.returning += 1;
-      return Response.json({ error: "returning", message: "still seeking" }, { status: 503 });
+      return Response.json(
+        { message: "the sandbox is returning to that point", stop_error: "returning" },
+        { status: 503 },
+      );
     }
     if (url.pathname === "/api/sandboxes/5") {
       calls.exhaust += 1;
@@ -331,7 +334,7 @@ test("non-idempotent posts only retry connect errors and caller aborts never ret
   );
   await assert.rejects(
     () => connection.json("GET", "/sandboxes/4/fs/stat"),
-    (err: unknown) => err instanceof ApiError && err.status === 503 && /still seeking/.test(err.message),
+    (err: unknown) => err instanceof ApiError && err.status === 503 && /returning to that point/.test(err.message),
   );
   await assert.rejects(() => new Sandbox(connection, { id: 5, spec: { name: "e" } }).state(), NetworkError);
 
@@ -342,6 +345,6 @@ test("non-idempotent posts only retry connect errors and caller aborts never ret
     /caller cancelled/,
   );
 
-  assert.deepEqual(calls, { connect: 3, reset: 1, badGateway: 1, returning: 1, exhaust: 5, aborted: 0 });
-  assert.deepEqual(delays, [100, 5000, 100, 250, 500, 1000]);
+  assert.deepEqual(calls, { connect: 3, reset: 1, badGateway: 1, returning: 5, exhaust: 5, aborted: 0 });
+  assert.deepEqual(delays, [100, 5000, 100, 250, 500, 1000, 100, 250, 500, 1000]);
 });
