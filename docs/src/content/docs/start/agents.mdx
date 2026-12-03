@@ -25,7 +25,7 @@ export DVM_API_KEY=...
 ```
 
 Every SDK reads `DVM_API_KEY` when no key is passed in code. Do not run
-`dvm-run login` without a person present to approve it in a browser—it
+`dvm-run login` without a person present to approve it in a browser: it
 blocks waiting for approval. If you do not have a key, ask your user to
 create one on the panel's [API keys page](https://sandbox.dvm.run/keys);
 their account must be off the waitlist first ([Getting in](/start/access/)).
@@ -48,14 +48,14 @@ Key behaviors to rely on:
 - A string runs as a shell script (`/bin/bash -lc` if the image includes
   bash, otherwise `/bin/sh -c`); a list runs directly as argv with no shell.
 - Commands run as root in the image's environment and working directory.
-  Create a sandbox with no command, as above, to start a session (a sandbox
-  that accepts commands); pass `command` to run a
+  Create a sandbox with no `command` and no `entrypoint`, as above, to start
+  a session (a sandbox that accepts commands); pass either to run a
   [one-program sandbox](/guides/programs/) instead.
 - End every sandbox when finished: use a `with` block, `await using`,
   `scope`, or `end()`. A sandbox left running continues consuming credit
   until it hits its time limit.
 - When the API rejects a request, the SDK raises an error containing the
-  service's reason—read it ([Errors](/reference/errors/)).
+  service's reason: read it ([Errors](/reference/errors/)).
 - Images must be public; pulls are anonymous.
 
 ## 4. Read the docs as Markdown

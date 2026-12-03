@@ -47,7 +47,7 @@ IDs, offsets, and seeds are JavaScript numbers kept below 2<sup>53</sup>.
 
 Every call takes an `AbortSignal` via `signal`. Aborting rejects the call
 without undoing work already sent. Aborting a command's `wait` leaves the
-command running—signal it to terminate. Aborting `Sandbox.create` during
+command running: signal it to end it. Aborting `Sandbox.create` during
 startup stops the sandbox.
 
 <Example file="js/examples/abort.ts" region="abort" />

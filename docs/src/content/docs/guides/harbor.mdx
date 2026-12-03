@@ -4,13 +4,14 @@ description: Run Harbor tasks such as Terminal-Bench in dvm.run sandboxes using 
 ---
 
 The Python SDK provides a Harbor environment (`dvm.harbor:DvmEnvironment`)
-for agent benchmarks such as Terminal-Bench. Each task runs in a recorded
-session (a sandbox accepting commands), so you can inspect what the agent
-did afterward. Python only.
+for agent benchmarks such as Terminal-Bench. Each of a task's environments
+runs in a recorded session (a sandbox accepting commands), so you can
+inspect what the agent did afterward. Python only.
 
 ## Run a task
 
-Install the SDK alongside Harbor, then pass the environment:
+Install the SDK in the Python environment Harbor runs in, then pass the
+environment:
 
 ```sh
 uv tool install harbor --with dvm-run
@@ -40,7 +41,7 @@ saved by `dvm-run login` ([Getting in](/start/access/)). Tested with Harbor
   change it between phases. No IPv6 ([Network](/guides/network/)).
 - **Grading.** Supports shared or separate grading, copying declared
   artifacts between sandboxes for separate grading. Sandboxes are named
-  `<task>-agent` and `<task>-grading`, truncated to dvm.run's rules.
+  `<task>-agent` and `<task>-grading`, truncated to fit dvm.run's rule for names.
 
 Rejects upfront: missing images, image builds (`force_build` included),
 Docker Compose, multiple containers, GPUs, TPUs, Windows, and host mounts.

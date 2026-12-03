@@ -1,6 +1,6 @@
 ---
 title: Network
-description: Control where a sandbox can connect—the internet, nowhere, or an allowlist—and update the policy while it runs.
+description: Control where a sandbox can connect (the internet, nowhere, or an allowlist) and change it while the sandbox runs.
 ---
 
 import SdkTabs from "../../../components/SdkTabs.astro";
@@ -60,7 +60,7 @@ open, and the sandbox's spec reflects the active network setting. Calling it
 on a sandbox that has ended raises the error for how it ended.
 
 A common pattern is to install dependencies with `public` or an allowlist,
-then switch to `none` before running untrusted code, as shown above.
+then switch to `none` before the part you want sealed, as shown above.
 
 dvm records the bytes transferred on every connection as part of the run
 ([What a recording holds](/concepts/recording/)).

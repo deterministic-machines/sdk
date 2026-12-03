@@ -22,7 +22,7 @@ with tokio futures. API types live in `dvm-api`, re-exported as
 Create one `Client`: `Client::from_env()` reads `DVM_API_URL` and
 `DVM_API_KEY` (or the key saved by `dvm-run login`); `Client::new(url, key)`
 takes them directly. Sandbox creation, commands, writes, seeks, and steps
-each return a builder—configure what differs, then `.await` it.
+each return a builder: set what differs, then `.await` it.
 
 <Example file="rust/dvm-run/examples/programs.rs" region="program" />
 

@@ -7,8 +7,8 @@ import SdkTabs from "../../../components/SdkTabs.astro";
 import { Aside } from "@astrojs/starlight/components";
 
 Use this page to pass environment variables to a whole sandbox or to an
-individual command, and to handle secrets safely given that every run is
-recorded.
+individual command, and to see what happens to a secret you pass in, given
+that every run is recorded.
 
 ## Environment variables
 
@@ -33,7 +33,7 @@ its sandbox-level environment variables and their values.
 ## Secrets
 
 <Aside type="danger" title="A secret becomes part of the recording">
-Everything you pass into a sandbox is stored—in the sandbox's spec (visible
+Everything you pass into a sandbox is stored: in the sandbox's spec (visible
 through the API and the panel) and in its recording. Environment variables,
 command arguments, stdin, and written files all enter the recording, and
 files can be read back at any point in the run. Data the program reads from

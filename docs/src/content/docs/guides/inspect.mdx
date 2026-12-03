@@ -57,7 +57,7 @@ A point describes where execution stopped:
   process, and the thread's event count. Together, a thread and an event
   identify a point uniquely; seek to them to return to it.
 - `ns`: approximate timestamp in the recording, if known.
-- `at`: what the thread was doing—a `syscall` (with its number, name, raw
+- `at`: what the thread was doing: a `syscall` (with its number, name, raw
   arguments, and values dvm decoded such as paths, strings, addresses, and
   bytes), a `page_fault` (with its address, whether it was a write, and
   whether the page was present), or an `arrival` (with the instruction
@@ -65,7 +65,7 @@ A point describes where execution stopped:
 - `operations` and `stats`: counters dvm tracks for the run up to that
   point.
 
-The first seek on a run starts its replay, which can take a moment. Further
+The first seek on a run starts its replay, which can take a while. Further
 points in the same run share that replay. Replaying a run is free
 ([Plans, limits and credit](/concepts/plans/)).
 

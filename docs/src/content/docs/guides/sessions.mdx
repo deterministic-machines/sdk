@@ -6,7 +6,7 @@ description: Run commands, stream stdin, send signals, transfer files, and end a
 import SdkTabs from "../../../components/SdkTabs.astro";
 import { Aside } from "@astrojs/starlight/components";
 
-A sandbox created without `command` or `entrypoint` is a session—an
+A sandbox created without `command` or `entrypoint` is a session: an
 interactive sandbox that accepts commands and file operations until you end
 it. Its first process is the session server instead of the image's default
 program. Pass a command or entrypoint to run a
@@ -56,12 +56,13 @@ Call `start` to launch a command and get a handle once it starts. Without
 - `write_stdin` queues bytes without waiting for the command to read them.
 - `signal(n)` sends signal `n` (1 to 64) to the command's process group. The
   server sends no response; check the exit code.
-- `wait` returns the same result as `run`. Output buffers in memory as it
-  arrives until collected.
+- `wait` returns the same result as `run`. Output is collected as it
+  arrives, so a command that writes a lot holds it all in memory until
+  then.
 
 ## Read and write files
 
-Call `write_file` to write a file and `read_file` to read one, as bytes.
+Call `write_file` to write a whole file and `read_file` to read one, as bytes.
 
 <SdkTabs
   python="python/examples/sessions.py"
@@ -98,7 +99,7 @@ block, `await using`, or `scope` handles cleanup automatically
 ([Python](/sdks/python/), [TypeScript](/sdks/typescript/),
 [Rust](/sdks/rust/)).
 
-Only sandboxes that exited cleanly (via `end`) can be inspected. Stopped
+Only sandboxes that exited (as `end` makes them) can be inspected. Stopped
 sandboxes cannot.
 
 <Aside type="caution">

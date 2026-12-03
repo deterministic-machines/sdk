@@ -43,9 +43,9 @@ trailing options object with an `AbortSignal` under `signal`.
 | `.listDir(path)` | `DirEntry[]` | |
 | `.stat(path, options?)` | `FileStat` | Options: `followSymlinks`, true unless given. |
 
-`watch` accepts a list of watch points—`"syscall"`, `"syscall:<name>"`,
+`watch` accepts a list of watch points, `"syscall"`, `"syscall:<name>"`,
 `"file-syscalls"`, `"socket-syscalls"`, `"processes"`, or `"page-fault"`
-(hyphens `-` and underscores `_` are interchangeable)—or raw API objects.
+(hyphens `-` and underscores `_` are interchangeable), or raw API objects.
 
 ## `Command`
 

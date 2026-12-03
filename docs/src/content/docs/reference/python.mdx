@@ -47,9 +47,9 @@ coroutines.
 | `.list_dir(path)` | `list[DirEntry]` | |
 | `.stat(path, *, follow_symlinks=True)` | `FileStat` | |
 
-`watch` accepts a list of watch points—`"syscall"`, `"syscall:<name>"`,
+`watch` accepts a list of watch points, `"syscall"`, `"syscall:<name>"`,
 `"file-syscalls"`, `"socket-syscalls"`, `"processes"`, or `"page-fault"`
-(hyphens `-` and underscores `_` are interchangeable)—or raw API objects as
+(hyphens `-` and underscores `_` are interchangeable), or raw API objects as
 `dict`s.
 
 ## `Command`

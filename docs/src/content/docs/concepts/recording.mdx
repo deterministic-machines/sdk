@@ -22,7 +22,7 @@ A recording stores what dvm needs to replay a run identically, including all
 external inputs:
 
 - For a [session](/guides/sessions/) (a sandbox accepting commands and file
-  operations): its full input—every command, arguments, environment, stdin,
+  operations): its full input, which is every command, arguments, environment, stdin,
   and every file you wrote.
 - Bytes read from the network.
 
@@ -42,6 +42,6 @@ that record ([Environment and secrets](/guides/environment/)).
   threads, when each ran, and when output was written.
 
 A recording replays only on the dvm version that created it. Once dvm
-updates, older recordings report this and cannot be inspected—run the
+updates, older recordings report this and cannot be inspected: run the
 sandbox again to record anew. See [What replay promises](/concepts/replay/)
-for replay guarantees.
+for what replay does and does not promise.
