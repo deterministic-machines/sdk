@@ -45,15 +45,17 @@ export function encodeFrame(header: object, payload: Uint8Array = new Uint8Array
 }
 
 /** Splits a stream, pushed as it comes, into frames. A bad header throws
- * `BadHeader` for its frame alone; a frame too long to hold ends the stream,
- * and every later call throws the same error. */
+ * `BadHeader` for its frame alone. An oversized header or payload throws
+ * once, discards buffered bytes, and ends the stream. Later reads return
+ * `undefined` and pushes are ignored. */
 export class FrameDecoder {
   #pending: Uint8Array = new Uint8Array();
   #start = 0;
   #offset = 0;
-  #ended?: FrameError;
+  #ended = false;
 
   push(bytes: Uint8Array): void {
+    if (this.#ended) return;
     if (this.#start > this.#pending.length / 2) {
       this.#offset += this.#start;
       this.#pending = this.#pending.slice(this.#start);
@@ -64,11 +66,13 @@ export class FrameDecoder {
 
   buffered(): number { return this.#pending.length - this.#start; }
 
+  isEnded(): boolean { return this.#ended; }
+
   nextFrame<H = Header>(): Frame<H> | undefined {
-    if (this.#ended) throw this.#ended;
+    if (this.#ended) return undefined;
     const newline = this.#pending.subarray(this.#start, this.#start + MAX_HEADER + 1).indexOf(10);
     if (newline < 0) {
-      if (this.buffered() > MAX_HEADER) throw (this.#ended = new LongHeader());
+      if (this.buffered() > MAX_HEADER) this.#end(new LongHeader());
       return undefined;
     }
     const length = newline + 1;
@@ -85,12 +89,19 @@ export class FrameDecoder {
       this.#take(length);
       throw new BadHeader(`not an object counting its bytes: ${JSON.stringify(header)}`);
     }
-    if ((count as number) > MAX_PAYLOAD) throw (this.#ended = new LongPayload(count as number));
+    if ((count as number) > MAX_PAYLOAD) this.#end(new LongPayload(count as number));
     const end = length + (count as number);
     if (this.buffered() < end) return undefined;
     delete fields!.bytes;
     const payload = this.#pending.slice(this.#start + length, this.#start + end);
     return { header: fields as H, payload, span: this.#take(end) };
+  }
+
+  #end(error: FrameError): never {
+    this.#pending = new Uint8Array();
+    this.#start = 0;
+    this.#ended = true;
+    throw error;
   }
 
   #take(length: number): readonly [number, number] {

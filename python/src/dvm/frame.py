@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Never
 
 MAX_HEADER = 64 * 1024
 MAX_PAYLOAD = 16 * 1024 * 1024
@@ -60,16 +60,19 @@ def encode_frame(header: dict[str, Any], payload: bytes = b"") -> bytes:
 
 class FrameDecoder:
     """Splits a stream, pushed as it comes, into frames. A bad header raises
-    BadHeader for its frame alone; a frame too long to hold ends the stream,
-    and every later call raises the same error."""
+    BadHeader for its frame alone. An oversized header or payload raises
+    once, discards buffered bytes, and ends the stream. Later reads return
+    None and pushes are ignored."""
 
     def __init__(self) -> None:
         self._pending = bytearray()
         self._start = 0
         self._offset = 0
-        self._ended: FrameError | None = None
+        self._ended = False
 
     def push(self, data: bytes) -> None:
+        if self._ended:
+            return
         if self._start > len(self._pending) // 2:
             del self._pending[:self._start]
             self._offset += self._start
@@ -79,14 +82,16 @@ class FrameDecoder:
     def buffered(self) -> int:
         return len(self._pending) - self._start
 
+    def is_ended(self) -> bool:
+        return self._ended
+
     def next_frame(self) -> Frame | None:
-        if self._ended is not None:
-            raise self._ended
+        if self._ended:
+            return None
         newline = self._pending.find(b"\n", self._start, self._start + MAX_HEADER + 1)
         if newline < 0:
             if self.buffered() > MAX_HEADER:
-                self._ended = LongHeader()
-                raise self._ended
+                self._end(LongHeader())
             return None
         length = newline + 1 - self._start
         try:
@@ -99,12 +104,17 @@ class FrameDecoder:
             self._take(length)
             raise BadHeader(f"not an object counting its bytes: {header!r}")
         if count > MAX_PAYLOAD:
-            self._ended = LongPayload(count)
-            raise self._ended
+            self._end(LongPayload(count))
         if self.buffered() < length + count:
             return None
         payload = bytes(self._pending[newline + 1:newline + 1 + count])
         return Frame(header, payload, self._take(length + count))
+
+    def _end(self, error: FrameError) -> Never:
+        self._pending.clear()
+        self._start = 0
+        self._ended = True
+        raise error
 
     def _take(self, length: int) -> range:
         start = self._offset + self._start
