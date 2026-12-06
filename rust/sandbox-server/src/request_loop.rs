@@ -102,17 +102,10 @@ impl Requests {
         while let Some(frame) = self.decoder.next_frame::<serde_json::Value>() {
             match frame {
                 Ok(frame) => self.dispatch(frame.header, &frame.payload, commands, poller, answers),
-                Err(error) => {
-                    let ended =
-                        matches!(error, FrameError::LongHeader | FrameError::LongPayload(_));
-                    self.error(None, error, answers);
-                    if ended {
-                        return Ok(true);
-                    }
-                }
+                Err(error) => self.error(None, error, answers),
             }
         }
-        Ok(false)
+        Ok(self.decoder.is_ended())
     }
 
     fn dispatch(

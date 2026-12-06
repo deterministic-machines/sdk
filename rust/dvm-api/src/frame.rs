@@ -69,9 +69,8 @@ pub fn decode_frame<H: DeserializeOwned>(bytes: &[u8]) -> Result<Frame<H>, Frame
     }
 }
 
-/// Splits a stream, given as it comes, into frames. A header that isn't one
-/// is an error for its frame alone; one too long to hold ends the stream,
-/// which can't be split past it.
+/// Splits a stream, given as it comes, into frames. A bad header costs its
+/// frame alone. An oversized header or payload ends the stream.
 #[derive(Debug, Default)]
 pub struct FrameDecoder {
     pending: Vec<u8>,
@@ -79,11 +78,14 @@ pub struct FrameDecoder {
     start: usize,
     /// The stream's offset of `pending`'s first byte.
     offset: u64,
-    ended: Option<FrameError>,
+    ended: bool,
 }
 
 impl FrameDecoder {
     pub fn push(&mut self, bytes: &[u8]) {
+        if self.ended {
+            return;
+        }
         if self.start > self.pending.len() / 2 {
             self.pending.drain(..self.start);
             self.offset += self.start as u64;
@@ -97,10 +99,17 @@ impl FrameDecoder {
         self.pending.len() - self.start
     }
 
-    /// The next whole frame, if it has come.
+    /// Whether a terminal error has permanently ended the stream.
+    pub fn is_ended(&self) -> bool {
+        self.ended
+    }
+
+    /// The next frame or its error. Every item consumes bytes. A terminal
+    /// error discards the remaining bytes and is returned once. Later reads
+    /// return `None` and pushes are ignored.
     pub fn next_frame<H: DeserializeOwned>(&mut self) -> Option<Result<Frame<H>, FrameError>> {
-        if let Some(ended) = &self.ended {
-            return Some(Err(ended.clone()));
+        if self.ended {
+            return None;
         }
         let rest = &self.pending[self.start..];
         let Some(newline) = rest.iter().take(MAX_HEADER + 1).position(|&b| b == b'\n') else {
@@ -150,7 +159,9 @@ impl FrameDecoder {
     }
 
     fn end(&mut self, error: FrameError) -> FrameError {
-        self.ended = Some(error.clone());
+        self.pending = Vec::new();
+        self.start = 0;
+        self.ended = true;
         error
     }
 }
@@ -168,7 +179,13 @@ mod tests {
     }
 
     fn frames(decoder: &mut FrameDecoder) -> Vec<Result<Frame<Note>, FrameError>> {
-        std::iter::from_fn(|| decoder.next_frame()).collect()
+        std::iter::from_fn(|| {
+            let before = decoder.buffered();
+            let item = decoder.next_frame()?;
+            assert!(decoder.buffered() < before, "frame read made no progress");
+            Some(item)
+        })
+        .collect()
     }
 
     #[test]
@@ -203,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn a_bad_header_costs_its_frame_and_a_long_one_ends_the_stream() {
+    fn a_bad_header_costs_its_frame() {
         let mut decoder = FrameDecoder::default();
         decoder.push(b"not json\n{\"id\":3,\"typo\":1,\"bytes\":2}\nhi{\"id\":4}\n");
         let taken = frames(&mut decoder);
@@ -211,21 +228,33 @@ mod tests {
         assert!(matches!(taken[1], Err(FrameError::BadHeader(_))));
         assert_eq!(taken[2].as_ref().unwrap().header, Note { id: 4 });
         assert_eq!(taken.len(), 3);
+    }
 
+    #[test]
+    fn a_long_frame_reports_one_error_and_ends_the_stream() {
+        let mut decoder = FrameDecoder::default();
         decoder.push(format!("{{\"id\":5,\"bytes\":{}}}\n", MAX_PAYLOAD + 1).as_bytes());
-        let ended = Err(FrameError::LongPayload(MAX_PAYLOAD + 1));
-        assert_eq!(decoder.next_frame::<Note>(), Some(ended.clone()));
+        assert_eq!(
+            frames(&mut decoder),
+            [Err(FrameError::LongPayload(MAX_PAYLOAD + 1))]
+        );
+        assert!(decoder.is_ended());
+        assert_eq!(decoder.next_frame::<Note>(), None);
         decoder.push(b"{\"id\":6}\n");
-        assert_eq!(decoder.next_frame::<Note>(), Some(ended));
+        assert_eq!(decoder.next_frame::<Note>(), None);
+        assert_eq!(decoder.buffered(), 0);
 
         let mut decoder = FrameDecoder::default();
         decoder.push(&vec![b' '; MAX_HEADER]);
         assert_eq!(decoder.next_frame::<Note>(), None);
+        assert!(!decoder.is_ended());
         decoder.push(b" ");
-        assert_eq!(
-            decoder.next_frame::<Note>(),
-            Some(Err(FrameError::LongHeader))
-        );
+        assert_eq!(frames(&mut decoder), [Err(FrameError::LongHeader)]);
+        assert!(decoder.is_ended());
+        assert_eq!(decoder.next_frame::<Note>(), None);
+        decoder.push(b"{\"id\":7}\n");
+        assert_eq!(decoder.next_frame::<Note>(), None);
+        assert_eq!(decoder.buffered(), 0);
     }
 
     #[test]

@@ -30,23 +30,35 @@ test("frames carry raw bytes and split wherever the stream is cut", () => {
   }
 });
 
-test("a bad header costs its frame and a long one ends the stream", () => {
+test("a bad header costs its frame", () => {
   const decoder = new FrameDecoder();
   decoder.push(bytes('not json\n[1]\n{"bytes":-1}\n{"bytes":1.5}\n{"bytes":true}\n{"id":4}\n'));
   for (let i = 0; i < 5; i++) assert.throws(() => decoder.nextFrame(), BadHeader);
   assert.deepEqual(decoder.nextFrame()?.header, { id: 4 });
   assert.throws(() => decodeFrame(new Uint8Array([123, 34, 120, 34, 58, 34, 255, 34, 125, 10])), BadHeader);
+});
 
+test("a long frame reports one error and ends the stream", () => {
+  const decoder = new FrameDecoder();
   decoder.push(bytes(`{"id":5,"bytes":${MAX_PAYLOAD + 1}}\n`));
   assert.throws(() => decoder.nextFrame(), LongPayload);
+  assert.equal(decoder.isEnded(), true);
+  assert.equal(decoder.nextFrame(), undefined);
   decoder.push(bytes('{"id":6}\n'));
-  assert.throws(() => decoder.nextFrame(), LongPayload);
+  assert.equal(decoder.nextFrame(), undefined);
+  assert.equal(decoder.buffered(), 0);
 
   const long = new FrameDecoder();
   long.push(bytes(" ".repeat(MAX_HEADER)));
   assert.equal(long.nextFrame(), undefined);
+  assert.equal(long.isEnded(), false);
   long.push(bytes(" "));
   assert.throws(() => long.nextFrame(), LongHeader);
+  assert.equal(long.isEnded(), true);
+  assert.equal(long.nextFrame(), undefined);
+  long.push(bytes('{"id":7}\n'));
+  assert.equal(long.nextFrame(), undefined);
+  assert.equal(long.buffered(), 0);
 });
 
 test("a whole frame is one frame and nothing more", () => {

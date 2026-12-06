@@ -28,7 +28,7 @@ def test_frames_carry_raw_bytes_and_split_wherever_the_stream_is_cut():
         assert decoder.buffered() == 0
 
 
-def test_a_bad_header_costs_its_frame_and_a_long_one_ends_the_stream():
+def test_a_bad_header_costs_its_frame():
     decoder = FrameDecoder()
     decoder.push(b'not json\n[1]\n{"bytes":-1}\n{"bytes":1.0}\n{"bytes":true}\n{"id":4}\n')
     for _ in range(5):
@@ -36,19 +36,30 @@ def test_a_bad_header_costs_its_frame_and_a_long_one_ends_the_stream():
             decoder.next_frame()
     assert decoder.next_frame().header == {"id": 4}
 
+
+def test_a_long_frame_reports_one_error_and_ends_the_stream():
+    decoder = FrameDecoder()
     decoder.push(f'{{"id":5,"bytes":{MAX_PAYLOAD + 1}}}\n'.encode())
     with pytest.raises(LongPayload):
         decoder.next_frame()
+    assert decoder.is_ended()
+    assert decoder.next_frame() is None
     decoder.push(b'{"id":6}\n')
-    with pytest.raises(LongPayload):
-        decoder.next_frame()
+    assert decoder.next_frame() is None
+    assert decoder.buffered() == 0
 
     decoder = FrameDecoder()
     decoder.push(b" " * MAX_HEADER)
     assert decoder.next_frame() is None
+    assert not decoder.is_ended()
     decoder.push(b" ")
     with pytest.raises(LongHeader):
         decoder.next_frame()
+    assert decoder.is_ended()
+    assert decoder.next_frame() is None
+    decoder.push(b'{"id":7}\n')
+    assert decoder.next_frame() is None
+    assert decoder.buffered() == 0
 
 
 def test_a_whole_frame_is_one_frame_and_nothing_more():
