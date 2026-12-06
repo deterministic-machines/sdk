@@ -30,6 +30,9 @@ field. Headers are at most 64 KiB excluding LF; payloads are at most
 the operations. Each language has one frame codec matching
 [`dvm-api`'s codec](rust/dvm-api/src/frame.rs).
 
+A desktop sandbox also runs [`desktop-input`](rust/desktop-input/README.md),
+which takes a person's mouse and keys as lines on its stdin.
+
 `POST /api/sandboxes/{id}/input?offset=N&end=true|false` appends a raw
 `application/octet-stream` body of at most 64 KiB. Offsets count the
 whole input stream, including frame headers. The SDKs split stdin and
