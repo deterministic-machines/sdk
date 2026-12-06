@@ -1,6 +1,6 @@
 """The examples the docs site shows (examples/): each compiles and imports
 only what dvm exports; the one that needs no platform runs, and the rest
-run against the platform."""
+run against a platform with a real dvm."""
 
 import ast
 import os
@@ -32,6 +32,8 @@ def test_the_output_frame_example_reads_its_frame():
 
 
 @pytest.mark.platform
+@pytest.mark.skipif(os.environ.get("DVM_TEST_IN_DVM") != "1",
+                    reason="reads its recording back, which only a real dvm keeps")
 @pytest.mark.parametrize(
     "path", [path for path in EXAMPLES if path.name not in OFFLINE], ids=lambda path: path.name
 )
