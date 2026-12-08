@@ -85,7 +85,9 @@ Appends the raw body (`application/octet-stream`, max 64 KiB) at byte
 
 - An `offset` below the current length skips already-received bytes (safe
   to retry); past the length is rejected.
-- Input is never closed: a session runs until it is stopped.
+- Input is never closed: a session runs until it is stopped. `end=true`,
+  which older SDKs sent to close it, returns `400`
+  (`a sandbox's input has no end: stop the sandbox to end it`).
 - Waits while the sandbox has not consumed earlier input.
 - Returns `409` for a one-program sandbox
   (`this sandbox runs a program and takes no input`), or unstarted or ended

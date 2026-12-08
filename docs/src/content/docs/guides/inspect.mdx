@@ -25,6 +25,8 @@ the matching reason if the sandbox is:
 
 - still running: `sandbox N is still running`;
 - failed: `sandbox N failed before exit`;
+- stopped before it started, or recorded on a dvm whose stop cut its log:
+  `sandbox N was stopped without a whole recording`;
 - recorded on an older dvm version than the runner now runs:
   `... ran on an older dvm than its runner's now: run it again`.
 

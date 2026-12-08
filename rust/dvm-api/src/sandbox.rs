@@ -51,7 +51,10 @@ impl Sandbox {
             return Err(format!("sandbox {} is still running", self.id));
         }
         if matches!(self.run.state, RunState::Stopped) {
-            return Err(format!("sandbox {} was stopped before exit", self.id));
+            return Err(format!(
+                "sandbox {} was stopped without a whole recording",
+                self.id
+            ));
         }
         if matches!(self.run.state, RunState::Failed { .. }) {
             return Err(format!("sandbox {} failed before exit", self.id));
