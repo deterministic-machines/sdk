@@ -129,15 +129,10 @@ class AsyncSandbox:
         recording stays whole: it can be sought and inspected like an exited
         one. One that already ended stays as it is."""
         try:
-            run = await self._connection.json("POST", f"{self._path}/stop", idempotent=True)
+            await self._connection.json("POST", f"{self._path}/stop", idempotent=True)
         except ConflictError:
-            run = (await self._connection.json("GET", self._path))["run"]
-            if RunState.from_api(run["state"]).is_active:
+            if (await self.state()).is_active:
                 raise
-        while RunState.from_api(run["state"]).is_active:
-            run = (await self._connection.json(
-                "GET", self._path, params={"newer_than": run["version"]}
-            ))["run"]
 
     async def wait(self) -> int:
         """The program's exit code; stopped and failed runs raise their error."""

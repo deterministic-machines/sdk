@@ -408,7 +408,7 @@ async fn program_sandboxes_refuse_locally_and_backpressure_is_not_retried() {
 }
 
 #[tokio::test]
-async fn stop_ends_it_and_waits_for_its_end() {
+async fn a_scope_or_stop_stops_it_once() {
     for kind in ["session", "paused", "program", "explicit"] {
         let state = if kind == "paused" {
             RunState::Paused

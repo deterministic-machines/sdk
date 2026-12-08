@@ -202,7 +202,7 @@ test("program sandboxes refuse locally and backpressure is not retried", async (
 });
 
 for (const kind of ["session", "paused", "program", "explicit"]) {
-  test(`stop ends it and waits for its end: ${kind}`, async () => {
+  test(`a scope or stop stops it once: ${kind}`, async () => {
     const calls: string[] = [];
     let run = { state: { kind: kind === "paused" ? "paused" : "running" }, version: 1 };
     const fetcher: typeof fetch = async (input, init) => {
@@ -212,17 +212,15 @@ for (const kind of ["session", "paused", "program", "explicit"]) {
         return new Response(encodeFrame({ stdout: 0, stderr: 0, more: false, cut: false }));
       }
       calls.push(`${request.method} ${url.pathname}${url.search}`);
-      if (request.method === "POST") return Response.json(run);
-      if (url.searchParams.has("newer_than")) run = { state: { kind: "stopped" }, version: 2 };
-      return Response.json({ run });
+      // The platform answers a stop once the run has ended.
+      if (request.method === "POST") run = { state: { kind: "stopped" }, version: 2 };
+      return Response.json(request.method === "POST" ? run : { run });
     };
     const sandbox = new Sandbox(new Connection("http://dvm.test", "test", fetcher),
       { id: 5, spec: { name: "test", command: kind === "program" ? ["cat"] : [] } }, 0);
     if (kind === "explicit") await sandbox.stop();
     await sandbox[Symbol.asyncDispose]();
-    const stop = ["POST /api/sandboxes/5/stop", "GET /api/sandboxes/5?newer_than=1"];
-    assert.deepEqual(calls, kind === "explicit"
-      ? [...stop, "GET /api/sandboxes/5"]
-      : ["GET /api/sandboxes/5", ...stop]);
+    const [stop, state] = ["POST /api/sandboxes/5/stop", "GET /api/sandboxes/5"];
+    assert.deepEqual(calls, kind === "explicit" ? [stop, state] : [state, stop]);
   });
 }

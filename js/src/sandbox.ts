@@ -139,7 +139,6 @@ export class Sandbox implements AsyncDisposable {
       run = (await calls.connection.json<ApiSandbox>("GET", calls.path, options)).run;
       if (new RunState(run.state).isActive) throw refused;
     }
-    while (new RunState(run.state).isActive) run = (await this.#newerThan(run, options.signal)).run;
   }
 
   /** The program's exit code; stopped and failed runs throw their error. */

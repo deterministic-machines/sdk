@@ -197,7 +197,7 @@ def test_program_sandboxes_refuse_locally_and_input_backpressure_is_not_retried(
 
 
 @pytest.mark.parametrize("kind", ["session", "paused", "program", "explicit"])
-def test_stop_ends_it_and_waits_for_its_end(kind):
+def test_a_scope_or_stop_stops_it_once(kind):
     async def run():
         calls = []
         run = {"state": {"kind": "paused" if kind == "paused" else "running"}, "version": 1}
@@ -206,17 +206,17 @@ def test_stop_ends_it_and_waits_for_its_end(kind):
             if request.method == "GET" and request.url.path.endswith("/output"):
                 return httpx.Response(200, content=encode_frame({"stdout": 0, "stderr": 0, "more": False, "cut": False}))
             calls.append(f"{request.method} {request.url.path}?{request.url.query.decode()}")
+            # The platform answers a stop once the run has ended.
             if request.method == "POST":
-                return httpx.Response(200, json=run)
-            if "newer_than" in request.url.params:
                 run = {"state": {"kind": "stopped"}, "version": 2}
+                return httpx.Response(200, json=run)
             return httpx.Response(200, json={"run": run})
         connection = Connection("test", "http://dvm.test", transport=httpx.MockTransport(answer))
         spec = {"name": "test", "command": ["cat"] if kind == "program" else []}
         async with AsyncSandbox(connection, {"id": 5, "spec": spec}, input_offset=0) as sandbox:
             if kind == "explicit":
                 await sandbox.stop()
-        stop = ["POST /api/sandboxes/5/stop?", "GET /api/sandboxes/5?newer_than=1"]
+        stop = ["POST /api/sandboxes/5/stop?"]
         state = ["GET /api/sandboxes/5?"]
         assert calls == (stop + state if kind == "explicit" else state + stop)
     asyncio.run(run())

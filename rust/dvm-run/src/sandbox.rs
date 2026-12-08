@@ -189,24 +189,20 @@ impl Sandbox {
     pub async fn stop(&self) -> Result<()> {
         let calls = &self.calls;
         let stop = format!("{}/stop", calls.path);
-        let mut run = match calls
+        match calls
             .client
             .json_idempotent::<Run>(Method::POST, &stop, &[], None::<&()>)
             .await
         {
-            Ok(run) => run,
+            Ok(_) => {}
             Err(refused @ Error::Conflict { .. }) => {
                 let run = calls.sandbox().await?.run;
                 if run.state.is_active() {
                     return Err(refused);
                 }
-                run
             }
             Err(error) => return Err(error),
         };
-        while run.state.is_active() {
-            run = calls.newer_than(&run).await?;
-        }
         Ok(())
     }
 
