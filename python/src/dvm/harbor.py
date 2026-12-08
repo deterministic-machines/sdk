@@ -136,12 +136,7 @@ class DvmEnvironment(BaseEnvironment):
         if sandbox is None or self._closed:
             return
         try:
-            try:
-                async with asyncio.timeout(30):
-                    await sandbox.end()
-            except Exception:
-                self.logger.warning("Could not end dvm.run input; stopping the sandbox", exc_info=True)
-                await sandbox.stop()
+            await sandbox.stop()
         finally:
             try:
                 await sandbox.close()

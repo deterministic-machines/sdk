@@ -106,21 +106,7 @@ export class Connection {
   }
 
   async input<T>(path: string, body: Uint8Array, request: Request): Promise<T> {
-    const [bytes, attempt, status, statusText] = await this.#exchange("POST", path, request, true, body);
-    if (status < 200 || status >= 300) {
-      const refusal = refusalFromBytes(status, statusText, bytes);
-      const query = request.query ?? {};
-      if (
-        attempt > 0
-        && query.end === true
-        && body.byteLength === 0
-        && refusal instanceof ConflictError
-        && refusal.reason === `input already ended at length ${query.offset}`
-      ) {
-        return { length: Number(query.offset), ended: true } as T;
-      }
-      throw refusal;
-    }
+    const bytes = await this.#send("POST", path, request, true, body);
     return JSON.parse(new TextDecoder().decode(bytes)) as T;
   }
 
@@ -135,7 +121,7 @@ export class Connection {
     idempotent: boolean,
     body?: string | Uint8Array,
   ): Promise<Uint8Array> {
-    const [bytes, , status, statusText] = await this.#exchange(method, path, request, idempotent, body);
+    const [bytes, status, statusText] = await this.#exchange(method, path, request, idempotent, body);
     if (status < 200 || status >= 300) throw refusalFromBytes(status, statusText, bytes);
     return bytes;
   }
@@ -146,7 +132,7 @@ export class Connection {
     request: Request,
     idempotent: boolean,
     body?: string | Uint8Array,
-  ): Promise<readonly [Uint8Array, number, number, string]> {
+  ): Promise<readonly [Uint8Array, number, string]> {
     const url = new URL(this.#api + path);
     for (const [name, value] of Object.entries(request.query ?? {})) {
       url.searchParams.set(name, String(value));
@@ -194,7 +180,7 @@ export class Connection {
         await this.#sleep(retryDelayMs(response.headers.get("retry-after"), delay), request.signal);
         continue;
       }
-      return [bytes, attempt, response.status, response.statusText];
+      return [bytes, response.status, response.statusText];
     }
     throw new DvmError("unreachable");
   }

@@ -30,8 +30,7 @@ status code instead.
 - **Too many concurrent seeks:**
   `too many timeline seeks in progress; try again in a moment`.
 - **Session input errors:** `this sandbox runs a program and takes no input`,
-  `the run has not started yet`, `the run already ended`,
-  `input already ended at length N`.
+  `the run has not started yet`, `the run already ended`.
 - **Concurrent run modification:**
   `run N changed meanwhile; reload it and try <action> again`.
 - **Sandbox already ended:** `sandbox N has ended`. Instead of a conflict
@@ -39,7 +38,7 @@ status code instead.
   `SandboxFailedError` (`Error::SandboxFailed`) with the reason when dvm or
   the platform terminated the sandbox.
 - **Inspection errors:** `sandbox N is still running`,
-  `sandbox N was stopped before exit`, `sandbox N failed before exit`,
+  `sandbox N failed before exit`,
   `… ran on an older dvm than its runner's now: run it again`, or the
   reason a replay failed ([Inspecting a finished run](/guides/inspect/)).
 

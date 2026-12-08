@@ -47,9 +47,12 @@ async fn main() -> dvm_run::Result<()> {
             );
             // docs:end files
 
-            // docs:start end
-            println!("{}", sandbox.end().await?);
-            // docs:end end
+            // docs:start stop
+            sandbox.stop().await?;
+            println!("{}", sandbox.state().await?.kind());
+            let script = sandbox.seek_end().await?.read_file("/tmp/hello.sh").await?;
+            print!("{}", String::from_utf8_lossy(&script));
+            // docs:end stop
             Ok(())
         })
         .await

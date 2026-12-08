@@ -1,4 +1,4 @@
-//! A first sandbox: run a command, write a file, end, and read the file back
+//! A first sandbox: run a command, write a file, stop, and read the file back
 //! at the end of the recording. Needs dvm.run: DVM_API_KEY.
 
 // docs:start first

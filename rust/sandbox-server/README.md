@@ -16,8 +16,8 @@ to stdout; stderr stays empty. There is no terminal.
 
 A malformed header gets one error and decoding continues after that
 frame, including any counted payload. A header or payload over its limit
-gets an error and stops request handling, like EOF. An incomplete frame
-at EOF gets an error before the server stops.
+gets an error and ends the requests, like EOF. An incomplete frame at EOF
+gets an error.
 
 Stdout stays blocking. Answers from one pass of the loop are buffered
 together and written at the end of that pass. A slow reader slows the
@@ -217,10 +217,12 @@ written bytes remain. It is not a command exit notification.
 
 ## Lifetime
 
-EOF on the server's stdin, SIGTERM, or SIGINT stops request handling,
-sends SIGKILL to every tracked command's process group and to each
-command process not yet reaped, and exits 0 without waiting for any
-process. Closing stdout's reader also stops the server. During the
+EOF on the server's stdin ends the requests, not the server: it stops
+reading stdin, and its commands keep running and answering, file reads
+finish. Only the host ends it. SIGTERM or SIGINT sends SIGKILL to every
+tracked command's process group and to each command process not yet
+reaped, and exits 0 without waiting for any process. Closing stdout's
+reader also stops the server. During the
 session it reaps orphaned descendants as process 1, or as a child
 subreaper on the host. Under dvm,
 process 1's exit ends the run and every remaining process. On the host,
@@ -272,6 +274,6 @@ recorded test drives a session interactively on one vCPU, then compares
 replay stdout byte for byte and compares exit status. It checks a group
 member's TERM handler while it waits for a syscall, leaves a daemon
 outside the command's group alive, and runs a last command as `nobody`
-from the root server. The unrecorded
+from the root server, then ends with SIGTERM to dvm. The unrecorded
 test drives the same session to distinguish kernel failures from replay
 failures. Each mounts a temporary directory containing only the server.

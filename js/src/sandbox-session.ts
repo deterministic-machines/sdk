@@ -113,7 +113,6 @@ export class SandboxSession {
   readonly #operations = new Map<number, Operation>();
   readonly #reading = new AbortController();
   #offset: number | undefined;
-  #ended = false;
   #fatal: unknown;
   #writer = Promise.resolve();
   #reader?: Promise<void>;
@@ -155,17 +154,6 @@ export class SandboxSession {
     const operation = await this.#begin({ read: { path } }, options);
     await operation.until(() => operation.done, options.signal);
     return join(operation.data);
-  }
-
-  async end(options: CallOptions): Promise<number> {
-    await this.#writing(async () => {
-      if (!this.#ended) {
-        await this.#ready(options, true);
-        await this.#append(new Uint8Array(), options, true);
-        this.#ended = true;
-      }
-    });
-    return this.#wait(options);
   }
 
   async close(): Promise<void> {
@@ -229,18 +217,16 @@ export class SandboxSession {
     try { return await write(); } finally { release(); }
   }
 
-  async #ready(options: CallOptions, ending = false): Promise<void> {
+  async #ready(options: CallOptions): Promise<void> {
     options.signal?.throwIfAborted();
-    if (!ending && this.#fatal !== undefined) throw this.#fatal;
-    if (this.#ended) throw new DvmError("sandbox input has ended");
+    if (this.#fatal !== undefined) throw this.#fatal;
     if (this.#offset === undefined) await this.#append(new Uint8Array(), options);
     this.#reader ??= this.#readAnswers();
   }
 
-  async #append(chunk: Uint8Array, options: CallOptions, end = false): Promise<void> {
+  async #append(chunk: Uint8Array, options: CallOptions): Promise<void> {
     const state = await this.#calls.whileLive(() => this.#calls.connection.input<{ length: number }>(
-      `${this.#calls.path}/input`, chunk, { ...options,
-        query: { offset: this.#offset ?? 0, end } },
+      `${this.#calls.path}/input`, chunk, { ...options, query: { offset: this.#offset ?? 0 } },
     ));
     if (!Number.isSafeInteger(state.length) || state.length < 0) {
       const error = new DvmError("input length exceeds JavaScript's safe integers");

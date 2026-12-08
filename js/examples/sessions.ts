@@ -36,6 +36,8 @@ console.log(text((await sandbox.run(["/tmp/hello.sh"])).stdout));
 console.log(text(await sandbox.readFile("/etc/os-release")).split("\n")[0]);
 // docs:end files
 
-// docs:start end
-console.log(await sandbox.end());
-// docs:end end
+// docs:start stop
+await sandbox.stop();
+console.log((await sandbox.state()).kind);
+console.log(text(await (await sandbox.seek()).readFile("/tmp/hello.sh")));
+// docs:end stop

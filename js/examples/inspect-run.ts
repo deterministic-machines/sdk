@@ -6,7 +6,7 @@ import { Sandbox, type SandboxPoint } from "dvm-run";
 // docs:start run
 await using sandbox = await Sandbox.create("alpine:3.20");
 await sandbox.run("echo first > /tmp/state; echo second > /tmp/state");
-await sandbox.end();
+await sandbox.stop();
 // docs:end run
 
 // docs:start seek

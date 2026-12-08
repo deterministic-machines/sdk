@@ -71,8 +71,9 @@ response frames rather than command output
 />
 
 - `pause` freezes the sandbox; `resume` continues it.
-- `stop` terminates it (no-op if already ended). Stopped sandboxes cannot
-  be inspected; exited ones can.
+- `stop` ends it, as `docker kill` does, and waits until it has ended
+  (no-op if already ended). Its recording stays whole: a stopped sandbox
+  can be inspected like an exited one.
 - `state` returns `queued`, `running`, or `paused`, then `exited` (with exit
   code), `stopped`, or `failed` (with reason).
 - `connect` attaches another handle by sandbox ID from any process using an

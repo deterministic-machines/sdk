@@ -47,7 +47,7 @@ def test_oracle_reward_and_both_recordings_are_inspectable(tmp_path, monkeypatch
             sandbox = await AsyncSandbox.connect(environment.sandbox_id)
             try:
                 names.add(sandbox.name)
-                assert (await sandbox.state()).kind == "exited"
+                assert (await sandbox.state()).kind == "stopped"
                 point = await sandbox.seek()
                 assert (await point.stat("/")).type == "directory"
             finally:

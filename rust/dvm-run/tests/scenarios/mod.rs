@@ -95,10 +95,7 @@ pub async fn pause_resume_connect_and_stop(client: &Client) {
             ..
         })
     ));
-    assert!(matches!(
-        sandbox.seek_end().await,
-        Err(Error::Conflict { .. })
-    ));
+    assert!(sandbox.seek_end().await.unwrap().operations() > 0);
 }
 
 pub async fn refusals_are_typed(client: &Client) {
@@ -169,7 +166,7 @@ pub async fn a_command_session_ends_with_a_whole_recording(client: &Client, insp
         })
         .await
         .unwrap();
-    assert_eq!(sandbox.state().await.unwrap(), RunState::Exited { code: 0 });
+    assert_eq!(sandbox.state().await.unwrap(), RunState::Stopped);
     if inspect {
         let start = sandbox
             .seek_at_ns(1)
@@ -210,7 +207,6 @@ pub async fn new_methods_refuse_a_sandbox_with_a_command(client: &Client) {
                 sandbox.read_file("/tmp/a").await,
                 Err(Error::Conflict { .. })
             ));
-            assert!(matches!(sandbox.end().await, Err(Error::Conflict { .. })));
             Ok(())
         })
         .await

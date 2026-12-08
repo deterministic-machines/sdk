@@ -33,7 +33,6 @@ class Streams:
             assert request.headers["content-type"] == "application/octet-stream"
             data = request.content
             offset = int(request.url.params["offset"])
-            end = request.url.params["end"] == "true"
             if not data:
                 assert offset == 0
                 self.probes += 1
@@ -48,7 +47,7 @@ class Streams:
                     if frame.payload:
                         request["payload"] = frame.payload
                     await self.requests.put((self.base + frame.span.start, request))
-            return httpx.Response(200, json={"length": self.length, "ended": end})
+            return httpx.Response(200, json={"length": self.length})
         if request.url.path.endswith("/output"):
             assert int(request.url.params["offset"]) == self.output_offset
             chunk, more = await self.chunks.get()
@@ -185,7 +184,7 @@ def test_program_sandboxes_refuse_locally_and_input_backpressure_is_not_retried(
         connection = Connection("test", "http://dvm.test", transport=httpx.MockTransport(answer))
         program = AsyncSandbox(connection, {"id": 5, "spec": {"name": "test", "command": ["cat"]}})
         for call in (program.run("true"), program.start("true"), program.write_file("a", b""),
-                     program.read_file("a"), program.end()):
+                     program.read_file("a")):
             with pytest.raises(DvmError, match="supplied program"):
                 await call
         assert not calls
@@ -198,28 +197,26 @@ def test_program_sandboxes_refuse_locally_and_input_backpressure_is_not_retried(
 
 
 @pytest.mark.parametrize("kind", ["session", "paused", "program", "explicit"])
-def test_scope_cleanup_ends_input_or_stops_as_appropriate(kind):
+def test_a_scope_or_stop_stops_it_once(kind):
     async def run():
         calls = []
-        state = {"kind": "paused" if kind == "paused" else "running"}
+        run = {"state": {"kind": "paused" if kind == "paused" else "running"}, "version": 1}
         async def answer(request):
-            nonlocal state
+            nonlocal run
             if request.method == "GET" and request.url.path.endswith("/output"):
                 return httpx.Response(200, content=encode_frame({"stdout": 0, "stderr": 0, "more": False, "cut": False}))
-            if request.method == "GET":
-                return httpx.Response(200, json={"run": {"state": state}})
-            calls.append(request.url.path)
-            if request.url.path.endswith("/input"):
-                assert not request.content
-                assert dict(request.url.params) == {"offset": "0", "end": "true"}
-                state = {"kind": "exited", "code": 0}
-                return httpx.Response(200, json={"length": 0, "ended": True})
-            state = {"kind": "stopped"}
-            return httpx.Response(200)
+            calls.append(f"{request.method} {request.url.path}?{request.url.query.decode()}")
+            # The platform answers a stop once the run has ended.
+            if request.method == "POST":
+                run = {"state": {"kind": "stopped"}, "version": 2}
+                return httpx.Response(200, json=run)
+            return httpx.Response(200, json={"run": run})
         connection = Connection("test", "http://dvm.test", transport=httpx.MockTransport(answer))
         spec = {"name": "test", "command": ["cat"] if kind == "program" else []}
         async with AsyncSandbox(connection, {"id": 5, "spec": spec}, input_offset=0) as sandbox:
             if kind == "explicit":
-                assert await sandbox.end() == 0
-        assert calls == [f"/api/sandboxes/5/{'stop' if kind in ('paused', 'program') else 'input'}"]
+                await sandbox.stop()
+        stop = ["POST /api/sandboxes/5/stop?"]
+        state = ["GET /api/sandboxes/5?"]
+        assert calls == (stop + state if kind == "explicit" else state + stop)
     asyncio.run(run())

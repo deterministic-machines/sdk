@@ -91,13 +91,12 @@ at once can corrupt its input. `connect_sandbox(id)` learns the length but
 does not lock out another writer. Cloning a `Sandbox` shares its session
 and serialized writer.
 
-At scope end, including cancellation, a command sandbox's input is ended
-and its exit is waited for, leaving it ready to inspect. `end().await?`
-does this explicitly and returns the sandbox's exit code. EOF kills
-commands still running and makes the server exit 0. A paused sandbox
-cannot read EOF, so scope end stops it instead. A supplied program is
-also stopped if still active. A stopped sandbox cannot be sought. Dropping
-a sandbox without a scope leaves it running. Cancelled scopes clean up in
+`stop().await?` is the one way to end a sandbox: it ends it, as `docker
+kill` does, killing commands still running, and waits until it has ended.
+Its recording stays whole, so a stopped sandbox can be sought and
+inspected like an exited one. At scope end, including cancellation, a
+sandbox that hasn't ended is stopped. Dropping a sandbox without a scope
+leaves it running. Cancelled scopes clean up in
 a task on the active tokio runtime; the runtime must remain alive for that
 cleanup to finish.
 

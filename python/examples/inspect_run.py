@@ -6,7 +6,7 @@ from dvm import Sandbox
 # docs:start run
 with Sandbox.create("alpine:3.20") as sandbox:
     sandbox.run("echo first > /tmp/state; echo second > /tmp/state")
-    sandbox.end()
+    sandbox.stop()
 # docs:end run
 
     # docs:start seek

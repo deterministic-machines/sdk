@@ -5,7 +5,7 @@ description: Seek to any point in a recorded sandbox run, read its files at that
 
 import SdkTabs from "../../../components/SdkTabs.astro";
 
-Once a sandbox exits, you can replay its recording and seek (jump to a
+Once a sandbox exits or is stopped, you can replay its recording and seek (jump to a
 chosen moment in the execution) to any point in its run. At any point, you
 can read the sandbox's files as they existed then and step forward to the
 next event you are watching for.
@@ -20,17 +20,19 @@ next event you are watching for.
 ## Which runs can be inspected
 
 Any sandbox that exited can be inspected, regardless of exit code, as can
-one that reached its time limit. Seeking fails with `409` and the matching
-reason if the sandbox is:
+one that was stopped or reached its time limit. Seeking fails with `409` and
+the matching reason if the sandbox is:
 
 - still running: `sandbox N is still running`;
-- stopped: `sandbox N was stopped before exit`;
 - failed: `sandbox N failed before exit`;
+- stopped before it started, or recorded on a dvm whose stop cut its log:
+  `sandbox N was stopped without a whole recording`;
 - recorded on an older dvm version than the runner now runs:
   `... ran on an older dvm than its runner's now: run it again`.
 
-A session (a sandbox that accepts commands) exits when you close its input
-with `end()`, or at the end of a `with` block, `await using`, or `scope`.
+A session (a sandbox that accepts commands) runs until you `stop` it, or
+until a `with` block, `await using`, or `scope` ends. A stopped sandbox's
+recording ends where it was stopped; its replay ends there with code 137.
 
 ## Seek to a point
 

@@ -36,7 +36,7 @@ console.assert(new TextDecoder().decode(await sandbox.readFile("/tmp/a.txt")) ==
 const server = await sandbox.start("python -m http.server 8000");
 await server.signal(15);
 await server.wait();
-await sandbox.end();
+await sandbox.stop();
 const point = await sandbox.seek();
 console.assert(new TextDecoder().decode(await point.readFile("/tmp/a.txt")) === "hi");
 ```
@@ -85,12 +85,12 @@ Use only one writer per sandbox. Two handles writing at once can corrupt
 its input. `connect(id)` learns the length but does not lock out another
 writer. JavaScript ids and offsets must stay within safe integers.
 
-At scope end, `await using` ends a command sandbox's input and waits for
-exit, leaving it ready to inspect. `end()` does this explicitly and returns
-the sandbox's exit code. EOF kills any commands still running and makes
-the server exit 0. A paused sandbox cannot read EOF, so scope end stops
-it instead. A supplied program is also stopped if still active. A stopped
-sandbox cannot be sought. On Node 22, which cannot parse `await using`,
+`stop()` is the one way to end a sandbox: it ends it, as `docker kill`
+does, killing any commands still running, and waits until it has ended.
+Its recording stays whole, so a stopped sandbox can be sought and
+inspected like an exited one. Closing a connection stops nothing. At scope
+end, `await using` stops a sandbox that hasn't ended. On Node 22, which
+cannot parse `await using`,
 use `try/finally` and `await sandbox[Symbol.asyncDispose]()` in the finally,
 or compile the TypeScript example.
 

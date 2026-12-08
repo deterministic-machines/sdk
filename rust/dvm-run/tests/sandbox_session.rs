@@ -22,7 +22,6 @@ struct Input {
     decoder: FrameDecoder,
     probes: usize,
     posts: usize,
-    ends: usize,
     stops: usize,
     output_offset: u64,
     state: RunState,
@@ -61,7 +60,6 @@ impl Fixture {
                 program,
                 probes: 0,
                 posts: 0,
-                ends: 0,
                 stops: 0,
                 output_offset: 0,
                 refuse: false,
@@ -193,26 +191,21 @@ async fn input(
                 .send((input.base + frame.span.start, frame.header, frame.payload))
                 .unwrap();
         }
-    } else if !chunk.end {
+    } else {
         assert_eq!(chunk.offset, 0);
         input.probes += 1;
     }
-    if chunk.end {
-        input.ends += 1;
-        input.state = RunState::Exited { code: 0 };
-        streams.send_output.send(output(Vec::new(), false)).unwrap();
-    }
     Ok(Json(SandboxInputState {
         length: input.length,
-        ended: chunk.end,
     }))
 }
 async fn stop(State(streams): State<Streams>) -> Json<Run> {
     let mut input = streams.input.lock().unwrap();
     input.stops += 1;
+    let asked = api_run(input.state.clone());
     input.state = RunState::Stopped;
     streams.send_output.send(output(Vec::new(), false)).unwrap();
-    Json(api_run(input.state.clone()))
+    Json(asked)
 }
 async fn output_after(
     State(streams): State<Streams>,
@@ -404,10 +397,6 @@ async fn program_sandboxes_refuse_locally_and_backpressure_is_not_retried() {
         fixture.sandbox.read_file("a").await,
         Err(Error::Conflict { .. })
     ));
-    assert!(matches!(
-        fixture.sandbox.end().await,
-        Err(Error::Conflict { .. })
-    ));
     assert_eq!(fixture.streams.input.lock().unwrap().posts, 0);
     assert_eq!(fixture.streams.input.lock().unwrap().probes, 0);
     let fixture = Fixture::new(0, RunState::Running, false).await;
@@ -419,7 +408,7 @@ async fn program_sandboxes_refuse_locally_and_backpressure_is_not_retried() {
 }
 
 #[tokio::test]
-async fn scope_cleanup_ends_input_or_stops_as_appropriate() {
+async fn a_scope_or_stop_stops_it_once() {
     for kind in ["session", "paused", "program", "explicit"] {
         let state = if kind == "paused" {
             RunState::Paused
@@ -431,17 +420,13 @@ async fn scope_cleanup_ends_input_or_stops_as_appropriate() {
             .sandbox
             .scope(async |sandbox| {
                 if kind == "explicit" {
-                    assert_eq!(sandbox.end().await?, 0);
+                    sandbox.stop().await?;
+                    assert_eq!(sandbox.state().await?, RunState::Stopped);
                 }
                 Ok(())
             })
             .await
             .unwrap();
-        let input = fixture.streams.input.lock().unwrap();
-        let stopped = matches!(kind, "paused" | "program");
-        assert_eq!(
-            (input.ends, input.stops),
-            if stopped { (0, 1) } else { (1, 0) }
-        );
+        assert_eq!(fixture.streams.input.lock().unwrap().stops, 1);
     }
 }

@@ -97,5 +97,6 @@ succeed. Unknown fields, two operations in one frame, or specifying both
 
 ### Ending a session
 
-When its input closes, the server kills every running command and exits 0,
-ending the sandbox.
+Only a stop ends a session ([HTTP API](/reference/http/)): the guest ends,
+and every running command with it. The server reads requests until its
+input ends; its commands keep running after that, until the stop.

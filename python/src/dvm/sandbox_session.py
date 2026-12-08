@@ -108,7 +108,6 @@ class SandboxSession:
         self._writer = asyncio.Lock()
         self._reader: Optional[asyncio.Task[None]] = None
         self._error: Optional[BaseException] = None
-        self._ended = False
 
     async def start(
         self, command: list[str] | str, *, env: Optional[Mapping[str, str]],
@@ -155,14 +154,6 @@ class SandboxSession:
         await operation.wait()
         return bytes(operation.data)
 
-    async def end(self) -> int:
-        async with self._writer:
-            if not self._ended:
-                await self._ready(ending=True)
-                await self._append(b"", end=True)
-                self._ended = True
-        return await self._wait()
-
     async def close(self) -> None:
         self._fail(DvmError("sandbox connection is closed"))
         if self._reader is not None:
@@ -204,21 +195,18 @@ class SandboxSession:
         self._operations[operation.id] = operation
         return operation
 
-    async def _ready(self, *, ending: bool = False) -> None:
-        if self._error is not None and not ending:
+    async def _ready(self) -> None:
+        if self._error is not None:
             raise self._error
-        if self._ended:
-            raise DvmError("sandbox input has ended")
         if self._input_offset is None:
             await self._append(b"")
         if self._reader is None:
             self._reader = asyncio.create_task(self._read_answers())
 
-    async def _append(self, chunk: bytes, *, end: bool = False) -> None:
+    async def _append(self, chunk: bytes) -> None:
         try:
             state = await self._connection.input(
-                f"/sandboxes/{self._id}/input", chunk,
-                offset=self._input_offset or 0, end=end,
+                f"/sandboxes/{self._id}/input", chunk, offset=self._input_offset or 0,
             )
         except ConflictError as refused:
             ended = await self._ended_error()

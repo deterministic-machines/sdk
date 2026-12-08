@@ -33,6 +33,8 @@ with Sandbox.create("python:3.12") as sandbox:
     print(sandbox.read_file("/etc/os-release").decode().splitlines()[0])
     # docs:end files
 
-    # docs:start end
-    print(sandbox.end())
-    # docs:end end
+    # docs:start stop
+    sandbox.stop()
+    print(sandbox.state().kind)
+    print(sandbox.seek().read_file("/tmp/hello.sh").decode(), end="")
+    # docs:end stop

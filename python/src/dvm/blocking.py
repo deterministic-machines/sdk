@@ -56,8 +56,7 @@ _run = _EventLoopThread().run
 class Sandbox:
     """A sandbox, from ``Sandbox.create(image)``, or another process's,
     from ``Sandbox.connect(sandbox_id)``. With no command or entrypoint it
-    takes commands, and its context ends input and waits for exit. A paused
-    sandbox or a supplied program is stopped at the end instead."""
+    takes commands. Its context stops it if it hasn't ended."""
 
     def __init__(self, sandbox: AsyncSandbox) -> None:
         self._sandbox = sandbox
@@ -129,7 +128,7 @@ class Sandbox:
         _run(self._sandbox.resume())
 
     def stop(self) -> None:
-        """Stops it if active."""
+        """:meth:`AsyncSandbox.stop`."""
         _run(self._sandbox.stop())
 
     def wait(self) -> int:
@@ -158,10 +157,6 @@ class Sandbox:
 
     def read_file(self, path: str) -> bytes:
         return _run(self._sandbox.read_file(path))
-
-    def end(self) -> int:
-        """Ends input and waits for a command sandbox's exit code."""
-        return _run(self._sandbox.end())
 
     def output(self) -> Output:
         """Raw process output: server answer frames for a command sandbox."""

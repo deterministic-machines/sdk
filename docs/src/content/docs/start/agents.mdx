@@ -51,8 +51,8 @@ Key behaviors to rely on:
   Create a sandbox with no `command` and no `entrypoint`, as above, to start
   a session (a sandbox that accepts commands); pass either to run a
   [one-program sandbox](/guides/programs/) instead.
-- End every sandbox when finished: use a `with` block, `await using`,
-  `scope`, or `end()`. A sandbox left running continues consuming credit
+- Stop every sandbox when finished: use a `with` block, `await using`,
+  `scope`, or `stop()`. A sandbox left running continues consuming credit
   until it hits its time limit.
 - When the API rejects a request, the SDK raises an error containing the
   service's reason: read it ([Errors](/reference/errors/)).

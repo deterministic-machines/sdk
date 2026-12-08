@@ -183,7 +183,9 @@ impl Sandbox {
         Ok(())
     }
 
-    /// Stops an active run.
+    /// Ends it, as `docker kill` does, and waits until it has ended. Its
+    /// recording stays whole: it can be sought and inspected like an exited
+    /// one. One that already ended stays as it is.
     pub async fn stop(&self) -> Result<()> {
         let calls = &self.calls;
         let stop = format!("{}/stop", calls.path);
@@ -248,12 +250,6 @@ impl Sandbox {
             .await
     }
 
-    /// Ends a command sandbox's input and waits for exit. Resume it first
-    /// if paused; EOF kills commands still running.
-    pub async fn end(&self) -> Result<i32> {
-        self.session.as_ref().ok_or_else(no_commands)?.end().await
-    }
-
     /// Raw process output. A command sandbox's stdout is server answer frames.
     pub async fn output(&self) -> Result<RunOutput> {
         let path = format!("{}/output", self.calls.path);
@@ -276,8 +272,7 @@ impl Sandbox {
         self.seek(SeekTarget::Event { thread, event })
     }
 
-    /// Ends input and waits at scope end, including cancellation. A paused
-    /// sandbox or a supplied program is stopped instead.
+    /// Stops it at scope end, including cancellation, if it hasn't ended.
     pub async fn scope<T>(&self, operation: impl AsyncFnOnce(&Self) -> Result<T>) -> Result<T> {
         let mut cleanup = FinishScopeOnDrop(Some(self.clone()));
         let result = operation(self).await;
@@ -289,15 +284,10 @@ impl Sandbox {
     }
 
     async fn finish_scope(&self) -> Result<()> {
-        let state = self.state().await?;
-        if !state.is_active() {
-            return Ok(());
+        if self.state().await?.is_active() {
+            self.stop().await?;
         }
-        if self.session.is_some() && state != RunState::Paused {
-            self.end().await.map(drop)
-        } else {
-            self.stop().await
-        }
+        Ok(())
     }
 
     async fn act(&self, action: &str) -> Result<()> {
