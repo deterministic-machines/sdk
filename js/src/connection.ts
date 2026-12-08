@@ -121,18 +121,6 @@ export class Connection {
     idempotent: boolean,
     body?: string | Uint8Array,
   ): Promise<Uint8Array> {
-    const [bytes, status, statusText] = await this.#exchange(method, path, request, idempotent, body);
-    if (status < 200 || status >= 300) throw refusalFromBytes(status, statusText, bytes);
-    return bytes;
-  }
-
-  async #exchange(
-    method: string,
-    path: string,
-    request: Request,
-    idempotent: boolean,
-    body?: string | Uint8Array,
-  ): Promise<readonly [Uint8Array, number, string]> {
     const url = new URL(this.#api + path);
     for (const [name, value] of Object.entries(request.query ?? {})) {
       url.searchParams.set(name, String(value));
@@ -142,9 +130,7 @@ export class Connection {
     if (typeof body === "string") headers["content-type"] = "application/json";
     if (body instanceof Uint8Array) headers["content-type"] = "application/octet-stream";
 
-    const delays: readonly (number | undefined)[] = [...RETRY_DELAYS_MS, undefined];
-    for (let attempt = 0; attempt < delays.length; attempt++) {
-      const delay = delays[attempt];
+    for (const delay of [...RETRY_DELAYS_MS, undefined]) {
       request.signal?.throwIfAborted();
       const signal = withTimeout(request.signal, QUIET_LIMIT_MS);
       let response: Response;
@@ -180,7 +166,8 @@ export class Connection {
         await this.#sleep(retryDelayMs(response.headers.get("retry-after"), delay), request.signal);
         continue;
       }
-      return [bytes, response.status, response.statusText];
+      if (!response.ok) throw refusalFromBytes(response.status, response.statusText, bytes);
+      return bytes;
     }
     throw new DvmError("unreachable");
   }
