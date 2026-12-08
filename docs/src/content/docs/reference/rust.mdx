@@ -34,16 +34,15 @@ neither ends nor stops the sandbox.
 | `.state().await` | `Result<RunState>` | |
 | `.pause().await`, `.resume().await` | `Result<()>` | |
 | `.set_network(&SandboxNetwork).await` | `Result<()>` | From now on; open connections stay. |
-| `.stop().await` | `Result<()>` | One that already ended stays as it is. |
+| `.stop().await` | `Result<()>` | Ends it, as `docker kill` does, and waits until it has ended; it stays inspectable. One that already ended stays as it is. |
 | `.wait().await` | `Result<i32>` | The exit code; a stopped or failed run returns its error. |
 | `.run(command)` | `RunBuilder` | A session's command, to its end: `.env(name, value)`, `.cwd(path)`, `.user(user)`, `.stdin(bytes)`, then await a `CommandResult`. |
 | `.start(command)` | `StartBuilder` | The same options; await a `Command` once started. Without `.stdin`, stdin stays open. |
 | `.write_file(path, data)` | `WriteFileBuilder` | `.mode(m)`, then await. |
 | `.read_file(path).await` | `Result<Vec<u8>>` | |
-| `.end().await` | `Result<i32>` | Ends a session's input; waits for the exit code. |
 | `.output().await` | `Result<RunOutput>` | What the first process wrote so far. |
 | `.seek_end()`, `.seek_at_ns(ns)`, `.seek_event(thread, event)`, `.seek(SeekTarget)` | `SeekBuilder` | `.watch(WatchPoint)`, `.watches(…)`, then await a `SandboxPoint`. |
-| `.scope(async \|sandbox\| { … }).await` | `Result<T>` | Runs the work, then ends a session's input and waits, or stops a paused sandbox or a program, even if the work fails or is dropped. |
+| `.scope(async \|sandbox\| { … }).await` | `Result<T>` | Runs the work, then stops it if it hasn't ended, even if the work fails or is dropped. |
 
 Commands accept `impl Into<CommandLine>`: a `&str` or `String` runs as a
 shell script, and an array or `Vec` of strings runs as argv.

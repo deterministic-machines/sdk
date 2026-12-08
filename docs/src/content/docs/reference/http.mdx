@@ -61,7 +61,11 @@ state changes). Returns `404` if missing or not yours.
 ### `POST /sandboxes/{id}/pause`, `/resume`, `/stop`
 
 Pauses, resumes, or stops the run and returns its `run`. Returns `409` if
-invalid in the current state (such as after ending).
+invalid in the current state (such as after ending). A stop ends the run
+through its guest, as `docker kill` does: the recording ends there, whole,
+and the stopped run can be inspected, its replay ending with code 137 (or
+the program's own code, if it exited first). Follow the run with
+`?newer_than=` until it is `stopped`. A client disconnecting stops nothing.
 
 ### `PUT /sandboxes/{id}/network`
 
@@ -74,19 +78,18 @@ Sessions run over byte streams: append frames (a JSON header line plus raw
 payload bytes) to input and read response frames from output
 ([The sandbox protocol](/reference/wire/)).
 
-### `POST /sandboxes/{id}/input?offset=<n>&end=<true|false>`
+### `POST /sandboxes/{id}/input?offset=<n>`
 
 Appends the raw body (`application/octet-stream`, max 64 KiB) at byte
-`offset` from the start of input. Returns `{"length": <n>, "ended": <bool>}`.
+`offset` from the start of input. Returns `{"length": <n>}`.
 
 - An `offset` below the current length skips already-received bytes (safe
   to retry); past the length is rejected.
-- `end=true` closes input after this chunk; the session server reads up to
-  there and exits.
+- Input is never closed: a session runs until it is stopped.
 - Waits while the sandbox has not consumed earlier input.
 - Returns `409` for a one-program sandbox
-  (`this sandbox runs a program and takes no input`), unstarted or ended
-  sandboxes, or already-ended input.
+  (`this sandbox runs a program and takes no input`), or unstarted or ended
+  sandboxes.
 
 ### `GET /sandboxes/{id}/output?offset=<n>&stderr_offset=<m>`
 

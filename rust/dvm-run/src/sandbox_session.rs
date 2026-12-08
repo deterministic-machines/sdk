@@ -74,7 +74,6 @@ impl Operations {
 #[derive(Debug)]
 struct InputWriter {
     offset: Option<u64>,
-    ended: bool,
 }
 
 /// Offsets, frame encoding, and dispatch live only here. Cloned sandbox
@@ -93,10 +92,7 @@ impl Session {
     pub(crate) fn new(calls: SandboxCalls, offset: Option<u64>) -> Arc<Self> {
         Arc::new(Self {
             calls,
-            writer: AsyncMutex::new(InputWriter {
-                offset,
-                ended: false,
-            }),
+            writer: AsyncMutex::new(InputWriter { offset }),
             operations: Mutex::new(Operations::default()),
             reader: Mutex::new(None),
         })
@@ -131,7 +127,7 @@ impl Session {
     ) -> Result<()> {
         let operation = {
             let mut writer = self.writer.lock().await;
-            self.ready(&mut writer, false).await?;
+            self.ready(&mut writer).await?;
             let operation = self.register(writer.offset.unwrap())?;
             let result = async {
                 let size = Self::PIECE_SIZE;
@@ -176,7 +172,7 @@ impl Session {
 
     pub(crate) async fn signal(self: &Arc<Self>, operation: &Operation, number: i32) -> Result<()> {
         let mut writer = self.writer.lock().await;
-        self.ready(&mut writer, false).await?;
+        self.ready(&mut writer).await?;
         operation.check()?;
         self.post(
             &mut writer,
@@ -194,7 +190,7 @@ impl Session {
         close: bool,
     ) -> Result<()> {
         let mut writer = self.writer.lock().await;
-        self.ready(&mut writer, false).await?;
+        self.ready(&mut writer).await?;
         operation.check()?;
         if close {
             return self
@@ -224,21 +220,9 @@ impl Session {
         Ok(())
     }
 
-    pub(crate) async fn end(self: &Arc<Self>) -> Result<i32> {
-        {
-            let mut writer = self.writer.lock().await;
-            if !writer.ended {
-                self.ready(&mut writer, true).await?;
-                self.append(&mut writer, &[], true).await?;
-                writer.ended = true;
-            }
-        }
-        self.calls.wait().await
-    }
-
     async fn begin(self: &Arc<Self>, action: SandboxRequestAction) -> Result<Operation> {
         let mut writer = self.writer.lock().await;
-        self.ready(&mut writer, false).await?;
+        self.ready(&mut writer).await?;
         let operation = self.register(writer.offset.unwrap())?;
         if let Err(error) = self.post(&mut writer, operation.id, action, &[]).await {
             self.operations
@@ -261,17 +245,12 @@ impl Session {
         Ok(Operation { id, state })
     }
 
-    async fn ready(self: &Arc<Self>, writer: &mut InputWriter, ending: bool) -> Result<()> {
-        if !ending && let Some(error) = &self.operations.lock().unwrap().failure {
+    async fn ready(self: &Arc<Self>, writer: &mut InputWriter) -> Result<()> {
+        if let Some(error) = &self.operations.lock().unwrap().failure {
             return Err(error.clone());
         }
-        if writer.ended {
-            return Err(Error::SandboxRequest {
-                reason: "sandbox input has ended".into(),
-            });
-        }
         if writer.offset.is_none() {
-            self.append(writer, &[], false).await?;
+            self.append(writer, &[]).await?;
         }
         let mut reader = self.reader.lock().unwrap();
         if reader.is_none() {
@@ -283,10 +262,9 @@ impl Session {
         Ok(())
     }
 
-    async fn append(&self, writer: &mut InputWriter, bytes: &[u8], end: bool) -> Result<()> {
+    async fn append(&self, writer: &mut InputWriter, bytes: &[u8]) -> Result<()> {
         let input = SandboxInput {
             offset: writer.offset.unwrap_or(0),
-            end,
         };
         let state: SandboxInputState = self
             .calls
@@ -314,7 +292,7 @@ impl Session {
             });
         }
         for chunk in bytes.chunks(SandboxInput::MAX_CHUNK_BYTES) {
-            self.append(writer, chunk, false).await?;
+            self.append(writer, chunk).await?;
         }
         Ok(())
     }

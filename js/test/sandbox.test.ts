@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AuthenticationError, ConflictError, InvalidRequestError, Sandbox, SandboxEndedError } from "../src/index.ts";
+import { AuthenticationError, InvalidRequestError, Sandbox, SandboxEndedError } from "../src/index.ts";
 const IMAGE = "alpine:3.20";
 const platform = process.env.DVM_API_KEY ? {} : { skip: "needs DVM_API_URL and DVM_API_KEY" };
 
@@ -51,7 +51,7 @@ test("pause resume connect and stop", platform, async () => {
     await connected.stop();
     await connected.stop();
     await assert.rejects(sandbox.wait(), SandboxEndedError);
-    await assert.rejects(sandbox.seek(), ConflictError);
+    assert.ok((await sandbox.seek()).operations > 0);
   });
 });
 
@@ -88,7 +88,7 @@ test("a command session ends with a whole recording", platform, async () => {
     const connected = await Sandbox.connect(id);
     assert.equal(new TextDecoder().decode((await connected.run("printf connected")).stdout), "connected");
   });
-  assert.equal((await capturedSandbox.state()).kind, "exited");
+  assert.equal((await capturedSandbox.state()).kind, "stopped");
   if (process.env.DVM_TEST_SESSION_INSPECT === "1") {
     const start = await capturedSandbox.seek({ atNs: 1, watch: ["file-syscalls"] });
     const next = await start.step();
@@ -101,7 +101,7 @@ test("a command session ends with a whole recording", platform, async () => {
 test("new methods refuse a sandbox with a command", platform, async () => {
   await withSandbox(Sandbox.create(IMAGE, { command: ["true"] }), async (sandbox) => {
     for (const call of [() => sandbox.run("true"), () => sandbox.start("true"),
-      () => sandbox.writeFile("/tmp/a", new Uint8Array([104, 105])), () => sandbox.readFile("/tmp/a"), () => sandbox.end()]) {
+      () => sandbox.writeFile("/tmp/a", new Uint8Array([104, 105])), () => sandbox.readFile("/tmp/a")]) {
       await assert.rejects(call(), /supplied program/);
     }
   });

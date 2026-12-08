@@ -22,16 +22,15 @@ or newer, zero dependencies. Includes the `dvm-run` CLI
 exited). Options: `command`, `entrypoint`, `cpus`, `memoryMib`, `seed`,
 `env`, `name`, `network`, `allow`, `apiKey`, `apiUrl`, and `signal`.
 
-Declare sandboxes with `await using`. When the scope exits:
-
-- a session (a sandbox accepting commands) closes its input, and the scope
-  waits for exit;
-- a paused sandbox or one-program sandbox is stopped;
-- an ended sandbox is left unchanged.
+Declare sandboxes with `await using`. When the scope exits, a sandbox that
+hasn't ended is stopped, and the scope waits until it has ended; an ended
+sandbox is left unchanged. `stop()` is the one way to end a sandbox: its
+recording stays whole, so a stopped sandbox can be inspected like an exited
+one.
 
 `await using` requires a runtime that supports it, such as Node 24. On Node
-22, call `end()` or `stop()` in a `finally` block, or call
-`sandbox[Symbol.asyncDispose]()` there. An unended sandbox keeps running.
+22, call `stop()` in a `finally` block, or call
+`sandbox[Symbol.asyncDispose]()` there. A sandbox not stopped keeps running.
 
 Call `Sandbox.connect(sandboxId)` to attach to a sandbox created elsewhere.
 

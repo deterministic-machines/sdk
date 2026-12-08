@@ -48,10 +48,9 @@ Docker Compose, multiple containers, GPUs, TPUs, Windows, and host mounts.
 
 ## After a task
 
-Shutting down an environment closes session input and waits for clean exit
-so the sandbox stays inspectable. Only if that fails or exceeds 30 seconds
-is the sandbox force-stopped. Harbor's `delete` keeps the sandbox either
-way. Use `sandbox_id` to open it in the panel or inspect it from the SDK
+Shutting down an environment stops the sandbox and waits until it has
+ended; its recording stays whole, so the sandbox stays inspectable.
+Harbor's `delete` keeps the sandbox. Use `sandbox_id` to open it in the panel or inspect it from the SDK
 ([Inspecting a finished run](/guides/inspect/)).
 
 ## Terminal-Bench

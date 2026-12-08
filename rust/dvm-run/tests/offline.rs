@@ -430,6 +430,7 @@ async fn idempotent_calls_retry_transient_transport_body_and_gateway_errors() {
     let seek_count = seeks.clone();
     let inputs = Arc::new(AtomicUsize::new(0));
     let input_count = inputs.clone();
+    let posted = inputs.clone();
 
     let router = Router::new()
         .route(
@@ -482,26 +483,14 @@ async fn idempotent_calls_retry_transient_transport_body_and_gateway_errors() {
         .route(
             "/api/sandboxes/2/input",
             post(
-                move |Query(query): Query<HashMap<String, String>>, body: axum::body::Bytes| {
+                move |Query(query): Query<dvm_run::api::SandboxInput>, body: axum::body::Bytes| {
                     let attempt = input_count.fetch_add(1, Ordering::SeqCst);
                     async move {
-                        if query.get("end").map(String::as_str) == Some("true") {
-                            if attempt == 1 {
-                                return StatusCode::BAD_GATEWAY.into_response();
-                            }
-                            let offset = query["offset"].parse::<u64>().unwrap();
-                            return (
-                                StatusCode::CONFLICT,
-                                Json(dvm_run::api::ApiError {
-                                    message: format!("input already ended at length {offset}"),
-                                }),
-                            )
-                                .into_response();
+                        if attempt == 0 {
+                            return StatusCode::BAD_GATEWAY.into_response();
                         }
-                        assert_eq!(body.len(), 0);
                         Json(dvm_run::api::SandboxInputState {
-                            length: 3,
-                            ended: false,
+                            length: query.offset + body.len() as u64,
                         })
                         .into_response()
                     }
@@ -510,11 +499,22 @@ async fn idempotent_calls_retry_transient_transport_body_and_gateway_errors() {
         )
         .route(
             "/api/sandboxes/2/output",
-            get(|| async {
-                Body::from(dvm_run::api::encode_frame(
-                    &serde_json::json!({ "stdout": 0, "stderr": 0, "more": false, "cut": false }),
-                    &[],
-                ))
+            get(move |Query(query): Query<HashMap<String, u64>>| {
+                let inputs = posted.clone();
+                async move {
+                    if query["offset"] > 0 {
+                        std::future::pending::<()>().await;
+                    }
+                    while inputs.load(Ordering::SeqCst) < 3 {
+                        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                    }
+                    let end =
+                        dvm_run::api::encode_frame(&serde_json::json!({"id": 0, "end": true}), &[]);
+                    let header = serde_json::json!({
+                        "stdout": end.len(), "stderr": 0, "more": true, "cut": false
+                    });
+                    Body::from(dvm_run::api::encode_frame(&header, &end))
+                }
             }),
         );
 
@@ -526,7 +526,7 @@ async fn idempotent_calls_retry_transient_transport_body_and_gateway_errors() {
     let _point = sbx.seek_end().await.unwrap();
 
     let session = client.connect_sandbox(SandboxId::new(2)).await.unwrap();
-    assert_eq!(session.end().await.unwrap(), 0);
+    assert!(session.read_file("/empty").await.unwrap().is_empty());
 
     let cut_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let cut_addr = cut_listener.local_addr().unwrap();

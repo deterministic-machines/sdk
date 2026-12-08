@@ -1,13 +1,13 @@
 ---
 title: Sessions
-description: Run commands, stream stdin, send signals, transfer files, and end an interactive sandbox session.
+description: Run commands, stream stdin, send signals, transfer files, and stop an interactive sandbox session.
 ---
 
 import SdkTabs from "../../../components/SdkTabs.astro";
 import { Aside } from "@astrojs/starlight/components";
 
 A sandbox created without `command` or `entrypoint` is a session: an
-interactive sandbox that accepts commands and file operations until you end
+interactive sandbox that accepts commands and file operations until you stop
 it. Its first process is the session server instead of the image's default
 program. Pass a command or entrypoint to run a
 [one-program sandbox](/guides/programs/) instead.
@@ -82,25 +82,26 @@ Call `write_file` to write a whole file and `read_file` to read one, as bytes.
 To read files after exit, seek to a point (a recorded moment in the run)
 ([Inspecting a finished run](/guides/inspect/)).
 
-## End the session
+## Stop the session
 
-Call `end` to close session input and wait for exit. Running commands are
-killed. Returns the sandbox's exit code (0 once the session server stops).
+Call `stop` to end the sandbox and wait until it has ended. Running commands
+are killed, as `docker kill` kills a container. Closing your connection does
+not stop a sandbox; only `stop` does.
 
 <SdkTabs
   python="python/examples/sessions.py"
   typescript="js/examples/sessions.ts"
   rust="rust/dvm-run/examples/sessions.rs"
-  region="end"
+  region="stop"
 />
 
-Resume a paused sandbox before ending it, or stop it instead. A `with`
-block, `await using`, or `scope` handles cleanup automatically
+A `with` block, `await using`, or `scope` stops it automatically
 ([Python](/sdks/python/), [TypeScript](/sdks/typescript/),
 [Rust](/sdks/rust/)).
 
-Only sandboxes that exited (as `end` makes them) can be inspected. Stopped
-sandboxes cannot.
+Its recording stays whole: a stopped sandbox can be sought and inspected
+like an exited one, up to the moment it was stopped
+([Inspecting a finished run](/guides/inspect/)).
 
 <Aside type="caution">
 A session's input becomes part of its recording. Every command, its
@@ -114,6 +115,6 @@ These controls work on any sandbox; see
 [One-program sandboxes](/guides/programs/).
 
 - `pause` freezes the sandbox; `resume` continues it.
-- `stop` terminates it immediately. Stopped sandboxes cannot be inspected.
+- `stop` ends it and waits until it has ended.
 - `state` returns `queued`, `running`, or `paused`, then `exited` (with exit
   code), `stopped`, or `failed` (with reason).

@@ -127,7 +127,8 @@ export class Sandbox implements AsyncDisposable {
     if (updated?.spec) this.#spec = { ...updated.spec };
   }
 
-  /** Stops an active run. */
+  /** Ends it, as `docker kill` does, and waits until it has ended. Its
+   * recording stays whole: it can be sought and inspected like an exited one. */
   async stop(options: CallOptions = {}): Promise<void> {
     const calls = this.#calls;
     let run: ApiRun;
@@ -138,6 +139,7 @@ export class Sandbox implements AsyncDisposable {
       run = (await calls.connection.json<ApiSandbox>("GET", calls.path, options)).run;
       if (new RunState(run.state).isActive) throw refused;
     }
+    while (new RunState(run.state).isActive) run = (await this.#newerThan(run, options.signal)).run;
   }
 
   /** The program's exit code; stopped and failed runs throw their error. */
@@ -168,10 +170,6 @@ export class Sandbox implements AsyncDisposable {
     return this.#commandSession().readFile(path, options);
   }
 
-  async end(options: CallOptions = {}): Promise<number> {
-    return this.#commandSession().end(options);
-  }
-
   #commandSession(): SandboxSession {
     if (!this.#takesCommands) throw new DvmError("this sandbox runs a supplied program and does not take commands");
     return this.#session ??= new SandboxSession(this.#calls, (options) => this.wait(options), this.#inputOffset);
@@ -197,14 +195,10 @@ export class Sandbox implements AsyncDisposable {
     return seekPoint(this.#calls.connection, this.id, target, watch, signal);
   }
 
-  /** `await using` ends input and waits; paused or supplied programs stop. */
+  /** `await using` stops it if it hasn't ended. */
   async [Symbol.asyncDispose](): Promise<void> {
     try {
-      const state = await this.state();
-      if (state.isActive) {
-        if (this.#takesCommands && state.kind !== "paused") await this.end();
-        else await this.stop();
-      }
+      if ((await this.state()).isActive) await this.stop();
     } finally { await this.#session?.close(); }
   }
 

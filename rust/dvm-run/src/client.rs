@@ -150,12 +150,9 @@ impl Client {
         input: &dvm_api::SandboxInput,
         body: &[u8],
     ) -> Result<dvm_api::SandboxInputState> {
-        let query = [
-            ("offset", input.offset.to_string()),
-            ("end", input.end.to_string()),
-        ];
-        let (status, bytes, attempt) = self
-            .exchange(
+        let query = [("offset", input.offset.to_string())];
+        let bytes = self
+            .send(
                 Method::POST,
                 path,
                 &query,
@@ -163,21 +160,6 @@ impl Client {
                 true,
             )
             .await?;
-        if !status.is_success() {
-            let reason = refusal_reason(status, &bytes);
-            if status == StatusCode::CONFLICT
-                && attempt > 0
-                && input.end
-                && body.is_empty()
-                && reason == format!("input already ended at length {}", input.offset)
-            {
-                return Ok(dvm_api::SandboxInputState {
-                    length: input.offset,
-                    ended: true,
-                });
-            }
-            return Err(Error::refusal(status.as_u16(), reason));
-        }
         serde_json::from_slice(&bytes)
             .map_err(|error| Error::Unexpected(format!("{path}'s answer: {error}")))
     }
@@ -245,29 +227,10 @@ impl Client {
         body: Option<(&'static str, &[u8])>,
         idempotent: bool,
     ) -> Result<Vec<u8>> {
-        let (status, bytes, _) = self.exchange(method, path, query, body, idempotent).await?;
-        if status.is_success() {
-            return Ok(bytes);
-        }
-        Err(Error::refusal(
-            status.as_u16(),
-            refusal_reason(status, &bytes),
-        ))
-    }
-
-    async fn exchange(
-        &self,
-        method: Method,
-        path: &str,
-        query: Query<'_>,
-        body: Option<(&'static str, &[u8])>,
-        idempotent: bool,
-    ) -> Result<(StatusCode, Vec<u8>, usize)> {
-        for (attempt, delay) in RETRY_DELAYS
+        for delay in RETRY_DELAYS
             .into_iter()
             .map(Some)
             .chain(std::iter::once(None))
-            .enumerate()
         {
             let mut request = self
                 .request(method.clone(), path, query)
@@ -314,7 +277,13 @@ impl Client {
                 tokio::time::sleep(wait).await;
                 continue;
             }
-            return Ok((status, bytes.to_vec(), attempt));
+            if status.is_success() {
+                return Ok(bytes.to_vec());
+            }
+            return Err(Error::refusal(
+                status.as_u16(),
+                refusal_reason(status, &bytes),
+            ));
         }
         unreachable!()
     }

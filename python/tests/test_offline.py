@@ -207,7 +207,7 @@ def test_idempotent_calls_retry_transient_failures_and_preserve_offsets():
     async def record_sleep(seconds):
         delays.append(seconds)
 
-    attempts = {"get": 0, "input": 0, "end": 0, "seek": 0}
+    attempts = {"get": 0, "input": 0, "seek": 0}
 
     def answer(request):
         path = request.url.path
@@ -221,18 +221,11 @@ def test_idempotent_calls_retry_transient_failures_and_preserve_offsets():
                 return httpx.Response(503, text="Service Unavailable", headers={"Retry-After": "2"})
             return httpx.Response(200, json={"run": {"state": {"kind": "exited", "code": 0}}})
         if path == "/api/sandboxes/5/input":
-            if request.url.params["end"] == "true":
-                attempts["end"] += 1
-                if attempts["end"] == 1:
-                    raise httpx.ReadError("dropped response", request=request)
-                return httpx.Response(
-                    409, json={"message": f"input already ended at length {request.url.params['offset']}"}
-                )
             attempts["input"] += 1
             assert request.url.params["offset"] == "0"
             if attempts["input"] == 1:
                 raise httpx.RemoteProtocolError("server disconnected", request=request)
-            return httpx.Response(200, json={"length": len(request.content), "ended": False})
+            return httpx.Response(200, json={"length": len(request.content)})
         if path == "/api/sandboxes/5/points/seek":
             attempts["seek"] += 1
             if attempts["seek"] == 1:
@@ -251,17 +244,15 @@ def test_idempotent_calls_retry_transient_failures_and_preserve_offsets():
         )
         sandbox = AsyncSandbox(connection, {"id": 5, "spec": {"name": "test"}}, input_offset=0)
         assert await sandbox.wait() == 0
-        state = await connection.input("/sandboxes/5/input", b"abc", offset=0, end=False)
-        assert state == {"length": 3, "ended": False}
-        ended = await connection.input("/sandboxes/5/input", b"", offset=3, end=True)
-        assert ended == {"length": 3, "ended": True}
+        state = await connection.input("/sandboxes/5/input", b"abc", offset=0)
+        assert state == {"length": 3}
         point = await sandbox.seek()
         assert point.event == 1
         await sandbox.close()
 
     asyncio.run(run())
-    assert attempts == {"get": 4, "input": 2, "end": 2, "seek": 2}
-    assert delays == [0.1, 0.25, 2.0, 0.1, 0.1, 0.1]
+    assert attempts == {"get": 4, "input": 2, "seek": 2}
+    assert delays == [0.1, 0.25, 2.0, 0.1, 0.1]
 
 
 def test_non_idempotent_posts_retry_only_before_execution_and_a_503_is_asked_again(monkeypatch, tmp_path):

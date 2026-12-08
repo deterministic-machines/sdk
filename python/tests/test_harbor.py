@@ -47,7 +47,6 @@ class FakeSandbox:
         self.result = CommandResult(7, b"out\xff", b"err")
         self.handle = None
         self.started = asyncio.Event()
-        self.end_error = None
 
     def local(self, path):
         return self.root / path.lstrip("/")
@@ -79,12 +78,6 @@ class FakeSandbox:
 
     async def set_network(self, **kwargs):
         self.calls.append(("set_network", kwargs))
-
-    async def end(self):
-        self.calls.append(("end",))
-        if self.end_error:
-            raise self.end_error
-        return 0
 
     async def stop(self):
         self.calls.append(("stop",))
@@ -303,7 +296,7 @@ def test_download_skips_unsafe_paths_and_keeps_the_rest(provider, tmp_path, monk
 
 
 @pytest.mark.parametrize("delete", [True, False])
-def test_stop_ends_input_and_closes_without_stopping_the_recording(provider, delete):
+def test_stop_stops_the_sandbox_once_and_keeps_its_id(provider, delete):
     make, sandbox, _ = provider
     environment = make()
 
@@ -314,22 +307,8 @@ def test_stop_ends_input_and_closes_without_stopping_the_recording(provider, del
         await environment.stop(delete=delete)
 
     asyncio.run(run())
-    assert sandbox.calls == [("end",), ("close",)]
+    assert sandbox.calls == [("stop",), ("close",)]
     assert environment.sandbox_id == 42
-
-
-def test_stop_falls_back_only_when_end_fails(provider):
-    make, sandbox, _ = provider
-    sandbox.end_error = RuntimeError("cannot end")
-
-    async def run():
-        environment = make()
-        await environment.start()
-        sandbox.calls.clear()
-        await environment.stop()
-
-    asyncio.run(run())
-    assert sandbox.calls == [("end",), ("stop",), ("close",)]
 
 
 def test_network_capabilities_and_live_policy_changes(provider):
@@ -413,7 +392,7 @@ def test_unsupported_phase_policy_is_refused_before_create(provider):
     assert created == []
 
 
-def test_setup_failure_ends_and_closes_the_sandbox(provider, monkeypatch):
+def test_setup_failure_stops_and_closes_the_sandbox(provider, monkeypatch):
     make, sandbox, _ = provider
     environment = make()
 
@@ -423,4 +402,4 @@ def test_setup_failure_ends_and_closes_the_sandbox(provider, monkeypatch):
     monkeypatch.setattr(environment, "_upload_environment_dir_after_start", fail)
     with pytest.raises(RuntimeError, match="could not upload"):
         asyncio.run(environment.start())
-    assert sandbox.calls[-2:] == [("end",), ("close",)]
+    assert sandbox.calls[-2:] == [("stop",), ("close",)]

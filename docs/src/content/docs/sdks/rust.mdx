@@ -30,18 +30,15 @@ each return a builder: set what differs, then `.await` it.
 `connect_sandbox(id)` attaches to an existing sandbox. `Sandbox` is `Clone`,
 and clones share one session.
 
-## End a sandbox
+## Stop a sandbox
 
-Dropping a `Sandbox` leaves it running. Wrap work in `scope`, which cleans
-up when the closure returns, fails, or is dropped:
+Dropping a `Sandbox` leaves it running. Wrap work in `scope`, which stops a
+sandbox that hasn't ended, and waits until it has ended, when the closure
+returns, fails, or is dropped; an ended sandbox is left unchanged.
 
-- a session (a sandbox accepting commands) closes its input, and `scope`
-  waits for exit;
-- a paused sandbox or one-program sandbox is stopped;
-- an ended sandbox is left unchanged.
-
-Or call `end()` or `stop()` directly. Dropping a `create_sandbox` future
-before startup stops the sandbox.
+Or call `stop()` directly: it is the one way to end a sandbox. Its recording
+stays whole, so a stopped sandbox can be inspected like an exited one.
+Dropping a `create_sandbox` future before startup stops the sandbox.
 
 ## Bytes and results
 
@@ -66,7 +63,7 @@ See [Errors](/reference/errors/).
 
 <Example file="rust/dvm-run/examples/errors.rs" region="errors" />
 
-Calling a command, file call, or `end` on a one-program sandbox returns
+Calling a command or file call on a one-program sandbox returns
 `Error::Conflict` locally (Python and TypeScript raise a plain `DvmError`).
 A signal outside 1 to 64 returns `Error::SandboxRequest`.
 

@@ -19,16 +19,15 @@ trailing options object with an `AbortSignal` under `signal`.
 | `.state()` | `RunState` | |
 | `.pause()`, `.resume()` | `void` | |
 | `.setNetwork(network, allow?)` | `void` | `"public"`, `"none"` or `"allowlist"`. From now on; open connections stay. |
-| `.stop()` | `void` | One that already ended stays as it is. |
+| `.stop()` | `void` | Ends it, as `docker kill` does, and waits until it has ended; it stays inspectable. One that already ended stays as it is. |
 | `.wait()` | `number` | The exit code; a stopped or failed run throws its error. |
 | `.run(command, options?)` | `CommandResult` | A session's command, to its end. `command` is a `string[]` (argv) or a `string` (a script). Options: `env`, `cwd`, `stdin`, `user`. |
 | `.start(command, options?)` | `Command` | Resolves once started. Without `stdin`, stdin stays open. |
 | `.writeFile(path, data, options?)` | `void` | `data` is a `Uint8Array`. Options: `mode`. |
 | `.readFile(path)` | `Uint8Array` | |
-| `.end()` | `number` | Ends a session's input; waits for the exit code. |
 | `.output()` | `Output` | What the first process wrote so far. |
 | `.seek(options?)` | `SandboxPoint` | Options: `atNs`, or `thread` and `event` together, and `watch`. No target: the end. |
-| `await using sandbox = …` | | `[Symbol.asyncDispose]()`: ends a session's input and waits, or stops a paused sandbox or a program. |
+| `await using sandbox = …` | | `[Symbol.asyncDispose]()`: stops it if it hasn't ended. |
 
 ## `SandboxPoint`
 

@@ -4,7 +4,7 @@ import os
 import uuid
 import pytest
 from conftest import IMAGE
-from dvm import (AsyncSandbox, AuthenticationError, ConflictError,
+from dvm import (AsyncSandbox, AuthenticationError,
                  DvmError, InvalidRequestError, Sandbox, SandboxEndedError)
 
 pytestmark = pytest.mark.platform
@@ -43,8 +43,7 @@ def test_pause_resume_connect_and_stop():
         with pytest.raises(SandboxEndedError):
             sandbox.wait()
         connected.close()
-        with pytest.raises(ConflictError):
-            sandbox.seek()
+        assert sandbox.seek().operations > 0
 
 
 def test_the_async_api_is_the_same():
@@ -90,7 +89,7 @@ def test_a_command_session_ends_with_a_whole_recording():
         assert connected.run("printf connected").stdout == b"connected"
         connected.close()
     with Sandbox.connect(sandbox.id) as ended:
-        assert (ended.state().kind, ended.state().exit_code) == ("exited", 0)
+        assert ended.state().kind == "stopped"
         if os.environ.get("DVM_TEST_SESSION_INSPECT") == "1":
             start = ended.seek(at_ns=1, watch=["file-syscalls"])
             nxt = start.step()
@@ -102,7 +101,7 @@ def test_new_methods_refuse_a_sandbox_with_a_command():
     with Sandbox.create(IMAGE, command=["true"]) as sandbox:
         for call in (lambda: sandbox.run("true"), lambda: sandbox.start("true"),
                      lambda: sandbox.write_file("/tmp/a", b"hi"),
-                     lambda: sandbox.read_file("/tmp/a"), sandbox.end):
+                     lambda: sandbox.read_file("/tmp/a")):
             with pytest.raises(DvmError, match="supplied program"):
                 call()
 

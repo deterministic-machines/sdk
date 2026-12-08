@@ -201,7 +201,7 @@ test("idempotent calls retry transient transport, body, and gateway errors", asy
     signal?.throwIfAborted();
     delays.push(ms);
   };
-  const attempts = { get: 0, body: 0, input: 0, end: 0, seek: 0 };
+  const attempts = { get: 0, body: 0, input: 0, seek: 0 };
 
   const fetcher: typeof fetch = async (input, init) => {
     const request = new Request(input, init);
@@ -229,19 +229,11 @@ test("idempotent calls retry transient transport, body, and gateway errors", asy
       return new Response("hello");
     }
     if (url.pathname === "/api/sandboxes/5/input") {
-      if (url.searchParams.get("end") === "true") {
-        attempts.end += 1;
-        if (attempts.end === 1) throw new TypeError("fetch failed");
-        return Response.json(
-          { message: `input already ended at length ${url.searchParams.get("offset")}` },
-          { status: 409 },
-        );
-      }
       attempts.input += 1;
       assert.equal(url.searchParams.get("offset"), "0");
       if (attempts.input === 1) throw new TypeError("fetch failed");
       const bytes = new Uint8Array(await request.arrayBuffer());
-      return Response.json({ length: bytes.length, ended: false });
+      return Response.json({ length: bytes.length });
     }
     if (url.pathname === "/api/sandboxes/5/points/seek") {
       attempts.seek += 1;
@@ -257,22 +249,16 @@ test("idempotent calls retry transient transport, body, and gateway errors", asy
   const connection = new Connection("http://dvm.test", "test", fetcher, sleep);
   const sandbox = new Sandbox(connection, { id: 5, spec: { name: "test" } }, 0);
   assert.equal(await sandbox.wait(), 0);
-  const state = await connection.input<{ length: number; ended: boolean }>(
+  const state = await connection.input<{ length: number }>(
     "/sandboxes/5/input",
     new Uint8Array([1, 2, 3]),
-    { query: { offset: 0, end: false } },
+    { query: { offset: 0 } },
   );
-  assert.deepEqual(state, { length: 3, ended: false });
-  const ended = await connection.input<{ length: number; ended: boolean }>(
-    "/sandboxes/5/input",
-    new Uint8Array(),
-    { query: { offset: 3, end: true } },
-  );
-  assert.deepEqual(ended, { length: 3, ended: true });
+  assert.deepEqual(state, { length: 3 });
   const point = await sandbox.seek();
   assert.deepEqual(await point.readFile("/etc/hosts"), new TextEncoder().encode("hello"));
-  assert.deepEqual(attempts, { get: 4, body: 2, input: 2, end: 2, seek: 2 });
-  assert.deepEqual(delays, [100, 250, 2000, 100, 100, 100, 100]);
+  assert.deepEqual(attempts, { get: 4, body: 2, input: 2, seek: 2 });
+  assert.deepEqual(delays, [100, 250, 2000, 100, 100, 100]);
 });
 
 test("non-idempotent posts only retry connect errors and caller aborts never retry", async () => {

@@ -17,9 +17,8 @@ T = TypeVar("T")
 class AsyncSandbox:
     """A sandbox, from ``await AsyncSandbox.create(image)``, or another
     process's, from ``await AsyncSandbox.connect(sandbox_id)``. With no
-    command or entrypoint it takes commands; its context ends input and waits
-    for exit. A paused sandbox, or one running a supplied program, is stopped
-    at the end instead."""
+    command or entrypoint it takes commands. Its context stops it if it
+    hasn't ended."""
 
     def __init__(
         self, connection: Connection, sandbox: Mapping[str, Any],
@@ -126,12 +125,19 @@ class AsyncSandbox:
             self.spec = dict(updated["spec"])
 
     async def stop(self) -> None:
-        """Stops it. One that already ended stays as it is."""
+        """Ends it, as ``docker kill`` does, and waits until it has ended. Its
+        recording stays whole: it can be sought and inspected like an exited
+        one. One that already ended stays as it is."""
         try:
-            await self._connection.json("POST", f"{self._path}/stop", idempotent=True)
+            run = await self._connection.json("POST", f"{self._path}/stop", idempotent=True)
         except ConflictError:
-            if (await self.state()).is_active:
+            run = (await self._connection.json("GET", self._path))["run"]
+            if RunState.from_api(run["state"]).is_active:
                 raise
+        while RunState.from_api(run["state"]).is_active:
+            run = (await self._connection.json(
+                "GET", self._path, params={"newer_than": run["version"]}
+            ))["run"]
 
     async def wait(self) -> int:
         """The program's exit code; stopped and failed runs raise their error."""
@@ -184,12 +190,6 @@ class AsyncSandbox:
         """Reads a whole regular file as bytes, in protocol pieces."""
         return await self._command_session().read_file(path)
 
-    async def end(self) -> int:
-        """Ends a command sandbox's input and waits for its exit code.
-        The server kills commands still running. Resume a paused sandbox first.
-        """
-        return await self._command_session().end()
-
     def _command_session(self) -> SandboxSession:
         if not self._takes_commands:
             raise DvmError("this sandbox runs a supplied program and does not take commands")
@@ -236,12 +236,8 @@ class AsyncSandbox:
 
     async def __aexit__(self, *_: object) -> None:
         try:
-            state = await self.state()
-            if state.is_active:
-                if self._takes_commands and state.kind != "paused":
-                    await self.end()
-                else:
-                    await self.stop()
+            if (await self.state()).is_active:
+                await self.stop()
         finally:
             await self.close()
 

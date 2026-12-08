@@ -57,7 +57,6 @@ class Streams {
       assert.equal(request.headers.get("content-type"), "application/octet-stream");
       const data = new Uint8Array(await request.arrayBuffer());
       const offset = Number(url.searchParams.get("offset"));
-      const end = url.searchParams.get("end") === "true";
       if (!data.length) { assert.equal(offset, 0); this.probes++; }
       else {
         this.posts++;
@@ -74,7 +73,7 @@ class Streams {
           this.requests.put([this.#base + frame.span[0], frame.header]);
         }
       }
-      return Response.json({ length: this.length, ended: end });
+      return Response.json({ length: this.length });
     }
     if (url.pathname.endsWith("/output")) {
       assert.equal(Number(url.searchParams.get("offset")), this.#outputOffset);
@@ -189,7 +188,7 @@ test("program sandboxes refuse locally and backpressure is not retried", async (
   const fetcher: typeof fetch = async () => { calls++; throw new Error("unexpected HTTP"); };
   const program = new Sandbox(new Connection("http://dvm.test", "test", fetcher), { id: 5, spec: { name: "test", command: ["cat"] } });
   for (const call of [() => program.run("true"), () => program.start("true"),
-    () => program.writeFile("a", new Uint8Array()), () => program.readFile("a"), () => program.end()]) {
+    () => program.writeFile("a", new Uint8Array()), () => program.readFile("a")]) {
     await assert.rejects(call(), /supplied program/);
   }
   assert.equal(calls, 0);
@@ -203,27 +202,27 @@ test("program sandboxes refuse locally and backpressure is not retried", async (
 });
 
 for (const kind of ["session", "paused", "program", "explicit"]) {
-  test(`scope cleanup: ${kind}`, async () => {
+  test(`stop ends it and waits for its end: ${kind}`, async () => {
     const calls: string[] = [];
-    let state: { kind: string; code?: number } = { kind: kind === "paused" ? "paused" : "running" };
+    let run = { state: { kind: kind === "paused" ? "paused" : "running" }, version: 1 };
     const fetcher: typeof fetch = async (input, init) => {
       const request = new Request(input, init);
-      const path = new URL(request.url).pathname;
-      if (request.method === "GET") return path.endsWith("/output")
-        ? new Response(encodeFrame({ stdout: 0, stderr: 0, more: false, cut: false })) : Response.json({ run: { state } });
-      calls.push(path);
-      if (path.endsWith("/input")) {
-        assert.equal((await request.arrayBuffer()).byteLength, 0);
-        assert.equal(new URL(request.url).search, "?offset=0&end=true");
-        state = { kind: "exited", code: 0 };
-        return Response.json({ length: 0, ended: true });
+      const url = new URL(request.url);
+      if (request.method === "GET" && url.pathname.endsWith("/output")) {
+        return new Response(encodeFrame({ stdout: 0, stderr: 0, more: false, cut: false }));
       }
-      state = { kind: "stopped" }; return Response.json(null);
+      calls.push(`${request.method} ${url.pathname}${url.search}`);
+      if (request.method === "POST") return Response.json(run);
+      if (url.searchParams.has("newer_than")) run = { state: { kind: "stopped" }, version: 2 };
+      return Response.json({ run });
     };
     const sandbox = new Sandbox(new Connection("http://dvm.test", "test", fetcher),
       { id: 5, spec: { name: "test", command: kind === "program" ? ["cat"] : [] } }, 0);
-    if (kind === "explicit") assert.equal(await sandbox.end(), 0);
+    if (kind === "explicit") await sandbox.stop();
     await sandbox[Symbol.asyncDispose]();
-    assert.deepEqual(calls, [`/api/sandboxes/5/${["paused", "program"].includes(kind) ? "stop" : "input"}`]);
+    const stop = ["POST /api/sandboxes/5/stop", "GET /api/sandboxes/5?newer_than=1"];
+    assert.deepEqual(calls, kind === "explicit"
+      ? [...stop, "GET /api/sandboxes/5"]
+      : ["GET /api/sandboxes/5", ...stop]);
   });
 }

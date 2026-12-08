@@ -30,15 +30,14 @@ are the corresponding handles for started commands.
 Keyword arguments: `command`, `entrypoint`, `cpus`, `memory_mib`, `seed`,
 `env`, `name`, `network`, `allow`, `api_key`, and `api_url`.
 
-Use a `with` block (`async with` for `AsyncSandbox`). When the block exits:
+Use a `with` block (`async with` for `AsyncSandbox`). When the block exits,
+a sandbox that hasn't ended is stopped, and the block waits until it has
+ended; an ended sandbox is left unchanged. `stop()` is the one way to end a
+sandbox: its recording stays whole, so a stopped sandbox can be inspected
+like an exited one.
 
-- a session (a sandbox accepting commands) closes its input, and the block
-  waits for exit;
-- a paused sandbox or one-program sandbox is stopped;
-- an ended sandbox is left unchanged.
-
-The handle then closes its connection. Outside a `with` block, call `end()`
-or `stop()`, then `close()`. `close()` alone leaves the sandbox running.
+The handle then closes its connection. Outside a `with` block, call
+`stop()`, then `close()`. `close()` alone leaves the sandbox running.
 
 Call `Sandbox.connect(sandbox_id)` to attach to a sandbox created elsewhere.
 

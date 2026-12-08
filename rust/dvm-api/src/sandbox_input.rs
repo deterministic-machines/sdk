@@ -7,8 +7,6 @@ use crate::{ByteChunk, FrameError, RunOutput, decode_frame, encode_frame};
 #[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
 pub struct SandboxInput {
     pub offset: u64,
-    #[serde(default)]
-    pub end: bool,
 }
 
 impl SandboxInput {
@@ -20,7 +18,6 @@ impl SandboxInput {
 #[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
 pub struct SandboxInputState {
     pub length: u64,
-    pub ended: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,13 +79,7 @@ mod tests {
     #[test]
     fn input_is_a_query_and_output_a_frame_of_raw_bytes() {
         let input: SandboxInput = serde_json::from_str(r#"{"offset":7}"#).unwrap();
-        assert_eq!(
-            input,
-            SandboxInput {
-                offset: 7,
-                end: false
-            }
-        );
+        assert_eq!(input, SandboxInput { offset: 7 });
         let output = OutputAfter {
             output: RunOutput {
                 stdout: ByteChunk::new(vec![0, 255]),

@@ -3,8 +3,8 @@
 Clients for [dvm.run](https://dvm.run): sandboxes with point-in-time
 inspection. With no command or entrypoint, a sandbox takes commands and
 moves files through its SDK session. With either supplied, it is one run
-of that program. Once it exits cleanly, you can seek to any point in its
-history, step through events, and inspect its filesystem while backend
+of that program. Once it exits or is stopped, you can seek to any point in
+its history, step through events, and inspect its filesystem while backend
 resources are managed automatically.
 
 | Language | Directory | Package |
@@ -33,7 +33,7 @@ the operations. Each language has one frame codec matching
 A desktop sandbox also runs [`desktop-input`](rust/desktop-input/README.md),
 which takes a person's mouse and keys as lines on its stdin.
 
-`POST /api/sandboxes/{id}/input?offset=N&end=true|false` appends a raw
+`POST /api/sandboxes/{id}/input?offset=N` appends a raw
 `application/octet-stream` body of at most 64 KiB. Offsets count the
 whole input stream, including frame headers. The SDKs split stdin and
 file writes into payloads of at most 1 MiB, then split each frame across

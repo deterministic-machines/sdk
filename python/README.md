@@ -35,7 +35,7 @@ with Sandbox.create("python:3.12") as sandbox:
     server = sandbox.start("python -m http.server 8000")
     server.signal(15)
     server.wait()
-    sandbox.end()
+    sandbox.stop()
     point = sandbox.seek()
     assert point.read_file("/tmp/a.txt") == b"hi"
 ```
@@ -82,12 +82,11 @@ another writer. A server refusal raises `DvmError` with its message. Input
 flow control can wait up to 30 seconds, then refuse if the program is not
 reading; the SDK passes that error on without retrying.
 
-At scope end a command sandbox's input is ended and the SDK waits for its
-exit, leaving it ready to inspect. `end()` does this explicitly and
-returns the sandbox's exit code. EOF makes the server kill any commands
-still running and exit 0. A paused sandbox cannot read EOF, so scope end
-stops it instead. A sandbox with a supplied program is also stopped at
-scope end if still active. A stopped sandbox cannot be sought.
+`stop()` is the one way to end a sandbox: it ends it, as `docker kill`
+does, killing any commands still running, and waits until it has ended.
+Its recording stays whole, so a stopped sandbox can be sought and
+inspected like an exited one. Closing a connection stops nothing. At
+scope end a sandbox that hasn't ended is stopped.
 
 - Making a sandbox returns once its process started; one already exited
   is fine. `wait()` gives that process's exit code, including nonzero.
@@ -97,7 +96,7 @@ scope end if still active. A stopped sandbox cannot be sought.
 - `output()` returns raw process output. For command sandboxes, `stdout`
   is the server's answer frames. For a supplied program, dvm combines
   its stdout and stderr in `stdout`; `stderr` is dvm's own diagnostics.
-- `pause`, `resume` and `stop` act on an active sandbox.
+- `pause` and `resume` act on an active sandbox.
 - `seek(at_ns=None, thread=None, event=None, watch=None)` seeks to about a
   recording time in nanoseconds, exactly to a thread's event (pass a stop's
   `thread` and `event` to seek back to it), or to the end, and returns a
@@ -145,10 +144,9 @@ For separate grading it moves the declared artifacts between sandboxes.
 The provider names them `<task>-agent` and `<task>-grading`, cut to
 dvm.run's rule for names (63 lowercase letters, digits and `-`). Harbor has
 no role parameter, so the provider identifies grading by `__verifier__`
-in Harbor's `session_id`. Stop ends input and waits for exit, keeping the
-completed sandbox inspectable; it stops the sandbox only if ending input
-fails or takes more than 30 seconds. Both values of Harbor's `delete`
-argument retain the sandbox history. `sandbox_id` gives its ID.
+in Harbor's `session_id`. Stop stops the sandbox and waits until it has
+ended, keeping it inspectable. Both values of Harbor's `delete` argument
+retain the sandbox history. `sandbox_id` gives its ID.
 
 dvm.run runs public prebuilt Linux images. The provider refuses missing
 images, image builds (including `force_build`), Docker Compose, multiple

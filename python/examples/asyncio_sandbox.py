@@ -13,7 +13,7 @@ async def main() -> None:
             sandbox.run(["python", "-c", "print(2)"]),
         )
         print([result.stdout for result in results])
-        await sandbox.end()
+        await sandbox.stop()
         point = await sandbox.seek()
         print(point.event)
 

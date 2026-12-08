@@ -86,23 +86,11 @@ class Connection:
         )
         return response.json() if response.content else None
 
-    async def input(self, path: str, data: bytes, *, offset: int, end: bool) -> Any:
-        response, attempt = await self._request(
-            "POST", path, idempotent=True,
-            params={"offset": offset, "end": str(end).lower()},
+    async def input(self, path: str, data: bytes, *, offset: int) -> Any:
+        response = await self._send(
+            "POST", path, idempotent=True, params={"offset": offset},
             content=data, headers={"Content-Type": "application/octet-stream"},
         )
-        if response.is_error:
-            refusal = refusal_of(response)
-            if (
-                attempt > 0
-                and end
-                and not data
-                and isinstance(refusal, ConflictError)
-                and refusal.message == f"input already ended at length {offset}"
-            ):
-                return {"length": offset, "ended": True}
-            raise refusal
         return response.json()
 
     async def bytes(self, path: str, *, params: Optional[Mapping[str, Any]] = None) -> bytes:
@@ -114,15 +102,7 @@ class Connection:
     async def _send(
         self, method: str, path: str, *, idempotent: bool, **request: Any
     ) -> httpx.Response:
-        response, _ = await self._request(method, path, idempotent=idempotent, **request)
-        if response.is_error:
-            raise refusal_of(response)
-        return response
-
-    async def _request(
-        self, method: str, path: str, *, idempotent: bool, **request: Any
-    ) -> tuple[httpx.Response, int]:
-        for attempt, delay in enumerate((*_RETRY_DELAYS, None)):
+        for delay in (*_RETRY_DELAYS, None):
             try:
                 response = await self._client.request(method, path, **request)
             except httpx.HTTPError as error:
@@ -135,7 +115,9 @@ class Connection:
             if delay is not None and _retryable_response(response, idempotent=idempotent):
                 await self._sleep(_retry_delay(response, delay))
                 continue
-            return response, attempt
+            if response.is_error:
+                raise refusal_of(response)
+            return response
         raise AssertionError("unreachable")
 
 

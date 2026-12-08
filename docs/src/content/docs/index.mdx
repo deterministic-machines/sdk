@@ -8,8 +8,8 @@ import SdkTabs from "../../components/SdkTabs.astro";
 
 dvm.run runs Docker images in sandboxes you create, drive, and stop through
 an API from Python, TypeScript, or Rust. Every sandbox runs on dvm, a
-deterministic virtual machine, and is recorded automatically. Once it exits,
-seek (replay the recording to a chosen moment) to any point in the run, step
+deterministic virtual machine, and is recorded automatically. Once it exits
+or is stopped, seek (replay the recording to a chosen moment) to any point in the run, step
 through events, and read files as they existed then.
 
 ## A first sandbox
@@ -22,9 +22,9 @@ through events, and read files as they existed then.
 />
 
 This creates a sandbox from `python:3.12`, waits for it to start, runs a
-command, prints its exit code and output, and writes a file. Closing its
-input ends the sandbox. Seeking to the end returns a point (a recorded
-moment in the run) where you can read that file back.
+command, prints its exit code and output, and writes a file. Stopping it
+ends the sandbox and keeps its whole recording. Seeking to the end returns a
+point (a recorded moment in the run) where you can read that file back.
 
 Install an SDK and set an API key to run it:
 

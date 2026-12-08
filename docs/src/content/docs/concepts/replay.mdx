@@ -15,9 +15,10 @@ replay promises and what it does not.
 
 ## What replay does not promise
 
-- **Not every run is replayable.** Stopped sandboxes have incomplete
-  recordings and cannot be inspected. Failed sandboxes cannot be inspected
-  unless they failed at their time limit.
+- **Not every run is replayable.** Failed sandboxes cannot be inspected
+  unless they failed at their time limit. Stopped sandboxes can: a stop
+  ends the guest, as `docker kill` does, and its recording ends there,
+  whole; its replay ends with code 137.
 - **Tied to the dvm version.** After dvm updates, older recordings return
   `... ran on an older dvm than its runner's now: run it again`. Run the
   sandbox again to record anew.
