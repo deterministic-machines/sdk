@@ -123,7 +123,7 @@ fn run(record: bool) {
     let log = directory.path().join("session.dvm");
     let mut recorded = session(&dvm, &mounted_server, record.then_some(log.as_path()));
     exercise(&mut recorded);
-    let status = recorded.finish();
+    let status = recorded.terminate();
     assert_eq!(status.code(), Some(0), "{}", recorded.diagnostics());
     eprintln!(
         "dvm {}: {} answer bytes, exit {status}; stderr:\n{}",

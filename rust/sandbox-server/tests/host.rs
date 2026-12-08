@@ -1,5 +1,7 @@
 mod support;
 
+use std::io::Write;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 
 use serde_json::json;
@@ -26,7 +28,7 @@ fn argv_and_script_keep_streams_and_exit_codes() {
     );
     assert_eq!(output(&answers, "stdout"), b"script");
     assert_eq!(output(&answers, "stderr"), b"error");
-    assert!(server.finish().success());
+    assert!(server.terminate().success());
     assert!(server.stderr.is_empty());
 }
 
@@ -338,24 +340,37 @@ fn unidentified_errors_abort_every_open_write() {
 }
 
 #[test]
-fn regular_stdin_reports_unterminated_input_once_and_stops() {
+fn regular_stdin_reports_unterminated_input_once_and_keeps_serving() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("partial");
     let input = directory.path().join("requests");
     let mut bytes = dvm_api::encode_frame(&json!({"id":1,"write":{"path":path}}), &[0; 3]);
+    bytes.extend(dvm_api::encode_frame(
+        &json!({"id":2,"run":{"argv":["/bin/sh","-c","printf after"]}}),
+        &[],
+    ));
     bytes.extend_from_slice(b"{");
     std::fs::write(&input, bytes).unwrap();
     let mut server = Session::host_with_stdin(std::fs::File::open(input).unwrap());
-    assert!(server.finish().success(), "{}", server.diagnostics());
-    let mut decoder = dvm_api::FrameDecoder::default();
-    decoder.push(&server.stdout);
-    let answers: Vec<serde_json::Value> = std::iter::from_fn(|| decoder.next_frame())
-        .map(|frame| frame.unwrap().header)
-        .collect();
-    assert_eq!(answers.len(), 2, "{answers:?}");
-    assert_eq!(answers[0], json!({"error":"the frame ends early"}));
-    assert_eq!(answers[1]["id"], 1);
-    assert!(answers[1].get("error").is_some());
+    let mut errors = Vec::new();
+    let mut command = Vec::new();
+    while errors.len() < 2
+        || command
+            .last()
+            .is_none_or(|answer: &serde_json::Value| answer.get("exited").is_none())
+    {
+        let answer = server.next();
+        if answer["id"] == 2 {
+            command.push(answer);
+        } else {
+            errors.push(answer);
+        }
+    }
+    assert_eq!(errors[0], json!({"error":"the frame ends early"}));
+    assert_eq!(errors[1]["id"], 1);
+    assert!(errors[1].get("error").is_some());
+    ordered(&command, 0);
+    assert_eq!(output(&command, "stdout"), b"after");
     assert_eq!(std::fs::read(path).unwrap(), [0; 3]);
 }
 
@@ -496,21 +511,46 @@ fn shutdown_does_not_wait_for_a_daemon_outside_the_group() {
             .parse()
             .unwrap(),
     );
-    assert!(server.finish().success(), "{}", server.diagnostics());
+    assert!(server.terminate().success(), "{}", server.diagnostics());
     assert_eq!(unsafe { libc::kill(daemon.0, 0) }, 0);
 }
 
 #[test]
-fn eof_and_termination_kill_commands_and_exit_zero() {
-    for signal in [None, Some(libc::SIGTERM), Some(libc::SIGINT)] {
+fn eof_leaves_commands_answering_until_termination_kills_them() {
+    for signal in [libc::SIGTERM, libc::SIGINT] {
+        let directory = tempfile::tempdir().unwrap();
+        let fifo = directory.path().join("fifo");
+        let fifo_path = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo_path.as_ptr(), 0o600) }, 0);
         let mut server = Session::host();
-        server.send(json!({"id":1,"run":{"argv":["/bin/sh","-c","exec cat"],"stdin":true}}));
-        let started = server.next();
-        let pid = started["started"]["pid"].as_i64().unwrap() as i32;
-        if let Some(signal) = signal {
-            assert_eq!(unsafe { libc::kill(server.child.id() as i32, signal) }, 0);
+        server.send(json!({"id":1,"run":{"argv":["cat",fifo]}}));
+        server.send(json!({"id":2,"run":{"argv":["/bin/sh","-c","exec cat"],"stdin":true}}));
+        let mut answers = Vec::new();
+        let mut waiting = None;
+        while answers.is_empty() || waiting.is_none() {
+            let answer = server.next();
+            if answer["id"] == 1 {
+                answers.push(answer);
+            } else {
+                waiting = answer["started"]["pid"].as_i64();
+            }
         }
+        server.close();
+        let mut writer = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&fifo)
+            .unwrap();
+        writer.write_all(b"after").unwrap();
+        while output(&answers, "stdout") != b"after" {
+            answers.push(server.next());
+        }
+        drop(writer);
+        answers.extend(server.through_exit(1));
+        ordered(&answers, 0);
+        assert_eq!(unsafe { libc::kill(server.child.id() as i32, signal) }, 0);
         assert!(server.finish().success(), "{}", server.diagnostics());
+        let pid = waiting.unwrap() as i32;
         server.wait_until(|| {
             (unsafe { libc::kill(pid, 0) }) == -1
                 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
@@ -537,7 +577,6 @@ fn oversized_frames_abort_writes_and_end_request_handling() {
         ));
         std::fs::write(&input, stream).unwrap();
         let mut server = Session::host_with_stdin(std::fs::File::open(input).unwrap());
-        assert!(server.finish().success(), "{}", server.diagnostics());
         assert!(server.next().get("error").is_some());
         assert_eq!(server.next()["id"], 1);
         assert_eq!(std::fs::read(partial).unwrap(), b"kept");

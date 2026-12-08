@@ -125,6 +125,17 @@ impl Session {
         self.input = None;
     }
 
+    /// Ends the server as its host does, with SIGTERM: closing its stdin does not.
+    pub fn terminate(&mut self) -> ExitStatus {
+        if self.child.try_wait().unwrap().is_none() {
+            assert_eq!(
+                unsafe { libc::kill(self.child.id() as i32, libc::SIGTERM) },
+                0
+            );
+        }
+        self.finish()
+    }
+
     pub fn finish(&mut self) -> ExitStatus {
         self.close();
         loop {
@@ -213,7 +224,7 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         if self.host && !std::thread::panicking() {
-            assert!(self.finish().success(), "{}", self.diagnostics());
+            assert!(self.terminate().success(), "{}", self.diagnostics());
             assert!(self.stderr.is_empty(), "{}", self.diagnostics());
         }
         if self.child.try_wait().ok().flatten().is_none() {

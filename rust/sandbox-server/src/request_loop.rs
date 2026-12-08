@@ -19,6 +19,14 @@ struct Requests {
     decoder: FrameDecoder,
     last_id: Option<u64>,
     files: Files,
+    stdin: Stdin,
+}
+
+#[derive(PartialEq)]
+enum Stdin {
+    Watched,
+    Polled,
+    Ended,
 }
 
 pub fn serve() -> io::Result<()> {
@@ -27,7 +35,11 @@ pub fn serve() -> io::Result<()> {
         libc::epoll_create1(libc::EPOLL_CLOEXEC)
     })?);
     nonblocking(0)?;
-    let stdin_watched = poller.watch(0, libc::EPOLLIN)?;
+    let stdin = if poller.watch(0, libc::EPOLLIN)? {
+        Stdin::Watched
+    } else {
+        Stdin::Polled
+    };
     poller.watch(signals.as_raw_fd(), libc::EPOLLIN)?;
     let mut commands = Commands::new()?;
     let mut answers = Answers { buffer: Vec::new() };
@@ -35,14 +47,16 @@ pub fn serve() -> io::Result<()> {
         decoder: FrameDecoder::default(),
         last_id: None,
         files: Files::new(),
+        stdin,
     };
     let result = (|| {
-        let mut timeout = if stdin_watched { -1 } else { 0 };
-        let mut stopping = false;
+        let mut reading_file = false;
         loop {
-            if !stdin_watched && !stopping {
-                stopping |= requests.read(&mut commands, &poller, &mut answers)?;
-            }
+            let timeout = if reading_file || requests.stdin == Stdin::Polled {
+                0
+            } else {
+                -1
+            };
             let mut event = libc::epoll_event { events: 0, u64: 0 };
             let count = unsafe { libc::epoll_wait(poller.0.as_raw_fd(), &mut event, 1, timeout) };
             if count < 0 {
@@ -51,26 +65,25 @@ pub fn serve() -> io::Result<()> {
                 }
                 return Err(io::Error::last_os_error());
             }
+            let mut terminated = false;
             if count > 0 {
                 let fd = event.u64 as RawFd;
                 if fd == 0 {
-                    stopping |= requests.read(&mut commands, &poller, &mut answers)?;
+                    requests.read(&mut commands, &poller, &mut answers)?;
                 } else if fd == signals.as_raw_fd() {
-                    stopping |= take_signals(fd)?;
+                    terminated = take_signals(fd)?;
                 } else {
                     commands.ready(fd, &poller, &mut answers)?;
                 }
             }
-            let reading_file = requests.files.advance_reads(&mut answers);
+            if requests.stdin == Stdin::Polled {
+                requests.read(&mut commands, &poller, &mut answers)?;
+            }
+            reading_file = requests.files.advance_reads(&mut answers);
             commands.reap(&mut answers)?;
-            if !answers.flush()? || stopping {
+            if !answers.flush()? || terminated {
                 return Ok(());
             }
-            timeout = if reading_file || !stdin_watched {
-                0
-            } else {
-                -1
-            };
         }
     })();
     commands.shutdown();
@@ -83,12 +96,12 @@ impl Requests {
         commands: &mut Commands,
         poller: &Poller,
         answers: &mut Answers,
-    ) -> io::Result<bool> {
+    ) -> io::Result<()> {
         let mut bytes = [0; 8192];
         let count = unsafe { libc::read(0, bytes.as_mut_ptr().cast(), bytes.len()) };
         if count < 0 {
             return match io::Error::last_os_error().kind() {
-                io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted => Ok(false),
+                io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted => Ok(()),
                 _ => Err(io::Error::last_os_error()),
             };
         }
@@ -96,7 +109,7 @@ impl Requests {
             if self.decoder.buffered() != 0 {
                 self.error(None, FrameError::Cut, answers);
             }
-            return Ok(true);
+            return self.end(poller);
         }
         self.decoder.push(&bytes[..count as usize]);
         while let Some(frame) = self.decoder.next_frame::<serde_json::Value>() {
@@ -105,7 +118,18 @@ impl Requests {
                 Err(error) => self.error(None, error, answers),
             }
         }
-        Ok(self.decoder.is_ended())
+        if self.decoder.is_ended() {
+            self.end(poller)?;
+        }
+        Ok(())
+    }
+
+    fn end(&mut self, poller: &Poller) -> io::Result<()> {
+        if self.stdin == Stdin::Watched {
+            poller.forget(0)?;
+        }
+        self.stdin = Stdin::Ended;
+        Ok(())
     }
 
     fn dispatch(
