@@ -71,17 +71,13 @@ impl Operations {
     }
 }
 
-#[derive(Debug)]
-struct InputWriter {
-    offset: Option<u64>,
-}
-
 /// Offsets, frame encoding, and dispatch live only here. Cloned sandbox
 /// handles share this session, while a separately connected handle does not.
 #[derive(Debug)]
 pub(crate) struct Session {
     calls: SandboxCalls,
-    writer: AsyncMutex<InputWriter>,
+    /// The input's length, as last told; its holder writes the input.
+    writer: AsyncMutex<Option<u64>>,
     operations: Mutex<Operations>,
     reader: Mutex<Option<AbortHandle>>,
 }
@@ -92,7 +88,7 @@ impl Session {
     pub(crate) fn new(calls: SandboxCalls, offset: Option<u64>) -> Arc<Self> {
         Arc::new(Self {
             calls,
-            writer: AsyncMutex::new(InputWriter { offset }),
+            writer: AsyncMutex::new(offset),
             operations: Mutex::new(Operations::default()),
             reader: Mutex::new(None),
         })
@@ -128,7 +124,7 @@ impl Session {
         let operation = {
             let mut writer = self.writer.lock().await;
             self.ready(&mut writer).await?;
-            let operation = self.register(writer.offset.unwrap())?;
+            let operation = self.register(writer.unwrap())?;
             let result = async {
                 let size = Self::PIECE_SIZE;
                 let count = bytes.len().max(1).div_ceil(size);
@@ -223,7 +219,7 @@ impl Session {
     async fn begin(self: &Arc<Self>, action: SandboxRequestAction) -> Result<Operation> {
         let mut writer = self.writer.lock().await;
         self.ready(&mut writer).await?;
-        let operation = self.register(writer.offset.unwrap())?;
+        let operation = self.register(writer.unwrap())?;
         if let Err(error) = self.post(&mut writer, operation.id, action, &[]).await {
             self.operations
                 .lock()
@@ -245,11 +241,11 @@ impl Session {
         Ok(Operation { id, state })
     }
 
-    async fn ready(self: &Arc<Self>, writer: &mut InputWriter) -> Result<()> {
+    async fn ready(self: &Arc<Self>, writer: &mut Option<u64>) -> Result<()> {
         if let Some(error) = &self.operations.lock().unwrap().failure {
             return Err(error.clone());
         }
-        if writer.offset.is_none() {
+        if writer.is_none() {
             self.append(writer, &[]).await?;
         }
         let mut reader = self.reader.lock().unwrap();
@@ -262,9 +258,9 @@ impl Session {
         Ok(())
     }
 
-    async fn append(&self, writer: &mut InputWriter, bytes: &[u8]) -> Result<()> {
+    async fn append(&self, writer: &mut Option<u64>, bytes: &[u8]) -> Result<()> {
         let input = SandboxInput {
-            offset: writer.offset.unwrap_or(0),
+            offset: writer.unwrap_or(0),
         };
         let state: SandboxInputState = self
             .calls
@@ -274,13 +270,13 @@ impl Session {
                 bytes,
             ))
             .await?;
-        writer.offset = Some(state.length);
+        *writer = Some(state.length);
         Ok(())
     }
 
     async fn post(
         &self,
-        writer: &mut InputWriter,
+        writer: &mut Option<u64>,
         id: u64,
         action: SandboxRequestAction,
         payload: &[u8],
