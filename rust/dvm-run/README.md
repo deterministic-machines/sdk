@@ -119,7 +119,9 @@ cleanup to finish.
   next query. API types are in `dvm_run::api`.
 - `branch(thread, event)` on an ended sandbox, or `branch()` on a point,
   makes a new sandbox with its spec that replays it to the first quiet
-  moment at or after that point, then runs live, recorded. Its
+  moment at or after that point, then runs live, recorded. It returns
+  once the branch runs live, which can take as long as the parent took
+  to get there. Its
   `branched_from()` says where the switch landed. A refusal returns the
   status's error with dvm.run's reason.
 - The address is `DVM_API_URL`, the key is `DVM_API_KEY`, else the key

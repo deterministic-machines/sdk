@@ -57,6 +57,7 @@ pub fn export_typescript(config: &ts_rs::Config) -> Result<(), ts_rs::ExportErro
     use ts_rs::TS;
     ApiError::export_all(config)?;
     ApiKey::export_all(config)?;
+    BranchSandbox::export_all(config)?;
     ByteChunk::export_all(config)?;
     Capacity::export_all(config)?;
     CliLogin::export_all(config)?;

@@ -153,11 +153,10 @@ impl Sandbox {
         input_offset: Option<u64>,
     ) -> Result<Self> {
         let created: dvm_api::Sandbox = client.json(Method::POST, path, &[], Some(body)).await?;
-        let run = created.run.clone();
-        let sandbox = Self::new(client, created, input_offset);
+        let mut sandbox = Self::new(client, created.clone(), input_offset);
         // Dropped while it starts, it's stopped: no one holds it.
         let mut stop_on_drop = StopOnDrop(Some(sandbox.calls.clone()));
-        sandbox.calls.wait_until_running(run).await?;
+        sandbox.branched_from = sandbox.calls.wait_until_live(created).await?;
         stop_on_drop.0 = None;
         Ok(sandbox)
     }
@@ -179,7 +178,7 @@ impl Sandbox {
         self.branched_from
     }
 
-    /// A new sandbox, once it's running, that replays this ended one to the
+    /// A new sandbox, once it runs live, that replays this ended one to the
     /// first quiet moment at or after `thread`'s `event`, then runs live,
     /// recorded, with the same spec. Its [`Sandbox::branched_from`] says
     /// where the switch landed.
@@ -344,7 +343,7 @@ impl SandboxCalls {
             match run.state {
                 RunState::Exited { code } => return Ok(code),
                 state if !state.is_active() => return Err(Error::ended(self.id, state)),
-                _ => run = self.newer_than(&run).await?,
+                _ => run = self.newer_than(&run).await?.run,
             }
         }
     }
@@ -376,23 +375,28 @@ impl SandboxCalls {
             .await
     }
 
-    async fn wait_until_running(&self, mut run: Run) -> Result<()> {
+    /// Once its process runs, and a branch's past the switch to live, which
+    /// it refuses input until: where it was branched from, then.
+    async fn wait_until_live(&self, mut sandbox: dvm_api::Sandbox) -> Result<Option<BranchedFrom>> {
         loop {
-            match run.state {
-                RunState::Running | RunState::Paused | RunState::Exited { .. } => return Ok(()),
+            let live = sandbox
+                .branched_from
+                .is_none_or(|from| from.recording_ns.is_some());
+            match sandbox.run.state {
+                RunState::Running | RunState::Paused | RunState::Exited { .. } if live => {
+                    return Ok(sandbox.branched_from);
+                }
                 state if !state.is_active() => return Err(Error::ended(self.id, state)),
-                _ => run = self.newer_than(&run).await?,
+                _ => sandbox = self.newer_than(&sandbox.run).await?,
             }
         }
     }
 
-    async fn newer_than(&self, run: &Run) -> Result<Run> {
+    async fn newer_than(&self, run: &Run) -> Result<dvm_api::Sandbox> {
         let query = [("newer_than", run.version.to_string())];
-        let sandbox: dvm_api::Sandbox = self
-            .client
+        self.client
             .json(Method::GET, &self.path, &query, None::<&()>)
-            .await?;
-        Ok(sandbox.run)
+            .await
     }
 }
 

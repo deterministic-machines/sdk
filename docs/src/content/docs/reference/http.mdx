@@ -51,7 +51,7 @@ Every sandbox route returns a sandbox object with these fields:
 | `run.state` | `{"kind": …}`: `queued`, `running`, `paused`, `exited` with `code`, `stopped`, or `failed` with `reason` |
 | `run.version` | grows with every change to the run |
 | `run.inspectable` | whether its run can be inspected now |
-| `branched_from` | `{"sandbox", "thread", "event", "recording_ns"}`, where it was [branched](#post-sandboxesidbranch) from, or `null` |
+| `branched_from` | `{"sandbox", "thread", "event", "recording_ns"}`, where it was [branched](#post-sandboxesidbranch) from, or `null`: the point asked for, with `recording_ns` `null`, until the switch to live lands, then where it landed |
 
 ### `GET /sandboxes/{id}`
 
@@ -152,10 +152,11 @@ again first.
 
 Send `{"thread": …, "event": …}` to make a new sandbox, with the same spec,
 that replays this one to the first quiet moment at or after that point, then
-runs live, recorded. Returns the new sandbox; its `branched_from` says where
-the switch landed. Returns `409` until the sandbox has ended, and refuses
-with a reason one whose recording can't be replayed or whose dvm release
-can't branch.
+runs live, recorded. Returns the new sandbox at once, `running` while it
+replays; its input is refused with `409` until `branched_from.recording_ns`
+is set at the switch. Refuses with `409` and a reason a sandbox that hasn't
+ended, can't be replayed, or was recorded by a dvm release that can't
+branch.
 
 ## Login
 

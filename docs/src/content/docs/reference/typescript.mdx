@@ -28,7 +28,7 @@ trailing options object with an `AbortSignal` under `signal`.
 | `.readFile(path)` | `Uint8Array` | |
 | `.output()` | `Output` | What the first process wrote so far. |
 | `.seek(options?)` | `SandboxPoint` | Options: `atNs`, or `thread` and `event` together, and `watch`. No target: the end. |
-| `.branch(thread, event, options?)` | `Sandbox` | A new sandbox that replays this ended one to that point, then runs live; resolves once it runs. Aborting `signal` while it starts stops it. |
+| `.branch(thread, event, options?)` | `Sandbox` | A new sandbox that replays this ended one to that point, then runs live; resolves once it runs live. Aborting `signal` while it starts stops it. |
 | `await using sandbox = …` | | `[Symbol.asyncDispose]()`: stops it if it hasn't ended. |
 
 ## `SandboxPoint`

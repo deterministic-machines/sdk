@@ -18,21 +18,26 @@ T = TypeVar("T")
 
 @dataclass(frozen=True)
 class BranchedFrom:
-    """The sandbox one was branched from, and where in it the switch to
-    live landed: at or after the point asked for."""
+    """The sandbox one was branched from, and the point of its recording the
+    branch replayed to: the one asked for until the switch to live lands,
+    then where it landed, at or after it, and when (``recording_ns``)."""
 
     sandbox: int
     thread: int
     event: int
-    recording_ns: int
+    recording_ns: Optional[int]
 
     @classmethod
-    def from_api(cls, payload: Mapping[str, Any]) -> BranchedFrom:
+    def of(cls, sandbox: Mapping[str, Any]) -> Optional[BranchedFrom]:
+        payload = sandbox.get("branched_from")
+        if payload is None:
+            return None
+        recording_ns = payload.get("recording_ns")
         return cls(
             sandbox=int(payload["sandbox"]),
             thread=int(payload["thread"]),
             event=int(payload["event"]),
-            recording_ns=int(payload["recording_ns"]),
+            recording_ns=int(recording_ns) if recording_ns is not None else None,
         )
 
 
@@ -51,10 +56,7 @@ class AsyncSandbox:
         self._path = f"/sandboxes/{self.id}"
         self.spec: dict[str, Any] = dict(sandbox["spec"])
         self.name: str = self.spec["name"]
-        branched_from = sandbox.get("branched_from")
-        self.branched_from: Optional[BranchedFrom] = (
-            BranchedFrom.from_api(branched_from) if branched_from is not None else None
-        )
+        self.branched_from = BranchedFrom.of(sandbox)
         self._takes_commands = (
             not self.spec.get("command") and self.spec.get("entrypoint") is None
         )
@@ -239,7 +241,7 @@ class AsyncSandbox:
         return await seek_point(self._connection, self.id, target, watch, self.branch)
 
     async def branch(self, thread: int, event: int) -> AsyncSandbox:
-        """A new sandbox, once it's running, that replays this ended one to
+        """A new sandbox, once it runs live, that replays this ended one to
         the first quiet moment at or after ``thread``'s ``event``, then runs
         live, recorded, with the same spec. Its :attr:`branched_from` says
         where the switch landed."""
@@ -272,18 +274,22 @@ class AsyncSandbox:
         try:
             created = await connection.json("POST", path, body=body)
             sandbox = cls(connection, created, input_offset=input_offset)
-            await sandbox._wait_until_running()
+            await sandbox._wait_until_live()
         except BaseException:
             await connection.close()
             raise
         return sandbox
 
-    async def _wait_until_running(self) -> None:
+    async def _wait_until_live(self) -> None:
+        """Once its process runs, and a branch's past the switch to live,
+        which it refuses input until."""
         sandbox = await self._connection.json("GET", self._path)
         while True:
             run = sandbox["run"]
             state = RunState.from_api(run["state"])
-            if state.kind in ("running", "paused", "exited"):
+            self.branched_from = BranchedFrom.of(sandbox)
+            live = self.branched_from is None or self.branched_from.recording_ns is not None
+            if live and state.kind in ("running", "paused", "exited"):
                 return
             if not state.is_active:
                 raise _ended_error(self.id, state)

@@ -110,7 +110,9 @@ or compile the TypeScript example.
   released automatically and restored transparently on the next query.
 - `branch(thread, event)` on an ended sandbox, or `branch()` on a point,
   makes a new sandbox with its spec that replays it to the first quiet
-  moment at or after that point, then runs live, recorded. Its
+  moment at or after that point, then runs live, recorded. It returns
+  once the branch runs live, which can take as long as the parent took
+  to get there. Its
   `branchedFrom` says where the switch landed. A refusal throws
   `ApiError` with dvm.run's reason.
 - Calls and command waits take `{ signal }` for an `AbortSignal`. Aborting

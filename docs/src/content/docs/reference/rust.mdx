@@ -43,7 +43,7 @@ neither ends nor stops the sandbox.
 | `.read_file(path).await` | `Result<Vec<u8>>` | |
 | `.output().await` | `Result<RunOutput>` | What the first process wrote so far. |
 | `.seek_end()`, `.seek_at_ns(ns)`, `.seek_event(thread, event)`, `.seek(SeekTarget)` | `SeekBuilder` | `.watch(WatchPoint)`, `.watches(…)`, then await a `SandboxPoint`. |
-| `.branch(thread, event).await` | `Result<Sandbox>` | A new sandbox that replays this ended one to that point, then runs live; returns once it runs. |
+| `.branch(thread, event).await` | `Result<Sandbox>` | A new sandbox that replays this ended one to that point, then runs live; returns once it runs live. |
 | `.scope(async \|sandbox\| { … }).await` | `Result<T>` | Runs the work, then stops it if it hasn't ended, even if the work fails or is dropped. |
 
 Commands accept `impl Into<CommandLine>`: a `&str` or `String` runs as a

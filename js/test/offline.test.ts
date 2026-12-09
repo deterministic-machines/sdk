@@ -195,21 +195,28 @@ test("seek, step, and files use stateless point routes", async () => {
   );
 });
 
-test("branch from a sandbox or a point, and its refusals", async () => {
+test("a branch is answered once it switched to live, and a refusal keeps its reason", async () => {
   const branches: unknown[] = [];
-  const child = {
-    id: 6,
+  const branch = (id: number, state: unknown, version: number, event: number, ns: number | null) => ({
+    id,
     spec: { name: "test" },
-    branched_from: { sandbox: 5, thread: 7, event: 12, recording_ns: 900 },
-    run: { state: { kind: "running" }, version: 1 },
-  };
+    branched_from: { sandbox: 5, thread: 7, event, recording_ns: ns },
+    run: { state, version },
+  });
   const parent = sandboxAnswering(async (request) => {
     const url = new URL(request.url);
     if (url.pathname === "/api/sandboxes/5/branch") {
       const body = await request.json() as { thread: number; event: number };
       branches.push(body);
       if (body.event === 0) return Response.json({ message: "the sandbox hasn't ended" }, { status: 409 });
-      return Response.json(child);
+      return Response.json(branch(body.event === 1 ? 7 : 6, { kind: "running" }, 1, body.event, null));
+    }
+    if (url.pathname === "/api/sandboxes/6") {
+      assert.equal(url.searchParams.get("newer_than"), "1");
+      return Response.json(branch(6, { kind: "running" }, 2, 12, 900));
+    }
+    if (url.pathname === "/api/sandboxes/7") {
+      return Response.json(branch(7, { kind: "failed", reason: "the sandbox it branches from is gone" }, 2, 1, null));
     }
     if (url.pathname === "/api/sandboxes/5/points/seek") {
       return Response.json({
@@ -226,10 +233,14 @@ test("branch from a sandbox or a point, and its refusals", async () => {
   const point = await parent.seek({ atNs: 500 });
   assert.equal((await point.branch()).id, 6);
   await assert.rejects(
+    () => parent.branch(7, 1),
+    (err: unknown) => err instanceof SandboxFailedError && /branches from is gone/.test(err.message),
+  );
+  await assert.rejects(
     () => parent.branch(7, 0),
     (err: unknown) => err instanceof ConflictError && /hasn't ended/.test(err.message),
   );
-  assert.deepEqual(branches, [{ thread: 7, event: 10 }, { thread: 7, event: 10 }, { thread: 7, event: 0 }]);
+  assert.deepEqual(branches, [10, 10, 1, 0].map((event) => ({ thread: 7, event })));
 });
 
 test("idempotent calls retry transient transport, body, and gateway errors", async () => {

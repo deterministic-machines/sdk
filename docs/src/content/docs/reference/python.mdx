@@ -31,7 +31,7 @@ coroutines.
 | `.read_file(path)` | `bytes` | |
 | `.output()` | `Output` | What the first process wrote so far. |
 | `.seek(*, at_ns=None, thread=None, event=None, watch=None)` | `SandboxPoint` | No target: the end. `at_ns`, or `thread` and `event` together. |
-| `.branch(thread, event)` | `Sandbox` | A new sandbox that replays this ended one to that point, then runs live; returns once it runs. |
+| `.branch(thread, event)` | `Sandbox` | A new sandbox that replays this ended one to that point, then runs live; returns once it runs live. |
 | `.close()` | `None` | Closes the handle's connection; the sandbox goes on. |
 | `with Sandbox.create(…) as sandbox:` | | Stops it if it hasn't ended; then closes. |
 

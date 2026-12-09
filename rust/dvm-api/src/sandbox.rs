@@ -44,8 +44,9 @@ pub struct Sandbox {
     pub branched_from: Option<BranchedFrom>,
 }
 
-/// The sandbox one was branched from, and where in it the switch to live
-/// landed: at or after the point asked for.
+/// The sandbox one was branched from, and the point of its recording the
+/// branch replayed to: the one asked for until the switch to live lands,
+/// then where it landed, at or after it, and when (`recording_ns`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
@@ -53,7 +54,7 @@ pub struct BranchedFrom {
     pub sandbox: SandboxId,
     pub thread: u64,
     pub event: u64,
-    pub recording_ns: u64,
+    pub recording_ns: Option<u64>,
 }
 
 /// `POST /api/sandboxes/{id}/branch`: the point of its recording a new
@@ -556,8 +557,8 @@ mod tests {
             id: SandboxId::new(1),
             owner: None,
             spec: SandboxSpec::try_from(draft()).unwrap(),
-            branched_from: None,
             run: run(1, RunState::Queued, 1),
+            branched_from: None,
         };
         assert!(sandbox.take(&run(1, RunState::Running, 2)));
         assert_eq!(sandbox.run.state, RunState::Running);
@@ -573,7 +574,6 @@ mod tests {
             id: SandboxId::new(1),
             owner: None,
             spec: SandboxSpec::try_from(draft()).unwrap(),
-            branched_from: None,
             run: Run {
                 id: RunId::new(1),
                 state,
@@ -586,6 +586,7 @@ mod tests {
                 outdated,
                 version: 0,
             },
+            branched_from: None,
         };
         assert!(
             sandbox(RunState::Stopped, false, false)

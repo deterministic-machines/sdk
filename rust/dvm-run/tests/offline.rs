@@ -420,8 +420,26 @@ async fn seek_step_and_files_use_stateless_point_routes() {
     );
 }
 
+fn branch(id: i64, state: RunState, version: u64, from: BranchedFrom) -> Json<Sandbox> {
+    let Json(mut branch) = sandbox(state);
+    branch.id = SandboxId::new(id);
+    branch.run.version = version;
+    branch.branched_from = Some(from);
+    Json(branch)
+}
+
+fn from(event: u64, recording_ns: Option<u64>) -> BranchedFrom {
+    BranchedFrom {
+        sandbox: SandboxId::new(1),
+        thread: 7,
+        event,
+        recording_ns,
+    }
+}
+
 #[tokio::test]
-async fn a_sandbox_or_a_point_branches_and_a_refusal_keeps_its_reason() {
+async fn a_branch_is_answered_once_it_switched_to_live_and_a_refusal_keeps_its_reason() {
+    use axum::extract::Query;
     use std::sync::Mutex;
 
     let branches = Arc::new(Mutex::new(Vec::<BranchSandbox>::new()));
@@ -440,24 +458,33 @@ async fn a_sandbox_or_a_point_branches_and_a_refusal_keeps_its_reason() {
             post(move |Json(body): Json<BranchSandbox>| {
                 recorded.lock().unwrap().push(body);
                 async move {
-                    if body.event == 0 {
-                        return Err((
+                    match body.event {
+                        0 => Err((
                             StatusCode::CONFLICT,
                             Json(ApiError {
                                 message: "the sandbox hasn't ended".to_owned(),
                             }),
-                        ));
+                        )),
+                        1 => Ok(branch(4, RunState::Running, 1, from(1, None))),
+                        event => Ok(branch(3, RunState::Running, 1, from(event, None))),
                     }
-                    let Json(mut child) = sandbox(RunState::Running);
-                    child.id = SandboxId::new(3);
-                    child.branched_from = Some(BranchedFrom {
-                        sandbox: SandboxId::new(1),
-                        thread: 7,
-                        event: 12,
-                        recording_ns: 900,
-                    });
-                    Ok(Json(child))
                 }
+            }),
+        )
+        .route(
+            "/api/sandboxes/3",
+            get(|Query(query): Query<HashMap<String, String>>| async move {
+                assert_eq!(query["newer_than"], "1");
+                branch(3, RunState::Running, 2, from(12, Some(900)))
+            }),
+        )
+        .route(
+            "/api/sandboxes/4",
+            get(|| async {
+                let failed = RunState::Failed {
+                    reason: "the sandbox it branches from is gone".to_owned(),
+                };
+                branch(4, failed, 2, from(1, None))
             }),
         );
     let client = controller(router).await;
@@ -466,24 +493,20 @@ async fn a_sandbox_or_a_point_branches_and_a_refusal_keeps_its_reason() {
 
     let branched = parent.branch(7, 10).await.unwrap();
     assert_eq!(branched.id(), SandboxId::new(3));
-    assert_eq!(
-        branched.branched_from(),
-        Some(BranchedFrom {
-            sandbox: SandboxId::new(1),
-            thread: 7,
-            event: 12,
-            recording_ns: 900,
-        })
-    );
+    assert_eq!(branched.branched_from(), Some(from(12, Some(900))));
     let point = parent.seek_at_ns(500).await.unwrap();
     assert_eq!(point.branch().await.unwrap().id(), SandboxId::new(3));
+    assert!(matches!(
+        parent.branch(7, 1).await,
+        Err(Error::SandboxFailed { reason, .. }) if reason == "the sandbox it branches from is gone"
+    ));
     assert!(matches!(
         parent.branch(7, 0).await,
         Err(Error::Conflict { reason }) if reason == "the sandbox hasn't ended"
     ));
     assert_eq!(
         *branches.lock().unwrap(),
-        [(7, 10), (7, 10), (7, 0)].map(|(thread, event)| BranchSandbox { thread, event })
+        [(7, 10), (7, 10), (7, 1), (7, 0)].map(|(thread, event)| BranchSandbox { thread, event })
     );
 }
 

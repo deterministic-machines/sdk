@@ -30,7 +30,7 @@ export interface ApiBranchedFrom {
   sandbox: number;
   thread: number;
   event: number;
-  recording_ns: number;
+  recording_ns: number | null;
 }
 
 export interface ApiSandbox {

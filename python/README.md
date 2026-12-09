@@ -108,7 +108,9 @@ scope end a sandbox that hasn't ended is stopped.
   restored transparently if queried again.
 - `branch(thread, event)` on an ended sandbox, or `branch()` on a point,
   makes a new sandbox with its spec that replays it to the first quiet
-  moment at or after that point, then runs live, recorded. Its
+  moment at or after that point, then runs live, recorded. It returns
+  once the branch runs live, which can take as long as the parent took
+  to get there. Its
   `branched_from` says where the switch landed. A refusal raises
   `ApiError` with dvm.run's reason.
 - `AsyncSandbox` and `AsyncSandboxPoint` have the same methods for
