@@ -106,10 +106,21 @@ scope end a sandbox that hasn't ended is stopped.
   last event), `stat(path, follow_symlinks=True)`, `list_dir(path)`, and
   `read_file(path)`. Resources are released automatically when idle and
   restored transparently if queried again.
+- `branch(thread, event)` on an ended sandbox, or `branch()` on a point,
+  makes a new sandbox with its spec that replays it to the first quiet
+  moment at or after that point, then runs live, recorded. Its
+  `branched_from` says where the switch landed. A refusal raises
+  `ApiError` with dvm.run's reason.
 - `AsyncSandbox` and `AsyncSandboxPoint` have the same methods for
   asyncio; blocking classes use those implementations.
 - The address is `DVM_API_URL`, the key is `DVM_API_KEY`, else the key
   `dvm-run login` saved for that address; both can be given in code.
+
+```python
+point = sandbox.seek(at_ns=2_000_000_000)
+with point.branch() as branch:
+    print(branch.branched_from, branch.run("ls /tmp").stdout)
+```
 
 ## Harbor and Terminal-Bench
 

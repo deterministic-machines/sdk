@@ -8,6 +8,8 @@ import pytest
 from dvm import (
     ApiError,
     AsyncSandbox,
+    BranchedFrom,
+    ConflictError,
     DvmError,
     NetworkError,
     SandboxEndedError,
@@ -199,6 +201,48 @@ def test_seek_step_and_files():
         {"kind": "event", "thread": 7, "event": 20},
         {"kind": "end"},
     ]
+
+
+def test_branch_from_a_sandbox_or_a_point_and_its_refusals():
+    branches = []
+    child = {
+        "id": 6, "spec": {"name": "test"},
+        "branched_from": {"sandbox": 5, "thread": 7, "event": 12, "recording_ns": 900},
+        "run": {"state": {"kind": "running"}, "version": 1},
+    }
+
+    def answer(request):
+        path = request.url.path
+        if path == "/api/sandboxes/5/branch":
+            body = json.loads(request.content)
+            branches.append(body)
+            if body["event"] == 0:
+                return httpx.Response(409, json={"message": "the sandbox hasn't ended"})
+            return httpx.Response(200, json=child)
+        if path == "/api/sandboxes/6":
+            return httpx.Response(200, json=child)
+        if path == "/api/sandboxes/5/points/seek":
+            return httpx.Response(200, json={
+                "thread": 7, "process": 1, "operations": 10, "event": 10, "recording_ns": 500,
+                "at": {"arrival": {"rip": "0x1"}}, "stats": {},
+            })
+        raise AssertionError(path)
+
+    async def run():
+        parent = sandbox_answered_by(answer)
+        assert parent.branched_from is None
+        branched = await parent.branch(7, 10)
+        assert (branched.id, branched.branched_from) == (6, BranchedFrom(5, 7, 12, 900))
+        await branched.close()
+        point = await parent.seek(at_ns=500)
+        from_point = await point.branch()
+        assert from_point.id == 6
+        await from_point.close()
+        with pytest.raises(ConflictError, match="hasn't ended"):
+            await parent.branch(7, 0)
+
+    asyncio.run(run())
+    assert branches == [{"thread": 7, "event": 10}, {"thread": 7, "event": 10}, {"thread": 7, "event": 0}]
 
 
 def test_idempotent_calls_retry_transient_failures_and_preserve_offsets():

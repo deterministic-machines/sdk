@@ -31,6 +31,7 @@ neither ends nor stops the sandbox.
 | Call | Returns | |
 | --- | --- | --- |
 | `.id()`, `.name()`, `.spec()` | `SandboxId`, `String`, `SandboxSpec` | |
+| `.branched_from()` | `Option<BranchedFrom>` | Where it was branched from, if it was. |
 | `.state().await` | `Result<RunState>` | |
 | `.pause().await`, `.resume().await` | `Result<()>` | |
 | `.set_network(&SandboxNetwork).await` | `Result<()>` | From now on; open connections stay. |
@@ -42,6 +43,7 @@ neither ends nor stops the sandbox.
 | `.read_file(path).await` | `Result<Vec<u8>>` | |
 | `.output().await` | `Result<RunOutput>` | What the first process wrote so far. |
 | `.seek_end()`, `.seek_at_ns(ns)`, `.seek_event(thread, event)`, `.seek(SeekTarget)` | `SeekBuilder` | `.watch(WatchPoint)`, `.watches(…)`, then await a `SandboxPoint`. |
+| `.branch(thread, event).await` | `Result<Sandbox>` | A new sandbox that replays this ended one to that point, then runs live; returns once it runs. |
 | `.scope(async \|sandbox\| { … }).await` | `Result<T>` | Runs the work, then stops it if it hasn't ended, even if the work fails or is dropped. |
 
 Commands accept `impl Into<CommandLine>`: a `&str` or `String` runs as a
@@ -56,6 +58,7 @@ shell script, and an array or `Vec` of strings runs as argv.
 | `.at()` | `&StopEvent` | |
 | `.stats()` | `&HashMap<String, u64>` | |
 | `.step()` | `StepBuilder` | `.watch(…)`, then await an `Option<SandboxPoint>`: `None` at the end. |
+| `.branch().await` | `Result<Sandbox>` | `Sandbox::branch` at this point. |
 | `.read_file(path).await` | `Result<Vec<u8>>` | |
 | `.list_dir(path).await` | `Result<Vec<PathDirectoryEntry>>` | |
 | `.stat(path)` | `StatBuilder` | `.follow_symlinks(bool)`, then await a `FileStatus`. |

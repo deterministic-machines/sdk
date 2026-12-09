@@ -101,7 +101,6 @@ or compile the TypeScript example.
 - `output()` is raw process output: a command sandbox's stdout is the
   server's answer frames. A supplied program's stdout and stderr are
   merged into `stdout` by dvm; `stderr` is dvm's own diagnostics.
-- `pause`, `resume`, `stop`, `state`, and `connect` act as before.
 - `seek({ atNs, thread, event, watch }?)` seeks to about a recording time in
   nanoseconds, exactly to a thread's event (pass a stop's `thread` and `event`
   to seek back to it), or to the end, and returns a `SandboxPoint` (`ns`, `thread`, `process`, `operations`, `event`, `at` —
@@ -109,10 +108,21 @@ or compile the TypeScript example.
   `step(options?)` (returning `null` at exit), `stat(path)`,
   `listDir(path)`, and `readFile(path)`. Idle backend resources are
   released automatically and restored transparently on the next query.
+- `branch(thread, event)` on an ended sandbox, or `branch()` on a point,
+  makes a new sandbox with its spec that replays it to the first quiet
+  moment at or after that point, then runs live, recorded. Its
+  `branchedFrom` says where the switch landed. A refusal throws
+  `ApiError` with dvm.run's reason.
 - Calls and command waits take `{ signal }` for an `AbortSignal`. Aborting
   a wait leaves the command running.
 - The address is `DVM_API_URL`, the key is `DVM_API_KEY`, else the key
   `dvm-run login` saved for that address; both can be given in code.
+
+```ts
+const point = await sandbox.seek({ atNs: 2_000_000_000 });
+await using branch = await point.branch();
+console.log(branch.branchedFrom, (await branch.run("ls /tmp")).stdout);
+```
 
 ## Wire format
 

@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from dvm.connection import Connection
 from dvm.frame import decode_output
+
+if TYPE_CHECKING:
+    from dvm.sandbox import AsyncSandbox
+
+Branch = Callable[[int, int], Awaitable["AsyncSandbox"]]
 
 _NAMED_WATCH_POINTS: dict[str, dict[str, Any]] = {
     "syscall": {"kind": "syscall"},
@@ -157,8 +162,10 @@ class AsyncSandboxPoint:
         connection: Connection,
         sandbox_id: int,
         stop: Mapping[str, Any],
+        branch: Branch,
     ) -> None:
         self._connection = connection
+        self._branch = branch
         self.sandbox_id = sandbox_id
         self.thread = int(stop["thread"])
         self.process = int(stop["process"])
@@ -178,7 +185,13 @@ class AsyncSandboxPoint:
         stop = await self._connection.json(
             "POST", f"/sandboxes/{self.sandbox_id}/points/step", body=body, idempotent=True,
         )
-        return AsyncSandboxPoint(self._connection, self.sandbox_id, stop) if stop is not None else None
+        if stop is None:
+            return None
+        return AsyncSandboxPoint(self._connection, self.sandbox_id, stop, self._branch)
+
+    async def branch(self) -> AsyncSandbox:
+        """:meth:`AsyncSandbox.branch` at this point."""
+        return await self._branch(self.thread, self.event)
 
     async def read_file(self, path: str) -> bytes:
         return await self._connection.bytes(
@@ -213,13 +226,14 @@ async def seek_point(
     connection: Connection,
     sandbox_id: int,
     target: Mapping[str, Any],
-    watch: Optional[Sequence[Any]] = None,
+    watch: Optional[Sequence[Any]],
+    branch: Branch,
 ) -> AsyncSandboxPoint:
     body = {"target": dict(target), **_encode_watches(watch)}
     stop = await connection.json(
         "POST", f"/sandboxes/{sandbox_id}/points/seek", body=body, idempotent=True,
     )
-    return AsyncSandboxPoint(connection, sandbox_id, stop)
+    return AsyncSandboxPoint(connection, sandbox_id, stop, branch)
 
 
 def _encode_watches(watch: Optional[Sequence[Any]]) -> dict[str, Any]:

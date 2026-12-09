@@ -2,9 +2,10 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use dvm_run::api::{
-    ApiKey, CreatedApiKey, DvmStop, FileName, FileStatus, FileTime, FileType, Me,
-    PathDirectoryEntry, Run, RunId, RunState, Sandbox, SandboxDraft, SandboxId, SandboxSpec,
-    SeekSandbox, SeekTarget, StartedCliLogin, StepPoint, StopEvent, Timestamp, WatchPoint,
+    ApiError, ApiKey, BranchSandbox, BranchedFrom, CreatedApiKey, DvmStop, FileName, FileStatus,
+    FileTime, FileType, Me, PathDirectoryEntry, Run, RunId, RunState, Sandbox, SandboxDraft,
+    SandboxId, SandboxSpec, SeekSandbox, SeekTarget, StartedCliLogin, StepPoint, StopEvent,
+    Timestamp, WatchPoint,
 };
 use dvm_run::{Client, Error};
 use std::collections::HashMap;
@@ -50,6 +51,7 @@ fn sandbox(state: RunState) -> Json<Sandbox> {
         owner: None,
         spec: SandboxSpec::try_from(draft).unwrap(),
         run: run(state),
+        branched_from: None,
     })
 }
 
@@ -418,6 +420,73 @@ async fn seek_step_and_files_use_stateless_point_routes() {
     );
 }
 
+#[tokio::test]
+async fn a_sandbox_or_a_point_branches_and_a_refusal_keeps_its_reason() {
+    use std::sync::Mutex;
+
+    let branches = Arc::new(Mutex::new(Vec::<BranchSandbox>::new()));
+    let recorded = branches.clone();
+    let router = Router::new()
+        .route(
+            "/api/sandboxes/1",
+            get(|| async { sandbox(RunState::Exited { code: 0 }) }),
+        )
+        .route(
+            "/api/sandboxes/1/points/seek",
+            post(|| async { Json(sample_stop(7, 10, 500, "openat")) }),
+        )
+        .route(
+            "/api/sandboxes/1/branch",
+            post(move |Json(body): Json<BranchSandbox>| {
+                recorded.lock().unwrap().push(body);
+                async move {
+                    if body.event == 0 {
+                        return Err((
+                            StatusCode::CONFLICT,
+                            Json(ApiError {
+                                message: "the sandbox hasn't ended".to_owned(),
+                            }),
+                        ));
+                    }
+                    let Json(mut child) = sandbox(RunState::Running);
+                    child.id = SandboxId::new(3);
+                    child.branched_from = Some(BranchedFrom {
+                        sandbox: SandboxId::new(1),
+                        thread: 7,
+                        event: 12,
+                        recording_ns: 900,
+                    });
+                    Ok(Json(child))
+                }
+            }),
+        );
+    let client = controller(router).await;
+    let parent = client.connect_sandbox(SandboxId::new(1)).await.unwrap();
+    assert_eq!(parent.branched_from(), None);
+
+    let branched = parent.branch(7, 10).await.unwrap();
+    assert_eq!(branched.id(), SandboxId::new(3));
+    assert_eq!(
+        branched.branched_from(),
+        Some(BranchedFrom {
+            sandbox: SandboxId::new(1),
+            thread: 7,
+            event: 12,
+            recording_ns: 900,
+        })
+    );
+    let point = parent.seek_at_ns(500).await.unwrap();
+    assert_eq!(point.branch().await.unwrap().id(), SandboxId::new(3));
+    assert!(matches!(
+        parent.branch(7, 0).await,
+        Err(Error::Conflict { reason }) if reason == "the sandbox hasn't ended"
+    ));
+    assert_eq!(
+        *branches.lock().unwrap(),
+        [(7, 10), (7, 10), (7, 0)].map(|(thread, event)| BranchSandbox { thread, event })
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn idempotent_calls_retry_transient_transport_body_and_gateway_errors() {
     use axum::body::Body;
@@ -477,6 +546,7 @@ async fn idempotent_calls_retry_transient_transport_body_and_gateway_errors() {
                     owner: None,
                     spec: SandboxSpec::try_from(draft).unwrap(),
                     run: run(RunState::Exited { code: 0 }),
+                    branched_from: None,
                 })
             }),
         )

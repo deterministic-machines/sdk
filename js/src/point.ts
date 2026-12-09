@@ -10,6 +10,9 @@ import type {
 import { type CallOptions, type Connection, type Query } from "./connection.ts";
 import { DvmError } from "./errors.ts";
 import { decodeOutput } from "./frame.ts";
+import type { Sandbox } from "./sandbox.ts";
+
+type Branch = (thread: number, event: number, options?: CallOptions) => Promise<Sandbox>;
 
 const NAMED_WATCH_POINTS = new Map<string, ApiWatchPoint>([
   ["syscall", { kind: "syscall" }],
@@ -109,13 +112,16 @@ export class SandboxPoint {
   readonly at: StopEvent;
   readonly stats: Record<string, number>;
   readonly #connection: Connection;
+  readonly #branch: Branch;
 
   constructor(
     connection: Connection,
     sandboxId: number,
     stop: ApiDvmStop,
+    branch: Branch,
   ) {
     this.#connection = connection;
+    this.#branch = branch;
     this.sandboxId = sandboxId;
     this.thread = stop.thread;
     this.process = stop.process;
@@ -133,7 +139,12 @@ export class SandboxPoint {
       `/sandboxes/${this.sandboxId}/points/step`,
       { signal: options.signal, body, idempotent: true },
     );
-    return stop === null ? null : new SandboxPoint(this.#connection, this.sandboxId, stop);
+    return stop === null ? null : new SandboxPoint(this.#connection, this.sandboxId, stop, this.#branch);
+  }
+
+  /** `Sandbox.branch` at this point. */
+  branch(options: CallOptions = {}): Promise<Sandbox> {
+    return this.#branch(this.thread, this.event, options);
   }
 
   readFile(path: string, options: CallOptions = {}): Promise<Uint8Array> {
@@ -186,8 +197,9 @@ export async function seekPoint(
   connection: Connection,
   sandboxId: number,
   target: ApiSeekTarget,
-  watch?: readonly WatchInput[],
-  signal?: AbortSignal,
+  watch: readonly WatchInput[] | undefined,
+  signal: AbortSignal | undefined,
+  branch: Branch,
 ): Promise<SandboxPoint> {
   const body = { target, ...encodeWatches(watch) };
   const stop = await connection.json<ApiDvmStop>("POST", `/sandboxes/${sandboxId}/points/seek`, {
@@ -195,7 +207,7 @@ export async function seekPoint(
     body,
     idempotent: true,
   });
-  return new SandboxPoint(connection, sandboxId, stop);
+  return new SandboxPoint(connection, sandboxId, stop, branch);
 }
 
 function encodeWatches(watch?: readonly WatchInput[]): { watch_points?: ApiWatchPoint[] } {

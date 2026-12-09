@@ -108,7 +108,6 @@ cleanup to finish.
 - `output()` is raw process output: a command sandbox's stdout is the
   server's answer frames. For a supplied program, dvm merges its
   stdout/stderr in `stdout`; `stderr` is dvm's own diagnostics.
-- `pause`, `resume`, `stop`, `state`, and connecting by id act as before.
 - `seek(target)` (`seek_end()`, `seek_at_ns(ns)`, `seek_event(thread, event)`)
   seeks to about a recording time in nanoseconds, exactly to a thread's event
   (`DvmStop::seek_target` seeks back to a stop), or to the end, and returns a
@@ -118,8 +117,22 @@ cleanup to finish.
   `stat(path)`, `list_dir(path)`, and `read_file(path)`. Idle backend
   resources are released automatically and restored transparently on the
   next query. API types are in `dvm_run::api`.
+- `branch(thread, event)` on an ended sandbox, or `branch()` on a point,
+  makes a new sandbox with its spec that replays it to the first quiet
+  moment at or after that point, then runs live, recorded. Its
+  `branched_from()` says where the switch landed. A refusal returns the
+  status's error with dvm.run's reason.
 - The address is `DVM_API_URL`, the key is `DVM_API_KEY`, else the key
   `dvm-run login` saved for that address; both can be given in code.
+
+```rust
+let point = sandbox.seek_at_ns(2_000_000_000).await?;
+let branch = point.branch().await?;
+branch.scope(async |branch| {
+    println!("{:?} {:?}", branch.branched_from(), branch.run("ls /tmp").await?.stdout);
+    Ok(())
+}).await?;
+```
 
 ## Wire format
 

@@ -40,6 +40,30 @@ pub struct Sandbox {
     pub owner: Option<String>,
     pub spec: SandboxSpec,
     pub run: Run,
+    #[serde(default)]
+    pub branched_from: Option<BranchedFrom>,
+}
+
+/// The sandbox one was branched from, and where in it the switch to live
+/// landed: at or after the point asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+pub struct BranchedFrom {
+    pub sandbox: SandboxId,
+    pub thread: u64,
+    pub event: u64,
+    pub recording_ns: u64,
+}
+
+/// `POST /api/sandboxes/{id}/branch`: the point of its recording a new
+/// sandbox replays to, then runs live from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+pub struct BranchSandbox {
+    pub thread: u64,
+    pub event: u64,
 }
 
 impl Sandbox {
@@ -532,6 +556,7 @@ mod tests {
             id: SandboxId::new(1),
             owner: None,
             spec: SandboxSpec::try_from(draft()).unwrap(),
+            branched_from: None,
             run: run(1, RunState::Queued, 1),
         };
         assert!(sandbox.take(&run(1, RunState::Running, 2)));
@@ -548,6 +573,7 @@ mod tests {
             id: SandboxId::new(1),
             owner: None,
             spec: SandboxSpec::try_from(draft()).unwrap(),
+            branched_from: None,
             run: Run {
                 id: RunId::new(1),
                 state,

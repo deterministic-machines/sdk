@@ -10,6 +10,7 @@ use reqwest::Method;
 
 use crate::client::Client;
 use crate::error::{Error, Result};
+use crate::sandbox::Sandbox;
 
 #[derive(Clone, Debug)]
 pub struct SandboxPoint {
@@ -202,6 +203,17 @@ impl SandboxPoint {
             point: self.clone(),
             watches: Vec::new(),
         }
+    }
+
+    /// [`Sandbox::branch`] at this point.
+    pub async fn branch(&self) -> Result<Sandbox> {
+        Sandbox::branch_from(
+            self.client.clone(),
+            self.sandbox,
+            self.stop.thread,
+            self.stop.event,
+        )
+        .await
     }
 
     pub fn stat(&self, path: impl Into<String>) -> StatBuilder {

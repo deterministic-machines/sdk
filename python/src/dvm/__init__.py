@@ -30,7 +30,7 @@ from dvm.point import (
     StopEvent,
 )
 from dvm.run_state import RunState
-from dvm.sandbox import AsyncSandbox
+from dvm.sandbox import AsyncSandbox, BranchedFrom
 from dvm.sandbox_session import AsyncCommand, CommandResult
 
 __version__ = "0.3.0"
@@ -41,6 +41,7 @@ __all__ = [
     "AsyncSandbox",
     "AsyncSandboxPoint",
     "AuthenticationError",
+    "BranchedFrom",
     "Command",
     "CommandResult",
     "ConflictError",

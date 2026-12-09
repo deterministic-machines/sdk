@@ -3,10 +3,11 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use dvm_api::{
-    EnvironmentVariable, Run, RunOutput, RunState, SandboxDraft, SandboxId, SandboxNetwork,
-    SandboxSpec, SeekTarget,
+    BranchSandbox, BranchedFrom, EnvironmentVariable, Run, RunOutput, RunState, SandboxDraft,
+    SandboxId, SandboxNetwork, SandboxSpec, SeekTarget,
 };
 use reqwest::Method;
+use serde::Serialize;
 
 use crate::client::Client;
 use crate::command::{CommandLine, RunBuilder, StartBuilder, WriteFileBuilder, no_commands};
@@ -21,6 +22,7 @@ use crate::sandbox_session::Session;
 pub struct Sandbox {
     calls: SandboxCalls,
     spec: Arc<Mutex<SandboxSpec>>,
+    branched_from: Option<BranchedFrom>,
     session: Option<Arc<Session>>,
 }
 
@@ -98,16 +100,7 @@ impl SandboxBuilder {
     }
 
     async fn create(self) -> Result<Sandbox> {
-        let created: dvm_api::Sandbox = self
-            .client
-            .json(Method::POST, "/sandboxes", &[], Some(&self.draft))
-            .await?;
-        let sandbox = Sandbox::new(self.client, created.clone(), Some(0));
-        // Dropped while it starts, it's stopped: no one holds it.
-        let mut stop_on_drop = StopOnDrop(Some(sandbox.calls.clone()));
-        sandbox.calls.wait_until_running(created.run).await?;
-        stop_on_drop.0 = None;
-        Ok(sandbox)
+        Sandbox::started(self.client, "/sandboxes", &self.draft, Some(0)).await
     }
 }
 
@@ -138,8 +131,35 @@ impl Sandbox {
         Self {
             calls,
             spec: Arc::new(Mutex::new(sandbox.spec)),
+            branched_from: sandbox.branched_from,
             session,
         }
+    }
+
+    pub(crate) async fn branch_from(
+        client: Client,
+        parent: SandboxId,
+        thread: u64,
+        event: u64,
+    ) -> Result<Self> {
+        let path = format!("/sandboxes/{parent}/branch");
+        Self::started(client, &path, &BranchSandbox { thread, event }, None).await
+    }
+
+    async fn started(
+        client: Client,
+        path: &str,
+        body: &impl Serialize,
+        input_offset: Option<u64>,
+    ) -> Result<Self> {
+        let created: dvm_api::Sandbox = client.json(Method::POST, path, &[], Some(body)).await?;
+        let run = created.run.clone();
+        let sandbox = Self::new(client, created, input_offset);
+        // Dropped while it starts, it's stopped: no one holds it.
+        let mut stop_on_drop = StopOnDrop(Some(sandbox.calls.clone()));
+        sandbox.calls.wait_until_running(run).await?;
+        stop_on_drop.0 = None;
+        Ok(sandbox)
     }
 
     pub fn id(&self) -> SandboxId {
@@ -152,6 +172,19 @@ impl Sandbox {
 
     pub fn spec(&self) -> SandboxSpec {
         self.spec.lock().unwrap().clone()
+    }
+
+    /// Where it was branched from, if it was: [`Sandbox::branch`].
+    pub fn branched_from(&self) -> Option<BranchedFrom> {
+        self.branched_from
+    }
+
+    /// A new sandbox, once it's running, that replays this ended one to the
+    /// first quiet moment at or after `thread`'s `event`, then runs live,
+    /// recorded, with the same spec. Its [`Sandbox::branched_from`] says
+    /// where the switch landed.
+    pub async fn branch(&self, thread: u64, event: u64) -> Result<Sandbox> {
+        Self::branch_from(self.calls.client.clone(), self.calls.id, thread, event).await
     }
 
     /// Where it is: queued, running, paused, exited, stopped, failed.

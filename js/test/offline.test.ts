@@ -2,7 +2,7 @@ import { encodeFrame } from "../src/frame.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Connection, NetworkError } from "../src/connection.ts";
-import { ApiError, DvmError, SandboxEndedError, SandboxFailedError } from "../src/errors.ts";
+import { ApiError, ConflictError, DvmError, SandboxEndedError, SandboxFailedError } from "../src/errors.ts";
 import { Sandbox } from "../src/sandbox.ts";
 import { withEnvironment } from "./environment.ts";
 
@@ -193,6 +193,43 @@ test("seek, step, and files use stateless point routes", async () => {
     seeks.map((s) => (s as { target: unknown }).target),
     [{ kind: "at_ns", ns: 500 }, { kind: "event", thread: 7, event: 20 }, { kind: "end" }],
   );
+});
+
+test("branch from a sandbox or a point, and its refusals", async () => {
+  const branches: unknown[] = [];
+  const child = {
+    id: 6,
+    spec: { name: "test" },
+    branched_from: { sandbox: 5, thread: 7, event: 12, recording_ns: 900 },
+    run: { state: { kind: "running" }, version: 1 },
+  };
+  const parent = sandboxAnswering(async (request) => {
+    const url = new URL(request.url);
+    if (url.pathname === "/api/sandboxes/5/branch") {
+      const body = await request.json() as { thread: number; event: number };
+      branches.push(body);
+      if (body.event === 0) return Response.json({ message: "the sandbox hasn't ended" }, { status: 409 });
+      return Response.json(child);
+    }
+    if (url.pathname === "/api/sandboxes/5/points/seek") {
+      return Response.json({
+        thread: 7, process: 1, operations: 10, event: 10, recording_ns: 500,
+        at: { arrival: { rip: "0x1" } }, stats: {},
+      });
+    }
+    throw new Error(`unexpected ${url.pathname}`);
+  });
+  assert.equal(parent.branchedFrom, null);
+  const branched = await parent.branch(7, 10);
+  assert.equal(branched.id, 6);
+  assert.deepEqual(branched.branchedFrom, { sandbox: 5, thread: 7, event: 12, recordingNs: 900 });
+  const point = await parent.seek({ atNs: 500 });
+  assert.equal((await point.branch()).id, 6);
+  await assert.rejects(
+    () => parent.branch(7, 0),
+    (err: unknown) => err instanceof ConflictError && /hasn't ended/.test(err.message),
+  );
+  assert.deepEqual(branches, [{ thread: 7, event: 10 }, { thread: 7, event: 10 }, { thread: 7, event: 0 }]);
 });
 
 test("idempotent calls retry transient transport, body, and gateway errors", async () => {

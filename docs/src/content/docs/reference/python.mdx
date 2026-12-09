@@ -19,6 +19,7 @@ coroutines.
 | `Sandbox.connect(sandbox_id, *, api_key=None, api_url=None)` | `Sandbox` | A handle to a sandbox made elsewhere. |
 | `.id`, `.name` | `int`, `str` | |
 | `.spec` | `dict` | The sandbox's spec as the API gives it. |
+| `.branched_from` | `BranchedFrom` or `None` | Where it was branched from, if it was. |
 | `.state()` | `RunState` | |
 | `.pause()`, `.resume()` | `None` | |
 | `.set_network(network, allow=None)` | `None` | From now on; open connections stay. |
@@ -30,6 +31,7 @@ coroutines.
 | `.read_file(path)` | `bytes` | |
 | `.output()` | `Output` | What the first process wrote so far. |
 | `.seek(*, at_ns=None, thread=None, event=None, watch=None)` | `SandboxPoint` | No target: the end. `at_ns`, or `thread` and `event` together. |
+| `.branch(thread, event)` | `Sandbox` | A new sandbox that replays this ended one to that point, then runs live; returns once it runs. |
 | `.close()` | `None` | Closes the handle's connection; the sandbox goes on. |
 | `with Sandbox.create(…) as sandbox:` | | Stops it if it hasn't ended; then closes. |
 
@@ -42,6 +44,7 @@ coroutines.
 | `.at` | `StopEvent` | |
 | `.operations`, `.stats` | `int`, `dict[str, int]` | |
 | `.step(*, watch=None)` | `SandboxPoint` or `None` | The next watched event; `None` at the end. |
+| `.branch()` | `Sandbox` | `Sandbox.branch` at this point. |
 | `.read_file(path)` | `bytes` | |
 | `.list_dir(path)` | `list[DirEntry]` | |
 | `.stat(path, *, follow_symlinks=True)` | `FileStat` | |
@@ -66,6 +69,7 @@ coroutines.
 | --- | --- |
 | `CommandResult` | `exit_code: int`, `stdout: bytes`, `stderr: bytes` |
 | `Output` | `stdout: bytes`, `stderr: bytes` |
+| `BranchedFrom` | `sandbox`, `thread`, `event`, `recording_ns`: where the switch to live landed |
 | `RunState` | `kind: str`, `exit_code: int \| None`, `reason: str \| None`, `is_active: bool` |
 | `StopEvent` | `kind` (`"syscall"`, `"page_fault"`, `"arrival"`); for a syscall `syscall`, `name`, `args`, `decoded`; for a page fault `address`, `write`, `present`; for an arrival `rip` |
 | `DecodedArgument` | `arg: int`, `kind` (`"path"`, `"strings"`, `"address"`, `"bytes"`), `value`, `truncated: bool` |

@@ -31,8 +31,8 @@ pub use run::{
     ByteChunk, InvalidRunAction, OutputStream, Run, RunAction, RunId, RunOutput, RunState,
 };
 pub use sandbox::{
-    EnvironmentVariable, Sandbox, SandboxDraft, SandboxId, SandboxSpec, SandboxesPage, SpecError,
-    SpecField,
+    BranchSandbox, BranchedFrom, EnvironmentVariable, Sandbox, SandboxDraft, SandboxId,
+    SandboxSpec, SandboxesPage, SpecError, SpecField,
 };
 pub use sandbox_input::{OutputAfter, SandboxInput, SandboxInputState};
 pub use sandbox_network::SandboxNetwork;

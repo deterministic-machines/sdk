@@ -62,6 +62,8 @@ class Connection:
                 f"no API key for {self._url}: run `dvm-run login`, pass api_key=, or set DVM_API_KEY"
             )
         headers = {"Authorization": f"Bearer {key}"} if key else {}
+        self._key = key
+        self._transport = transport
         self._sleep = sleep
         self._client = httpx.AsyncClient(
             base_url=self._url + "/api",
@@ -95,6 +97,12 @@ class Connection:
 
     async def bytes(self, path: str, *, params: Optional[Mapping[str, Any]] = None) -> bytes:
         return (await self._send("GET", path, idempotent=True, params=params)).content
+
+    def another(self) -> Connection:
+        """One of its own to the same API as the same user."""
+        return Connection(
+            self._key, self._url, require_key=False, transport=self._transport, sleep=self._sleep,
+        )
 
     async def close(self) -> None:
         await self._client.aclose()

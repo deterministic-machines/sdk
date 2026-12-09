@@ -9,6 +9,8 @@ export {
   type SeekOptions, type StatOptions, type StepOptions, type StopEvent, type WatchInput,
 } from "./point.ts";
 export { type RunKind, RunState } from "./run-state.ts";
-export { type NetworkMode, Sandbox, type SandboxOptions, type SandboxSpec } from "./sandbox.ts";
+export {
+  type BranchedFrom, type NetworkMode, Sandbox, type SandboxOptions, type SandboxSpec,
+} from "./sandbox.ts";
 
 export { Command, type CommandOptions, type CommandResult, type WriteFileOptions } from "./sandbox-session.ts";
