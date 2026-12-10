@@ -4,7 +4,7 @@ use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Capacity, ImageReference, Run, RunId, RunState, SandboxNetwork};
+use crate::{Capacity, ImageReference, Run, RunId, RunState, SandboxNetwork, Timestamp};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
@@ -46,7 +46,8 @@ pub struct Sandbox {
 
 /// The sandbox one was branched from, and the point of its recording the
 /// branch replayed to: the one asked for until the switch to live lands,
-/// then where it landed, at or after it, and when (`recording_ns`).
+/// then where it landed, at or after it, and when: `recording_ns` into the
+/// parent's recording, at `switched_at`, the wall time its billing starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
@@ -55,6 +56,7 @@ pub struct BranchedFrom {
     pub thread: u64,
     pub event: u64,
     pub recording_ns: Option<u64>,
+    pub switched_at: Option<Timestamp>,
 }
 
 /// `POST /api/sandboxes/{id}/branch`: the point of its recording a new
@@ -540,7 +542,6 @@ mod tests {
 
     #[test]
     fn a_sandbox_keeps_the_newer_copy_of_its_run() {
-        use crate::Timestamp;
         let run = |id: i64, state: RunState, version: u64| Run {
             id: RunId::new(id),
             state,
@@ -550,6 +551,7 @@ mod tests {
             ended_at: None,
             has_timeline: false,
             inspectable: false,
+            branchable: false,
             outdated: false,
             version,
         };
@@ -569,7 +571,6 @@ mod tests {
 
     #[test]
     fn inspectability_reports_why_not() {
-        use crate::Timestamp;
         let sandbox = |state: RunState, inspectable: bool, outdated: bool| Sandbox {
             id: SandboxId::new(1),
             owner: None,
@@ -583,6 +584,7 @@ mod tests {
                 ended_at: None,
                 has_timeline: true,
                 inspectable,
+                branchable: false,
                 outdated,
                 version: 0,
             },

@@ -40,6 +40,8 @@ pub struct Run {
     pub ended_at: Option<Timestamp>,
     pub has_timeline: bool,
     pub inspectable: bool,
+    #[serde(default)]
+    pub branchable: bool,
     pub outdated: bool,
     pub version: u64,
 }
