@@ -160,6 +160,7 @@ async fn sandbox(State(streams): State<Streams>) -> Json<dvm_run::api::Sandbox> 
         owner: None,
         spec: SandboxSpec::try_from(draft).unwrap(),
         run: api_run(input.state.clone()),
+        branched_from: None,
     })
 }
 async fn input(

@@ -1,4 +1,5 @@
 import type {
+  ApiBranchedFrom,
   ApiRun,
   ApiSandbox,
   ApiSeekTarget,
@@ -42,6 +43,23 @@ function networkOf(network: NetworkMode | undefined, allow: string[] | undefined
 
 export type SandboxSpec = Pick<ApiSpec, "name"> & Partial<ApiSpec>;
 
+/** The sandbox one was branched from, and the point of its recording the
+ * branch replayed to: the one asked for until the switch to live lands,
+ * then where it landed, at or after it, and when (`recordingNs`). */
+export interface BranchedFrom {
+  sandbox: number;
+  thread: number;
+  event: number;
+  recordingNs: number | null;
+}
+
+function branchedFromOf(sandbox: { branched_from?: ApiBranchedFrom | null }): BranchedFrom | null {
+  const from = sandbox.branched_from;
+  return from
+    ? { sandbox: from.sandbox, thread: from.thread, event: from.event, recordingNs: from.recording_ns }
+    : null;
+}
+
 export class Sandbox implements AsyncDisposable {
   readonly id: number;
   readonly name: string;
@@ -49,13 +67,19 @@ export class Sandbox implements AsyncDisposable {
   readonly #takesCommands: boolean;
   readonly #inputOffset: number | undefined;
   #spec: SandboxSpec;
+  #branchedFrom: BranchedFrom | null;
   #session?: SandboxSession;
 
   /** A handle, over `connection`, to the sandbox the API answered with:
    * `Sandbox.create` and `Sandbox.connect` make one. */
-  constructor(connection: Connection, sandbox: { id: number; spec: SandboxSpec }, inputOffset?: number) {
+  constructor(
+    connection: Connection,
+    sandbox: { id: number; spec: SandboxSpec; branched_from?: ApiBranchedFrom | null },
+    inputOffset?: number,
+  ) {
     this.id = sandbox.id;
     this.name = sandbox.spec.name;
+    this.#branchedFrom = branchedFromOf(sandbox);
     this.#spec = { ...sandbox.spec };
     this.#calls = new SandboxCalls(connection, sandbox.id);
     this.#takesCommands = !sandbox.spec.command?.length && sandbox.spec.entrypoint == null;
@@ -64,6 +88,10 @@ export class Sandbox implements AsyncDisposable {
 
   get spec(): SandboxSpec {
     return { ...this.#spec };
+  }
+
+  get branchedFrom(): BranchedFrom | null {
+    return this.#branchedFrom && { ...this.#branchedFrom };
   }
 
   /** A sandbox of `image` (as `docker run` takes it), once it's running.
@@ -82,19 +110,16 @@ export class Sandbox implements AsyncDisposable {
     if (options.network !== undefined || options.allow !== undefined) {
       draft.network = networkOf(options.network, options.allow);
     }
-    const connection = await Connection.open(options);
-    const { signal } = options;
-    const created = await connection.json<ApiSandbox>("POST", "/sandboxes", { body: draft, signal });
-    const sandbox = new Sandbox(connection, created, 0);
-    try {
-      await sandbox.#waitUntilRunning(created.run, signal);
-    } catch (error) {
-      if (signal?.aborted) {
-        await connection.json("POST", `${sandbox.#calls.path}/stop`).catch(() => undefined);
-      }
-      throw error;
-    }
-    return sandbox;
+    return Sandbox.#started(await Connection.open(options), "/sandboxes", draft, 0, options.signal);
+  }
+
+  /** A new sandbox, once it runs live, that replays this ended one to the
+   * first quiet moment at or after `thread`'s `event`, then runs live,
+   * recorded, with the same spec. Its `branchedFrom` says where the switch
+   * landed. A `signal` that aborts while it starts stops it. */
+  branch(thread: number, event: number, options: CallOptions = {}): Promise<Sandbox> {
+    const calls = this.#calls;
+    return Sandbox.#started(calls.connection, `${calls.path}/branch`, { thread, event }, undefined, options.signal);
   }
 
   /** A handle to a sandbox made elsewhere. */
@@ -191,7 +216,8 @@ export class Sandbox implements AsyncDisposable {
     if (atNs !== undefined) target = { kind: "at_ns", ns: atNs };
     else if (thread !== undefined && event !== undefined) target = { kind: "event", thread, event };
     else target = { kind: "end" };
-    return seekPoint(this.#calls.connection, this.id, target, watch, signal);
+    return seekPoint(this.#calls.connection, this.id, target, watch, signal, (thread, event, options) =>
+      this.branch(thread, event, options));
   }
 
   /** `await using` stops it if it hasn't ended. */
@@ -201,17 +227,41 @@ export class Sandbox implements AsyncDisposable {
     } finally { await this.#session?.close(); }
   }
 
+  static async #started(
+    connection: Connection,
+    path: string,
+    body: Record<string, unknown>,
+    inputOffset: number | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<Sandbox> {
+    const created = await connection.json<ApiSandbox>("POST", path, { body, signal });
+    const sandbox = new Sandbox(connection, created, inputOffset);
+    try {
+      await sandbox.#waitUntilLive(created, signal);
+    } catch (error) {
+      if (signal?.aborted) {
+        await connection.json("POST", `${sandbox.#calls.path}/stop`).catch(() => undefined);
+      }
+      throw error;
+    }
+    return sandbox;
+  }
+
   async #act(action: "pause" | "resume", options: CallOptions): Promise<void> {
     const calls = this.#calls;
     await calls.whileLive(() => calls.connection.json("POST", `${calls.path}/${action}`, options));
   }
 
-  async #waitUntilRunning(run: ApiRun, signal?: AbortSignal): Promise<void> {
+  /** Once its process runs, and a branch's past the switch to live, which
+   * it refuses input until. */
+  async #waitUntilLive(sandbox: ApiSandbox, signal?: AbortSignal): Promise<void> {
     for (;;) {
-      const state = new RunState(run.state);
-      if (["running", "paused", "exited"].includes(state.kind)) return;
+      const state = new RunState(sandbox.run.state);
+      this.#branchedFrom = branchedFromOf(sandbox);
+      const live = this.#branchedFrom === null || this.#branchedFrom.recordingNs !== null;
+      if (live && ["running", "paused", "exited"].includes(state.kind)) return;
       if (!state.isActive) throw endedErrorOf(this.id, state);
-      run = (await this.#newerThan(run, signal)).run;
+      sandbox = await this.#newerThan(sandbox.run, signal);
     }
   }
 

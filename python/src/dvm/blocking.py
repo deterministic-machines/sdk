@@ -17,7 +17,7 @@ from dvm.point import (
     StopEvent,
 )
 from dvm.run_state import RunState
-from dvm.sandbox import AsyncSandbox
+from dvm.sandbox import AsyncSandbox, BranchedFrom
 from dvm.sandbox_session import AsyncCommand, CommandResult
 
 T = TypeVar("T")
@@ -66,6 +66,10 @@ class Sandbox:
     @property
     def spec(self) -> dict[str, Any]:
         return self._sandbox.spec
+
+    @property
+    def branched_from(self) -> Optional[BranchedFrom]:
+        return self._sandbox.branched_from
 
     @classmethod
     def create(
@@ -178,6 +182,10 @@ class Sandbox:
             )
         )
 
+    def branch(self, thread: int, event: int) -> Sandbox:
+        """:meth:`AsyncSandbox.branch`."""
+        return Sandbox(_run(self._sandbox.branch(thread, event)))
+
     def close(self) -> None:
         _run(self._sandbox.close())
 
@@ -226,6 +234,10 @@ class SandboxPoint:
     def step(self, *, watch: Optional[Sequence[Any]] = None) -> Optional[SandboxPoint]:
         next_point = _run(self._point.step(watch=watch))
         return SandboxPoint(next_point) if next_point is not None else None
+
+    def branch(self) -> Sandbox:
+        """:meth:`Sandbox.branch` at this point."""
+        return Sandbox(_run(self._point.branch()))
 
     def read_file(self, path: str) -> bytes:
         return _run(self._point.read_file(path))

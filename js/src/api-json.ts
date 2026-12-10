@@ -26,10 +26,18 @@ export interface ApiSpec {
   network?: { mode: string; allow?: string[] };
 }
 
+export interface ApiBranchedFrom {
+  sandbox: number;
+  thread: number;
+  event: number;
+  recording_ns: number | null;
+}
+
 export interface ApiSandbox {
   id: number;
   spec: ApiSpec;
   run: ApiRun;
+  branched_from: ApiBranchedFrom | null;
 }
 
 export type ApiWatchPoint =

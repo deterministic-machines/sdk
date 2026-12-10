@@ -16,6 +16,7 @@ trailing options object with an `AbortSignal` under `signal`.
 | `Sandbox.connect(sandboxId, options?)` | `Sandbox` | A handle to a sandbox made elsewhere. Options: `apiKey`, `apiUrl`, `signal`. |
 | `.id`, `.name` | `number`, `string` | |
 | `.spec` | `SandboxSpec` | A copy of the sandbox's spec. |
+| `.branchedFrom` | `BranchedFrom \| null` | Where it was branched from, if it was. |
 | `.state()` | `RunState` | |
 | `.pause()`, `.resume()` | `void` | |
 | `.setNetwork(network, allow?)` | `void` | `"public"`, `"none"` or `"allowlist"`. From now on; open connections stay. |
@@ -27,6 +28,7 @@ trailing options object with an `AbortSignal` under `signal`.
 | `.readFile(path)` | `Uint8Array` | |
 | `.output()` | `Output` | What the first process wrote so far. |
 | `.seek(options?)` | `SandboxPoint` | Options: `atNs`, or `thread` and `event` together, and `watch`. No target: the end. |
+| `.branch(thread, event, options?)` | `Sandbox` | A new sandbox that replays this ended one to that point, then runs live; resolves once it runs live. Aborting `signal` while it starts stops it. |
 | `await using sandbox = …` | | `[Symbol.asyncDispose]()`: stops it if it hasn't ended. |
 
 ## `SandboxPoint`
@@ -38,6 +40,7 @@ trailing options object with an `AbortSignal` under `signal`.
 | `.at` | `StopEvent` | |
 | `.operations`, `.stats` | `number`, `Record<string, number>` | |
 | `.step(options?)` | `SandboxPoint \| null` | The next watched event; `null` at the end. Options: `watch`. |
+| `.branch(options?)` | `Sandbox` | `Sandbox.branch` at this point. |
 | `.readFile(path)` | `Uint8Array` | |
 | `.listDir(path)` | `DirEntry[]` | |
 | `.stat(path, options?)` | `FileStat` | Options: `followSymlinks`, true unless given. |
@@ -61,6 +64,7 @@ trailing options object with an `AbortSignal` under `signal`.
 | --- | --- |
 | `CommandResult` | `exitCode`, `stdout: Uint8Array`, `stderr: Uint8Array` |
 | `Output` | `stdout: Uint8Array`, `stderr: Uint8Array` |
+| `BranchedFrom` | `sandbox`, `thread`, `event`, `recordingNs`: where the switch to live landed |
 | `RunState` | `kind: RunKind`, `exitCode: number \| null`, `reason: string \| null`, `isActive` |
 | `StopEvent` | `kind` (`"syscall"`, `"page_fault"`, `"arrival"`); for a syscall `syscall`, `name`, `args`, `decoded`; for a page fault `address`, `write`, `present`; for an arrival `rip` |
 | `DecodedArgument` | `arg`, `kind` (`"path"`, `"strings"`, `"address"`, `"bytes"`), `value`, `truncated` |

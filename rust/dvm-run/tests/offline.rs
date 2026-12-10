@@ -2,9 +2,10 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use dvm_run::api::{
-    ApiKey, CreatedApiKey, DvmStop, FileName, FileStatus, FileTime, FileType, Me,
-    PathDirectoryEntry, Run, RunId, RunState, Sandbox, SandboxDraft, SandboxId, SandboxSpec,
-    SeekSandbox, SeekTarget, StartedCliLogin, StepPoint, StopEvent, Timestamp, WatchPoint,
+    ApiError, ApiKey, BranchSandbox, BranchedFrom, CreatedApiKey, DvmStop, FileName, FileStatus,
+    FileTime, FileType, Me, PathDirectoryEntry, Run, RunId, RunState, Sandbox, SandboxDraft,
+    SandboxId, SandboxSpec, SeekSandbox, SeekTarget, StartedCliLogin, StepPoint, StopEvent,
+    Timestamp, WatchPoint,
 };
 use dvm_run::{Client, Error};
 use std::collections::HashMap;
@@ -50,6 +51,7 @@ fn sandbox(state: RunState) -> Json<Sandbox> {
         owner: None,
         spec: SandboxSpec::try_from(draft).unwrap(),
         run: run(state),
+        branched_from: None,
     })
 }
 
@@ -418,6 +420,96 @@ async fn seek_step_and_files_use_stateless_point_routes() {
     );
 }
 
+fn branch(id: i64, state: RunState, version: u64, from: BranchedFrom) -> Json<Sandbox> {
+    let Json(mut branch) = sandbox(state);
+    branch.id = SandboxId::new(id);
+    branch.run.version = version;
+    branch.branched_from = Some(from);
+    Json(branch)
+}
+
+fn from(event: u64, recording_ns: Option<u64>) -> BranchedFrom {
+    BranchedFrom {
+        sandbox: SandboxId::new(1),
+        thread: 7,
+        event,
+        recording_ns,
+    }
+}
+
+#[tokio::test]
+async fn a_branch_is_answered_once_it_switched_to_live_and_a_refusal_keeps_its_reason() {
+    use axum::extract::Query;
+    use std::sync::Mutex;
+
+    let branches = Arc::new(Mutex::new(Vec::<BranchSandbox>::new()));
+    let recorded = branches.clone();
+    let router = Router::new()
+        .route(
+            "/api/sandboxes/1",
+            get(|| async { sandbox(RunState::Exited { code: 0 }) }),
+        )
+        .route(
+            "/api/sandboxes/1/points/seek",
+            post(|| async { Json(sample_stop(7, 10, 500, "openat")) }),
+        )
+        .route(
+            "/api/sandboxes/1/branch",
+            post(move |Json(body): Json<BranchSandbox>| {
+                recorded.lock().unwrap().push(body);
+                async move {
+                    match body.event {
+                        0 => Err((
+                            StatusCode::CONFLICT,
+                            Json(ApiError {
+                                message: "the sandbox hasn't ended".to_owned(),
+                            }),
+                        )),
+                        1 => Ok(branch(4, RunState::Running, 1, from(1, None))),
+                        event => Ok(branch(3, RunState::Running, 1, from(event, None))),
+                    }
+                }
+            }),
+        )
+        .route(
+            "/api/sandboxes/3",
+            get(|Query(query): Query<HashMap<String, String>>| async move {
+                assert_eq!(query["newer_than"], "1");
+                branch(3, RunState::Running, 2, from(12, Some(900)))
+            }),
+        )
+        .route(
+            "/api/sandboxes/4",
+            get(|| async {
+                let failed = RunState::Failed {
+                    reason: "the sandbox it branches from is gone".to_owned(),
+                };
+                branch(4, failed, 2, from(1, None))
+            }),
+        );
+    let client = controller(router).await;
+    let parent = client.connect_sandbox(SandboxId::new(1)).await.unwrap();
+    assert_eq!(parent.branched_from(), None);
+
+    let branched = parent.branch(7, 10).await.unwrap();
+    assert_eq!(branched.id(), SandboxId::new(3));
+    assert_eq!(branched.branched_from(), Some(from(12, Some(900))));
+    let point = parent.seek_at_ns(500).await.unwrap();
+    assert_eq!(point.branch().await.unwrap().id(), SandboxId::new(3));
+    assert!(matches!(
+        parent.branch(7, 1).await,
+        Err(Error::SandboxFailed { reason, .. }) if reason == "the sandbox it branches from is gone"
+    ));
+    assert!(matches!(
+        parent.branch(7, 0).await,
+        Err(Error::Conflict { reason }) if reason == "the sandbox hasn't ended"
+    ));
+    assert_eq!(
+        *branches.lock().unwrap(),
+        [(7, 10), (7, 10), (7, 1), (7, 0)].map(|(thread, event)| BranchSandbox { thread, event })
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn idempotent_calls_retry_transient_transport_body_and_gateway_errors() {
     use axum::body::Body;
@@ -477,6 +569,7 @@ async fn idempotent_calls_retry_transient_transport_body_and_gateway_errors() {
                     owner: None,
                     spec: SandboxSpec::try_from(draft).unwrap(),
                     run: run(RunState::Exited { code: 0 }),
+                    branched_from: None,
                 })
             }),
         )

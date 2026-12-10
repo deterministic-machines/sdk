@@ -4,6 +4,7 @@ program, with point-in-time inspection."""
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any, Awaitable, Mapping, Optional, TypeVar
 
 from dvm.connection import Connection
@@ -13,6 +14,32 @@ from dvm.run_state import RunState
 from dvm.sandbox_session import AsyncCommand, CommandResult, SandboxSession
 
 T = TypeVar("T")
+
+
+@dataclass(frozen=True)
+class BranchedFrom:
+    """The sandbox one was branched from, and the point of its recording the
+    branch replayed to: the one asked for until the switch to live lands,
+    then where it landed, at or after it, and when (``recording_ns``)."""
+
+    sandbox: int
+    thread: int
+    event: int
+    recording_ns: Optional[int]
+
+    @classmethod
+    def of(cls, sandbox: Mapping[str, Any]) -> Optional[BranchedFrom]:
+        payload = sandbox.get("branched_from")
+        if payload is None:
+            return None
+        recording_ns = payload.get("recording_ns")
+        return cls(
+            sandbox=int(payload["sandbox"]),
+            thread=int(payload["thread"]),
+            event=int(payload["event"]),
+            recording_ns=int(recording_ns) if recording_ns is not None else None,
+        )
+
 
 class AsyncSandbox:
     """A sandbox, from ``await AsyncSandbox.create(image)``, or another
@@ -29,6 +56,7 @@ class AsyncSandbox:
         self._path = f"/sandboxes/{self.id}"
         self.spec: dict[str, Any] = dict(sandbox["spec"])
         self.name: str = self.spec["name"]
+        self.branched_from = BranchedFrom.of(sandbox)
         self._takes_commands = (
             not self.spec.get("command") and self.spec.get("entrypoint") is None
         )
@@ -73,15 +101,7 @@ class AsyncSandbox:
             draft["environment"] = [{"name": key, "value": value} for key, value in env.items()]
         if network is not None or allow is not None:
             draft["network"] = _network(network, allow)
-        connection = Connection(api_key, api_url)
-        try:
-            created = await connection.json("POST", "/sandboxes", body=draft)
-            sandbox = cls(connection, created, input_offset=0)
-            await sandbox._wait_until_running()
-        except BaseException:
-            await connection.close()
-            raise
-        return sandbox
+        return await cls._started(Connection(api_key, api_url), "/sandboxes", draft, input_offset=0)
 
     @classmethod
     async def connect(
@@ -218,7 +238,17 @@ class AsyncSandbox:
             target = {"kind": "event", "thread": thread, "event": event}
         else:
             target = {"kind": "end"}
-        return await seek_point(self._connection, self.id, target, watch)
+        return await seek_point(self._connection, self.id, target, watch, self.branch)
+
+    async def branch(self, thread: int, event: int) -> AsyncSandbox:
+        """A new sandbox, once it runs live, that replays this ended one to
+        the first quiet moment at or after ``thread``'s ``event``, then runs
+        live, recorded, with the same spec. Its :attr:`branched_from` says
+        where the switch landed."""
+        return await AsyncSandbox._started(
+            self._connection.another(), f"{self._path}/branch",
+            {"thread": thread, "event": event}, input_offset=None,
+        )
 
     async def close(self) -> None:
         """Closes its connection; the sandbox goes on."""
@@ -236,12 +266,30 @@ class AsyncSandbox:
         finally:
             await self.close()
 
-    async def _wait_until_running(self) -> None:
+    @classmethod
+    async def _started(
+        cls, connection: Connection, path: str, body: Mapping[str, Any],
+        *, input_offset: Optional[int],
+    ) -> AsyncSandbox:
+        try:
+            created = await connection.json("POST", path, body=body)
+            sandbox = cls(connection, created, input_offset=input_offset)
+            await sandbox._wait_until_live()
+        except BaseException:
+            await connection.close()
+            raise
+        return sandbox
+
+    async def _wait_until_live(self) -> None:
+        """Once its process runs, and a branch's past the switch to live,
+        which it refuses input until."""
         sandbox = await self._connection.json("GET", self._path)
         while True:
             run = sandbox["run"]
             state = RunState.from_api(run["state"])
-            if state.kind in ("running", "paused", "exited"):
+            self.branched_from = BranchedFrom.of(sandbox)
+            live = self.branched_from is None or self.branched_from.recording_ns is not None
+            if live and state.kind in ("running", "paused", "exited"):
                 return
             if not state.is_active:
                 raise _ended_error(self.id, state)

@@ -8,6 +8,8 @@ import pytest
 from dvm import (
     ApiError,
     AsyncSandbox,
+    BranchedFrom,
+    ConflictError,
     DvmError,
     NetworkError,
     SandboxEndedError,
@@ -199,6 +201,59 @@ def test_seek_step_and_files():
         {"kind": "event", "thread": 7, "event": 20},
         {"kind": "end"},
     ]
+
+
+def test_a_branch_is_answered_once_it_switched_to_live_and_a_refusal_keeps_its_reason():
+    branches = []
+
+    def branch(sandbox_id, state, version, event, recording_ns):
+        return {
+            "id": sandbox_id, "spec": {"name": "test"},
+            "branched_from": {"sandbox": 5, "thread": 7, "event": event, "recording_ns": recording_ns},
+            "run": {"state": state, "version": version},
+        }
+
+    def answer(request):
+        path = request.url.path
+        if path == "/api/sandboxes/5/branch":
+            body = json.loads(request.content)
+            branches.append(body)
+            if body["event"] == 0:
+                return httpx.Response(409, json={"message": "the sandbox hasn't ended"})
+            sandbox_id = 7 if body["event"] == 1 else 6
+            return httpx.Response(200, json=branch(sandbox_id, {"kind": "running"}, 1, body["event"], None))
+        if path == "/api/sandboxes/6":
+            if "newer_than" not in request.url.params:
+                return httpx.Response(200, json=branch(6, {"kind": "running"}, 1, 10, None))
+            assert request.url.params["newer_than"] == "1"
+            return httpx.Response(200, json=branch(6, {"kind": "running"}, 2, 12, 900))
+        if path == "/api/sandboxes/7":
+            failed = {"kind": "failed", "reason": "the sandbox it branches from is gone"}
+            return httpx.Response(200, json=branch(7, failed, 2, 1, None))
+        if path == "/api/sandboxes/5/points/seek":
+            return httpx.Response(200, json={
+                "thread": 7, "process": 1, "operations": 10, "event": 10, "recording_ns": 500,
+                "at": {"arrival": {"rip": "0x1"}}, "stats": {},
+            })
+        raise AssertionError(path)
+
+    async def run():
+        parent = sandbox_answered_by(answer)
+        assert parent.branched_from is None
+        branched = await parent.branch(7, 10)
+        assert (branched.id, branched.branched_from) == (6, BranchedFrom(5, 7, 12, 900))
+        await branched.close()
+        point = await parent.seek(at_ns=500)
+        from_point = await point.branch()
+        assert from_point.id == 6
+        await from_point.close()
+        with pytest.raises(SandboxFailedError, match="branches from is gone"):
+            await parent.branch(7, 1)
+        with pytest.raises(ConflictError, match="hasn't ended"):
+            await parent.branch(7, 0)
+
+    asyncio.run(run())
+    assert branches == [{"thread": 7, "event": event} for event in (10, 10, 1, 0)]
 
 
 def test_idempotent_calls_retry_transient_failures_and_preserve_offsets():
