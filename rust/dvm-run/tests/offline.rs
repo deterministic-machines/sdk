@@ -34,6 +34,7 @@ fn run(state: RunState) -> Run {
         ended_at: None,
         has_timeline: false,
         inspectable: true,
+        branchable: false,
         outdated: false,
         version: 1,
     }
@@ -434,6 +435,7 @@ fn from(event: u64, recording_ns: Option<u64>) -> BranchedFrom {
         thread: 7,
         event,
         recording_ns,
+        switched_at: recording_ns.map(|_| Timestamp::from_unix_millis(0)),
     }
 }
 
