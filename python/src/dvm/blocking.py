@@ -242,6 +242,10 @@ class SandboxPoint:
     def read_file(self, path: str) -> bytes:
         return _run(self._point.read_file(path))
 
+    def file_changes(self, path: str) -> bytes:
+        """:meth:`AsyncSandboxPoint.file_changes`."""
+        return _run(self._point.file_changes(path))
+
     def list_dir(self, path: str) -> list[DirEntry]:
         return _run(self._point.list_dir(path))
 

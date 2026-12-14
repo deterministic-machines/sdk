@@ -47,6 +47,9 @@ pub enum Error {
         #[source]
         source: Option<Arc<reqwest::Error>>,
     },
+    /// The changes of the file at `path` couldn't be exported, and why.
+    #[error("the changes of {path} couldn't be exported: {reason}")]
+    FileChangesFailed { path: String, reason: String },
     /// The sandbox server refused a request, with its message.
     #[error("{reason}")]
     SandboxRequest { reason: String },

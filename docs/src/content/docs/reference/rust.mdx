@@ -60,6 +60,7 @@ shell script, and an array or `Vec` of strings runs as argv.
 | `.step()` | `StepBuilder` | `.watch(…)`, then await an `Option<SandboxPoint>`: `None` at the end. |
 | `.branch().await` | `Result<Sandbox>` | `Sandbox::branch` at this point. |
 | `.read_file(path).await` | `Result<Vec<u8>>` | |
+| `.file_changes(path).await` | `Result<Vec<u8>>` | [Every change to the file](/guides/inspect/#export-a-files-changes), as a Parquet file. |
 | `.list_dir(path).await` | `Result<Vec<PathDirectoryEntry>>` | |
 | `.stat(path)` | `StatBuilder` | `.follow_symlinks(bool)`, then await a `FileStatus`. |
 

@@ -103,8 +103,12 @@ scope end a sandbox that hasn't ended is stopped.
   `SandboxPoint` with metadata (`ns`, `thread`, `process`,
   `operations`, `event`, `at` — `"syscall"`, `"page_fault"`, or `"arrival"`
   with `rip` — and `stats`), `step(watch=None)` (returning `None` after the
-  last event), `stat(path, follow_symlinks=True)`, `list_dir(path)`, and
-  `read_file(path)`. Resources are released automatically when idle and
+  last event), `stat(path, follow_symlinks=True)`, `list_dir(path)`,
+  `read_file(path)`, and `file_changes(path)`: every change to that file
+  over the whole run, as a Parquet file, a row a change (`seq`,
+  `recording_ns`, `thread`, `event`, `process`, `kind` — `"write"`,
+  `"resize"` or `"map_shared"` — `offset`, `size`, and a write's `data`).
+  Resources are released automatically when idle and
   restored transparently if queried again.
 - `branch(thread, event)` on an ended sandbox, or `branch()` on a point,
   makes a new sandbox with its spec that replays it to the first quiet

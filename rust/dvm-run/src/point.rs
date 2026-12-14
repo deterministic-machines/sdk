@@ -3,8 +3,9 @@ use std::future::{Future, IntoFuture};
 use std::pin::Pin;
 
 use dvm_api::{
-    DvmStop, FileStatus, InspectionWatches, PathDirectoryEntry, SandboxId, SeekSandbox, SeekTarget,
-    StepPoint, StopEvent, WatchPoint, WatchPoints,
+    DvmStop, FileChangesExport, FileChangesState, FileStatus, InspectionWatches,
+    PathDirectoryEntry, SandboxId, SeekSandbox, SeekTarget, StepPoint, StopEvent, WatchPoint,
+    WatchPoints,
 };
 use reqwest::Method;
 
@@ -240,6 +241,43 @@ impl SandboxPoint {
         let query = self.fs_query(path.as_ref().to_owned());
         self.client
             .get_bytes(&format!("/sandboxes/{}/fs/read", self.sandbox), &query)
+            .await
+    }
+
+    /// Every change to the regular file at `path` here, over the whole
+    /// recording, as a Parquet file: a row a change, in the order they were
+    /// made. dvm.run replays the recording to make it, once per file.
+    pub async fn file_changes(&self, path: impl AsRef<str>) -> Result<Vec<u8>> {
+        let path = path.as_ref();
+        let sandbox = format!("/sandboxes/{}", self.sandbox);
+        let mut made: FileChangesExport = self
+            .client
+            .json_idempotent(
+                Method::POST,
+                &format!("{sandbox}/fs/changes"),
+                &self.fs_query(path.to_owned()),
+                None::<&()>,
+            )
+            .await?;
+        while made.state.grows() {
+            made = self
+                .client
+                .json(
+                    Method::GET,
+                    &format!("{sandbox}/file-changes/{}", made.id),
+                    &[("length", made.length.to_string())],
+                    None::<&()>,
+                )
+                .await?;
+        }
+        if let FileChangesState::Failed { reason } = made.state {
+            return Err(Error::FileChangesFailed {
+                path: path.to_owned(),
+                reason,
+            });
+        }
+        self.client
+            .get_bytes(&format!("{sandbox}/file-changes/{}/download", made.id), &[])
             .await
     }
 

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Optional
 
 from dvm.connection import Connection
+from dvm.errors import DvmError
 from dvm.frame import decode_output
 
 if TYPE_CHECKING:
@@ -198,6 +199,24 @@ class AsyncSandboxPoint:
             f"/sandboxes/{self.sandbox_id}/fs/read",
             params=self._fs_params(path),
         )
+
+    async def file_changes(self, path: str) -> bytes:
+        """Every change to the regular file at ``path`` here, over the whole
+        recording, as a Parquet file: a row a change, in the order they were
+        made. dvm.run replays the recording to make it, once per file."""
+        sandbox = f"/sandboxes/{self.sandbox_id}"
+        made = await self._connection.json(
+            "POST", f"{sandbox}/fs/changes", params=self._fs_params(path), idempotent=True,
+        )
+        while made["state"]["kind"] in ("waiting", "making"):
+            made = await self._connection.json(
+                "GET", f"{sandbox}/file-changes/{made['id']}", params={"length": made["length"]},
+            )
+        if made["state"]["kind"] == "failed":
+            raise DvmError(
+                f"the changes of {path} couldn't be exported: {made['state']['reason']}"
+            )
+        return await self._connection.bytes(f"{sandbox}/file-changes/{made['id']}/download")
 
     async def list_dir(self, path: str) -> list[DirEntry]:
         entries = await self._connection.json(

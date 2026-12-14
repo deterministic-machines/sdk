@@ -1,6 +1,7 @@
 import type {
   ApiDecodedArgument,
   ApiDvmStop,
+  ApiFileChangesExport,
   ApiFileStatus,
   ApiPathDirectoryEntry,
   ApiSeekTarget,
@@ -152,6 +153,29 @@ export class SandboxPoint {
       signal: options.signal,
       query: this.#fsQuery(path),
     });
+  }
+
+  /** Every change to the regular file at `path` here, over the whole
+   * recording, as a Parquet file: a row a change, in the order they were
+   * made. dvm.run replays the recording to make it, once per file. */
+  async fileChanges(path: string, options: CallOptions = {}): Promise<Uint8Array> {
+    const sandbox = `/sandboxes/${this.sandboxId}`;
+    let made = await this.#connection.json<ApiFileChangesExport>("POST", `${sandbox}/fs/changes`, {
+      signal: options.signal,
+      query: this.#fsQuery(path),
+      idempotent: true,
+    });
+    while (made.state.kind === "waiting" || made.state.kind === "making") {
+      made = await this.#connection.json<ApiFileChangesExport>(
+        "GET",
+        `${sandbox}/file-changes/${made.id}`,
+        { signal: options.signal, query: { length: made.length } },
+      );
+    }
+    if (made.state.kind === "failed") {
+      throw new DvmError(`the changes of ${path} couldn't be exported: ${made.state.reason}`);
+    }
+    return this.#connection.bytes(`${sandbox}/file-changes/${made.id}/download`, { signal: options.signal });
   }
 
   async listDir(path: string, options: CallOptions = {}): Promise<DirEntry[]> {

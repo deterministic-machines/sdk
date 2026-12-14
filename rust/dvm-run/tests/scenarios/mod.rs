@@ -18,6 +18,12 @@ macro_rules! scenarios {
             let (_platform, client) = $client().await;
             crate::scenarios::a_command_session_ends_with_a_whole_recording(&client, $inspect).await;
         }
+        #[tokio::test]
+        $(#[$attribute])*
+        async fn a_files_changes_come_as_a_parquet_file() {
+            let (_platform, client) = $client().await;
+            crate::scenarios::a_files_changes_come_as_a_parquet_file(&client, $inspect).await;
+        }
     };
     (@each $client:path [$($attribute:tt)*] $scenario:ident $(, $rest:ident)*) => {
         #[tokio::test]
@@ -181,6 +187,30 @@ pub async fn a_command_session_ends_with_a_whole_recording(client: &Client, insp
         let end = sandbox.seek_end().await.unwrap();
         assert!(!end.list_dir("/").await.unwrap().is_empty());
     }
+}
+
+/// The stand-in dvm runs a program on the host, and its tree has
+/// `/blob.bin`.
+pub async fn a_files_changes_come_as_a_parquet_file(client: &Client, in_dvm: bool) {
+    let (command, path): (&[&str], _) = if in_dvm {
+        (&["sh", "-c", "echo changed > /tmp/changed"], "/tmp/changed")
+    } else {
+        (&["true"], "/blob.bin")
+    };
+    let sandbox = client
+        .create_sandbox(IMAGE)
+        .command(command.iter().copied())
+        .await
+        .unwrap();
+    assert_eq!(sandbox.wait().await.unwrap(), 0);
+    let point = sandbox.seek_end().await.unwrap();
+    let parquet = point.file_changes(path).await.unwrap();
+    assert!(parquet.len() > 8);
+    assert_eq!(
+        (&parquet[..4], &parquet[parquet.len() - 4..]),
+        (&b"PAR1"[..], &b"PAR1"[..])
+    );
+    assert_eq!(point.file_changes(path).await.unwrap(), parquet);
 }
 
 pub async fn new_methods_refuse_a_sandbox_with_a_command(client: &Client) {

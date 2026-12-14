@@ -46,6 +46,7 @@ coroutines.
 | `.step(*, watch=None)` | `SandboxPoint` or `None` | The next watched event; `None` at the end. |
 | `.branch()` | `Sandbox` | `Sandbox.branch` at this point. |
 | `.read_file(path)` | `bytes` | |
+| `.file_changes(path)` | `bytes` | [Every change to the file](/guides/inspect/#export-a-files-changes), as a Parquet file. |
 | `.list_dir(path)` | `list[DirEntry]` | |
 | `.stat(path, *, follow_symlinks=True)` | `FileStat` | |
 

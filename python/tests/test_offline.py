@@ -385,3 +385,47 @@ def test_non_idempotent_posts_retry_only_before_execution_and_a_503_is_asked_aga
     login("http://dvm.test", open_browser=False, say=lambda _: None,
           transport=httpx.MockTransport(login_answer), sleep=record_sleep)
     assert login_calls == 4
+
+
+def test_a_files_changes_are_asked_for_followed_as_theyre_made_then_downloaded():
+    asked = []
+
+    def made(state, length, path="/var/log/a.log"):
+        return httpx.Response(
+            200, json={"id": 9, "file": 42, "path": path, "state": state, "length": length}
+        )
+
+    def answer(request):
+        path = request.url.path
+        asked.append((request.method, path, dict(request.url.params)))
+        if path == "/api/sandboxes/5/points/seek":
+            return httpx.Response(200, json={
+                "thread": 7, "process": 1, "operations": 10, "event": 10,
+                "recording_ns": 500, "at": {"arrival": {"rip": "0x1"}}, "stats": {},
+            })
+        if path == "/api/sandboxes/5/fs/changes":
+            if request.url.params["path"] == "/gone":
+                return made({"kind": "failed", "reason": "dvm died"}, 0, "/gone")
+            return made({"kind": "waiting"}, 0)
+        if path == "/api/sandboxes/5/file-changes/9":
+            if request.url.params["length"] == "0":
+                return made({"kind": "making"}, 4)
+            return made({"kind": "complete"}, 8)
+        if path == "/api/sandboxes/5/file-changes/9/download":
+            return httpx.Response(200, content=b"PAR1PAR1")
+        raise AssertionError(f"unexpected path {path}")
+
+    async def run():
+        point = await sandbox_answered_by(answer).seek()
+        assert await point.file_changes("/var/log/a.log") == b"PAR1PAR1"
+        with pytest.raises(DvmError, match="changes of /gone couldn't be exported: dvm died"):
+            await point.file_changes("/gone")
+
+    asyncio.run(run())
+    assert asked[1:5] == [
+        ("POST", "/api/sandboxes/5/fs/changes",
+         {"thread": "7", "event": "10", "path": "/var/log/a.log"}),
+        ("GET", "/api/sandboxes/5/file-changes/9", {"length": "0"}),
+        ("GET", "/api/sandboxes/5/file-changes/9", {"length": "4"}),
+        ("GET", "/api/sandboxes/5/file-changes/9/download", {}),
+    ]

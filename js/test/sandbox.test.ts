@@ -98,6 +98,22 @@ test("a command session ends with a whole recording", platform, async () => {
   }
 });
 
+// The stand-in dvm runs a program on the host, and its tree has /blob.bin.
+test("a file's changes come as a Parquet file", platform, async () => {
+  const [command, path] = process.env.DVM_TEST_IN_DVM === "1"
+    ? [["sh", "-c", "echo changed > /tmp/changed"], "/tmp/changed"]
+    : [["true"], "/blob.bin"];
+  await withSandbox(Sandbox.create(IMAGE, { command }), async (sandbox) => {
+    assert.equal(await sandbox.wait(), 0);
+    const point = await sandbox.seek();
+    const parquet = await point.fileChanges(path);
+    const magic = new TextEncoder().encode("PAR1");
+    assert.ok(parquet.length > 2 * magic.length);
+    assert.deepEqual([parquet.subarray(0, 4), parquet.subarray(-4)], [magic, magic]);
+    assert.deepEqual(await point.fileChanges(path), parquet);
+  });
+});
+
 test("new methods refuse a sandbox with a command", platform, async () => {
   await withSandbox(Sandbox.create(IMAGE, { command: ["true"] }), async (sandbox) => {
     for (const call of [() => sandbox.run("true"), () => sandbox.start("true"),
