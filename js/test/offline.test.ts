@@ -382,3 +382,42 @@ test("non-idempotent posts only retry connect errors and caller aborts never ret
   assert.deepEqual(calls, { connect: 3, reset: 1, badGateway: 1, returning: 5, exhaust: 5, aborted: 0 });
   assert.deepEqual(delays, [100, 5000, 100, 250, 500, 1000, 100, 250, 500, 1000]);
 });
+
+test("a file's changes are asked for, followed as they're made, then downloaded", async () => {
+  const asked: string[] = [];
+  const sandbox = sandboxAnswering((request) => {
+    const url = new URL(request.url);
+    asked.push(`${request.method} ${url.pathname}${url.search}`);
+    const made = (state: unknown, length: number, path = "/var/log/a.log") =>
+      Response.json({ id: 9, file: 42, path, state, length });
+    switch (url.pathname) {
+      case "/api/sandboxes/5/points/seek":
+        return Response.json({
+          thread: 7, process: 1, operations: 10, event: 10, recording_ns: 500,
+          at: { arrival: { rip: "0x1" } }, stats: {},
+        });
+      case "/api/sandboxes/5/fs/changes":
+        if (url.searchParams.get("path") === "/gone") {
+          return made({ kind: "failed", reason: "dvm died" }, 0, "/gone");
+        }
+        return made({ kind: "waiting" }, 0);
+      case "/api/sandboxes/5/file-changes/9":
+        return url.searchParams.get("length") === "0" ? made({ kind: "making" }, 4) : made({ kind: "complete" }, 8);
+      case "/api/sandboxes/5/file-changes/9/download":
+        return new Response("PAR1PAR1");
+    }
+    throw new Error(`unexpected ${url.pathname}`);
+  });
+  const point = await sandbox.seek();
+  assert.deepEqual(await point.fileChanges("/var/log/a.log"), new TextEncoder().encode("PAR1PAR1"));
+  assert.deepEqual(asked.slice(1), [
+    "POST /api/sandboxes/5/fs/changes?thread=7&event=10&path=%2Fvar%2Flog%2Fa.log",
+    "GET /api/sandboxes/5/file-changes/9?length=0",
+    "GET /api/sandboxes/5/file-changes/9?length=4",
+    "GET /api/sandboxes/5/file-changes/9/download",
+  ]);
+  await assert.rejects(
+    () => point.fileChanges("/gone"),
+    (err: unknown) => err instanceof DvmError && /changes of \/gone couldn't be exported: dvm died/.test(err.message),
+  );
+});

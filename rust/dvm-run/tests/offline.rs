@@ -797,3 +797,95 @@ async fn non_idempotent_posts_retry_only_before_execution_and_a_503_is_asked_aga
     ));
     assert_eq!(returning.load(Ordering::SeqCst), 5);
 }
+
+#[tokio::test]
+async fn a_files_changes_are_asked_for_followed_as_theyre_made_then_downloaded() {
+    use axum::extract::{Path, Query};
+    use dvm_run::api::{FileChangesExport, FileChangesState};
+    use std::sync::Mutex;
+
+    fn made(state: FileChangesState, length: u64, path: &str) -> Json<FileChangesExport> {
+        Json(FileChangesExport {
+            id: RunId::new(9),
+            file: 42,
+            path: path.to_owned(),
+            state,
+            length,
+        })
+    }
+    let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+    let (asked_for, followed) = (asked.clone(), asked.clone());
+    let router = Router::new()
+        .route(
+            "/api/sandboxes/1",
+            get(|| async { sandbox(RunState::Exited { code: 0 }) }),
+        )
+        .route(
+            "/api/sandboxes/1/points/seek",
+            post(|| async { Json(sample_stop(7, 10, 500, "openat")) }),
+        )
+        .route(
+            "/api/sandboxes/1/fs/changes",
+            post(move |Query(query): Query<HashMap<String, String>>| {
+                let path = query["path"].clone();
+                asked_for
+                    .lock()
+                    .unwrap()
+                    .push(format!("{} {} {path}", query["thread"], query["event"]));
+                async move {
+                    match path.as_str() {
+                        "/gone" => made(
+                            FileChangesState::Failed {
+                                reason: "dvm died".to_owned(),
+                            },
+                            0,
+                            &path,
+                        ),
+                        _ => made(FileChangesState::Waiting, 0, &path),
+                    }
+                }
+            }),
+        )
+        .route(
+            "/api/sandboxes/1/file-changes/{export}",
+            get(
+                move |Path(export): Path<u64>, Query(query): Query<HashMap<String, String>>| {
+                    let length = query["length"].clone();
+                    followed.lock().unwrap().push(format!("{export} {length}"));
+                    async move {
+                        match length.as_str() {
+                            "0" => made(FileChangesState::Making, 4, "/var/log/a.log"),
+                            _ => made(FileChangesState::Complete, 8, "/var/log/a.log"),
+                        }
+                    }
+                },
+            ),
+        )
+        .route(
+            "/api/sandboxes/1/file-changes/9/download",
+            get(|| async { b"PAR1PAR1".to_vec() }),
+        );
+    let client = controller(router).await;
+    let point = client
+        .connect_sandbox(SandboxId::new(1))
+        .await
+        .unwrap()
+        .seek_end()
+        .await
+        .unwrap();
+
+    assert_eq!(
+        point.file_changes("/var/log/a.log").await.unwrap(),
+        b"PAR1PAR1"
+    );
+    assert_eq!(
+        *asked.lock().unwrap(),
+        ["7 10 /var/log/a.log", "9 0", "9 4"]
+    );
+    match point.file_changes("/gone").await {
+        Err(Error::FileChangesFailed { path, reason }) => {
+            assert_eq!((path.as_str(), reason.as_str()), ("/gone", "dvm died"));
+        }
+        other => panic!("{other:?}"),
+    }
+}

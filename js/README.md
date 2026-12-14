@@ -106,7 +106,11 @@ or compile the TypeScript example.
   to seek back to it), or to the end, and returns a `SandboxPoint` (`ns`, `thread`, `process`, `operations`, `event`, `at` —
   `"syscall"`, `"page_fault"`, or `"arrival"` with `rip` — and `stats`),
   `step(options?)` (returning `null` at exit), `stat(path)`,
-  `listDir(path)`, and `readFile(path)`. Idle backend resources are
+  `listDir(path)`, `readFile(path)`, and `fileChanges(path)`: every
+  change to that file over the whole run, as a Parquet file, a row a
+  change (`seq`, `recording_ns`, `thread`, `event`, `process`, `kind` —
+  `"write"`, `"resize"` or `"map_shared"` — `offset`, `size`, and a
+  write's `data`). Idle backend resources are
   released automatically and restored transparently on the next query.
 - `branch(thread, event)` on an ended sandbox, or `branch()` on a point,
   makes a new sandbox with its spec that replays it to the first quiet

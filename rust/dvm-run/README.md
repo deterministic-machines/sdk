@@ -114,7 +114,11 @@ cleanup to finish.
   `SandboxPoint` with metadata (`ns()`, `thread()`,
   `process()`, `operations()`, `event()`, `at()` — syscall, page fault, or
   interrupt arrival — and `stats()`), `step()` (returning `None` at exit),
-  `stat(path)`, `list_dir(path)`, and `read_file(path)`. Idle backend
+  `stat(path)`, `list_dir(path)`, `read_file(path)`, and
+  `file_changes(path)`: every change to that file over the whole run, as a
+  Parquet file, a row a change (`seq`, `recording_ns`, `thread`, `event`,
+  `process`, `kind` — `"write"`, `"resize"` or `"map_shared"` — `offset`,
+  `size`, and a write's `data`). Idle backend
   resources are released automatically and restored transparently on the
   next query. API types are in `dvm_run::api`.
 - `branch(thread, event)` on an ended sandbox, or `branch()` on a point,

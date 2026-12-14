@@ -91,6 +91,34 @@ Paths must be absolute. Missing paths return `404`. File bytes that dvm
 cannot serve from the recording return `422`. Mounts not yet supported
 return `501`.
 
+## Export a file's changes
+
+`file_changes(path)` (`fileChanges(path)` in TypeScript) returns every
+change made to a regular file over the whole run, as one
+[Parquet](https://parquet.apache.org/) file. The point chooses which file:
+the one at `path` there. dvm.run replays the run, following that file, to
+make it; asking again for the same file returns the same export.
+
+Each row is one change, in the order the run made them:
+
+| Column | Type | |
+| --- | --- | --- |
+| `seq` | `uint64` | The row's place, from 0. |
+| `recording_ns` | `uint64`, nullable | About when, in the recording's time. |
+| `thread`, `event`, `process` | `uint64` | Where it was made: seek to its `thread` and `event` to see the run there. |
+| `kind` | `string` | `write`, `resize`, or `map_shared`. |
+| `offset` | `uint64`, nullable | Where a write's bytes went. |
+| `size` | `uint64` | The file's size after the change. |
+| `data` | `binary`, nullable | A write's bytes, up to 1 MiB of them. |
+
+A `map_shared` row is where the file was mapped shared and writable: from
+there on, it may change through the mapping with no row saying so. The
+file's metadata names the sandbox (`dvm.sandbox`), the file's number
+(`dvm.file`), and the path asked for (`dvm.path`).
+
+It fails with `400` if the path isn't a regular file, and with `409` if the
+run can't be inspected, or was recorded by a dvm too old to export one.
+
 ## Step through events
 
 Stepping moves forward from a point to the next matching event and returns

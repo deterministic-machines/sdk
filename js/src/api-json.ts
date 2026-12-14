@@ -109,3 +109,15 @@ export interface ApiFileStatus {
   target?: string;
   mount?: string;
 }
+
+export interface ApiFileChangesExport {
+  id: number;
+  file: number;
+  path: string;
+  state:
+    | { kind: "waiting" }
+    | { kind: "making" }
+    | { kind: "complete" }
+    | { kind: "failed"; reason: string };
+  length: number;
+}

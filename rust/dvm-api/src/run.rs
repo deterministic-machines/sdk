@@ -91,6 +91,10 @@ impl ByteChunk {
     pub fn bytes(&self) -> &[u8] {
         &self.0
     }
+
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.0
+    }
 }
 
 impl Serialize for ByteChunk {

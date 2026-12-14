@@ -42,6 +42,7 @@ trailing options object with an `AbortSignal` under `signal`.
 | `.step(options?)` | `SandboxPoint \| null` | The next watched event; `null` at the end. Options: `watch`. |
 | `.branch(options?)` | `Sandbox` | `Sandbox.branch` at this point. |
 | `.readFile(path)` | `Uint8Array` | |
+| `.fileChanges(path)` | `Uint8Array` | [Every change to the file](/guides/inspect/#export-a-files-changes), as a Parquet file. |
 | `.listDir(path)` | `DirEntry[]` | |
 | `.stat(path, options?)` | `FileStat` | Options: `followSymlinks`, true unless given. |
 

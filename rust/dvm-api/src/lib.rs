@@ -3,6 +3,7 @@
 mod api_key;
 mod capacity;
 mod cli_login;
+mod file_changes;
 mod frame;
 mod guest_files;
 mod image_reference;
@@ -18,6 +19,7 @@ mod user;
 pub use api_key::{ApiKey, CreatedApiKey, NewApiKey};
 pub use capacity::Capacity;
 pub use cli_login::{CliLogin, CollectCliLogin, NewCliLogin, StartedCliLogin};
+pub use file_changes::{FileChangesExport, FileChangesRequest, FileChangesState};
 pub use frame::{
     Frame, FrameDecoder, FrameError, MAX_HEADER, MAX_PAYLOAD, decode_frame, encode_frame,
 };
@@ -66,6 +68,8 @@ pub fn export_typescript(config: &ts_rs::Config) -> Result<(), ts_rs::ExportErro
     DecodedValue::export_all(config)?;
     DvmStop::export_all(config)?;
     EnvironmentVariable::export_all(config)?;
+    FileChangesExport::export_all(config)?;
+    FileChangesRequest::export_all(config)?;
     FileName::export_all(config)?;
     FileStatus::export_all(config)?;
     FileTime::export_all(config)?;

@@ -97,6 +97,20 @@ def test_a_command_session_ends_with_a_whole_recording():
             assert ended.seek().list_dir("/")
 
 
+# The stand-in dvm runs a program on the host, and its tree has /blob.bin.
+def test_a_files_changes_come_as_a_parquet_file():
+    if os.environ.get("DVM_TEST_IN_DVM") == "1":
+        command, path = ["sh", "-c", "echo changed > /tmp/changed"], "/tmp/changed"
+    else:
+        command, path = ["true"], "/blob.bin"
+    with Sandbox.create(IMAGE, command=command) as sandbox:
+        assert sandbox.wait() == 0
+        point = sandbox.seek()
+        parquet = point.file_changes(path)
+        assert len(parquet) > 8 and parquet[:4] == parquet[-4:] == b"PAR1"
+        assert point.file_changes(path) == parquet
+
+
 def test_new_methods_refuse_a_sandbox_with_a_command():
     with Sandbox.create(IMAGE, command=["true"]) as sandbox:
         for call in (lambda: sandbox.run("true"), lambda: sandbox.start("true"),
