@@ -1,0 +1,171 @@
+"""Interactive sandbox, replay, account and billing operations."""
+
+from dvm.connection import call, connect
+
+
+class AsyncClient:
+    def __init__(self, *, api_key: str | None = None, api_url: str | None = None):
+        self._client = connect(api_key, api_url)
+
+    async def events(self, output: int | None = None):
+        """A fresh ready event and snapshot follow each reconnection."""
+        stream = await call(self._client.events, output)
+        while True:
+            yield await call(stream.next)
+
+    async def command_input(self, sandbox: int):
+        return CommandInput(await call(self._client.command_input, sandbox))
+
+    async def me(self):
+        return await call(self._client.me)
+
+    async def sign_out(self):
+        return await call(self._client.sign_out)
+
+    async def billing(self):
+        return await call(self._client.billing)
+
+    async def checkout(self):
+        return await call(self._client.checkout)
+
+    async def billing_portal(self):
+        return await call(self._client.billing_portal)
+
+    async def leave_waitlist_details(self, details: dict):
+        return await call(self._client.leave_waitlist_details, details)
+
+    async def api_keys(self):
+        return await call(self._client.api_keys)
+
+    async def create_api_key(self, name: str):
+        return await call(self._client.create_api_key, name)
+
+    async def revoke_api_key(self, id: int):
+        return await call(self._client.revoke_api_key, id)
+
+    async def cli_login(self, token: str):
+        return await call(self._client.cli_login, token)
+
+    async def approve_cli_login(self, token: str):
+        return await call(self._client.approve_cli_login, token)
+
+    async def start_login(self, machine: str):
+        return await call(self._client.start_login, machine)
+
+    async def collect_login(self, token: str):
+        return await call(self._client.collect_login, token)
+
+    async def sandboxes(self, before: int | None = None):
+        return await call(self._client.sandboxes, before)
+
+    async def sandbox(self, sandbox: int):
+        return await call(self._client.sandbox, sandbox)
+
+    async def check_form(self, form: dict):
+        return await call(self._client.check_form, form)
+
+    async def enqueue(self, draft: dict):
+        return await call(self._client.enqueue, draft)
+
+    async def branch_sandbox(self, sandbox: int, at: dict):
+        return await call(self._client.branch_sandbox, sandbox, at)
+
+    async def delete_sandbox(self, sandbox: int):
+        return await call(self._client.delete_sandbox, sandbox)
+
+    async def set_network(self, sandbox: int, network: dict):
+        return await call(self._client.set_network, sandbox, network)
+
+    async def act(self, sandbox: int, action: str):
+        return await call(self._client.act, sandbox, action)
+
+    async def stats(self, sandbox: int):
+        return await call(self._client.stats, sandbox)
+
+    async def timeline(self, sandbox: int):
+        return await call(self._client.timeline, sandbox)
+
+    async def call_output(self, sandbox: int, call: int):
+        return await call(self._client.call_output, sandbox, call)
+
+    async def seek(self, sandbox: int, seek: dict, after: int | None = None):
+        return await call(self._client.seek, sandbox, seek, after)
+
+    async def inspection(self, sandbox: int):
+        return await call(self._client.inspection, sandbox)
+
+    async def prepare_inspection(self, sandbox: int):
+        return await call(self._client.prepare_inspection, sandbox)
+
+    async def inspection_stops(self, sandbox: int):
+        return await call(self._client.inspection_stops, sandbox)
+
+    async def inspection_stats(self, sandbox: int):
+        return await call(self._client.inspection_stats, sandbox)
+
+    async def inspection_events(self, sandbox: int):
+        return await call(self._client.inspection_events, sandbox)
+
+    async def step_inspection(self, sandbox: int, step: dict):
+        return await call(self._client.step_inspection, sandbox, step)
+
+    async def continue_inspection(self, sandbox: int, resume: dict):
+        return await call(self._client.continue_inspection, sandbox, resume)
+
+    async def pause_inspection(self, sandbox: int):
+        return await call(self._client.pause_inspection, sandbox)
+
+    async def stop_stack(self, sandbox: int, stop: int):
+        return await call(self._client.stop_stack, sandbox, stop)
+
+    async def file_status(self, sandbox: int, stop: int | None, file: int):
+        return await call(self._client.file_status, sandbox, stop, file)
+
+    async def file_entries(self, sandbox: int, stop: int | None, file: int, start: int):
+        return await call(self._client.file_entries, sandbox, stop, file, start)
+
+    async def file_bytes(
+        self, sandbox: int, stop: int | None, file: int, offset: int, length: int
+    ):
+        return await call(self._client.file_bytes, sandbox, stop, file, offset, length)
+
+    async def file_contents(self, sandbox: int, stop: int | None, file: int):
+        return await call(self._client.file_contents, sandbox, stop, file)
+
+    async def ask_file_changes(self, sandbox: int, request: dict):
+        return await call(self._client.ask_file_changes, sandbox, request)
+
+    async def file_changes_after(self, sandbox: int, export: int, length: int):
+        return await call(self._client.file_changes_after, sandbox, export, length)
+
+    async def download_changes(self, sandbox: int, export: int):
+        return await call(self._client.download_changes, sandbox, export)
+
+    async def make_film(self, sandbox: int):
+        return await call(self._client.make_film, sandbox)
+
+    async def film(self, sandbox: int, offset: int | None = None):
+        return await call(self._client.film, sandbox, offset)
+
+    async def stop_screen(self, sandbox: int, stop: int):
+        return await call(self._client.stop_screen, sandbox, stop)
+
+    async def live_screen(self, sandbox: int, after: int | None = None):
+        return await call(self._client.live_screen, sandbox, after)
+
+
+class CommandInput:
+    def __init__(self, handle):
+        self._handle = handle
+
+    async def run(self, run: dict, newest: int | None = None) -> int:
+        return await call(self._handle.run, run, newest)
+
+    async def run_first(self, run: dict) -> int | None:
+        return await call(self._handle.run_first, run)
+
+    async def stdin(self, command: int, data: bytes) -> None:
+        await call(self._handle.stdin, command, data=data)
+
+    async def flush(self) -> None:
+        await call(self._handle.flush)

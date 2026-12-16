@@ -5,7 +5,7 @@
   // the source.
   "compilerOptions": {
     "target": "es2023",
-    "lib": ["es2023", "esnext.disposable"],
+    "lib": ["es2023", "esnext.disposable", "DOM", "DOM.Iterable"],
     "module": "nodenext",
     "moduleResolution": "nodenext",
     "types": ["node"],

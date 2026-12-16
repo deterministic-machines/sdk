@@ -1,17 +1,25 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 
-use dvm_api::encode_frame;
+use crate::input::Writer;
 use dvm_api::{
-    FrameDecoder, MAX_HEADER, RunState, SandboxAnswer, SandboxAnswerKind, SandboxInput,
-    SandboxInputState, SandboxRead, SandboxRequest, SandboxRequestAction, SandboxRun, SandboxStdin,
-    SandboxWrite,
+    FrameDecoder, RunState, SandboxAnswer, SandboxAnswerKind, SandboxRead, SandboxRequestAction,
+    SandboxRun, SandboxStdin, SandboxWrite,
 };
+use futures_util::future::AbortHandle;
 use tokio::sync::{Mutex as AsyncMutex, watch};
-use tokio::task::AbortHandle;
 
-use crate::command::{Command, CommandResult};
-use crate::sandbox::SandboxCalls;
+/// A command's bytes and exit code, or 128 + its killing signal.
+/// Nonzero is a result; the protocol cannot distinguish a signal from
+/// an explicit exit with that code.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CommandResult {
+    pub exit_code: i32,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+use crate::calls::SandboxCalls;
 use crate::{Error, Result};
 
 #[derive(Debug, Default)]
@@ -77,7 +85,7 @@ impl Operations {
 pub(crate) struct Session {
     calls: SandboxCalls,
     /// The input's length, as last told; its holder writes the input.
-    writer: AsyncMutex<Option<u64>>,
+    writer: AsyncMutex<Writer>,
     operations: Mutex<Operations>,
     reader: Mutex<Option<AbortHandle>>,
 }
@@ -88,31 +96,16 @@ impl Session {
     pub(crate) fn new(calls: SandboxCalls, offset: Option<u64>) -> Arc<Self> {
         Arc::new(Self {
             calls,
-            writer: AsyncMutex::new(offset),
+            writer: AsyncMutex::new(Writer::new(offset)),
             operations: Mutex::new(Operations::default()),
             reader: Mutex::new(None),
         })
     }
 
-    pub(crate) async fn start(
-        self: &Arc<Self>,
-        run: SandboxRun,
-        stdin: Option<Vec<u8>>,
-    ) -> Result<Command> {
+    pub(crate) async fn start(self: &Arc<Self>, run: SandboxRun) -> Result<Operation> {
         let operation = self.begin(SandboxRequestAction::Run(run)).await?;
         operation.wait(true).await?;
-        let command = Command {
-            session: self.clone(),
-            operation,
-            stdin_closed: AsyncMutex::new(false),
-        };
-        if let Some(bytes) = stdin {
-            if !bytes.is_empty() {
-                command.write_stdin(&bytes).await?;
-            }
-            command.close_stdin().await?;
-        }
-        Ok(command)
+        Ok(operation)
     }
 
     pub(crate) async fn write_file(
@@ -123,8 +116,7 @@ impl Session {
     ) -> Result<()> {
         let operation = {
             let mut writer = self.writer.lock().await;
-            self.ready(&mut writer).await?;
-            let operation = self.register(writer.unwrap())?;
+            let operation = self.register(self.ready(&mut writer).await?)?;
             let result = async {
                 let size = Self::PIECE_SIZE;
                 let count = bytes.len().max(1).div_ceil(size);
@@ -218,8 +210,7 @@ impl Session {
 
     async fn begin(self: &Arc<Self>, action: SandboxRequestAction) -> Result<Operation> {
         let mut writer = self.writer.lock().await;
-        self.ready(&mut writer).await?;
-        let operation = self.register(writer.unwrap())?;
+        let operation = self.register(self.ready(&mut writer).await?)?;
         if let Err(error) = self.post(&mut writer, operation.id, action, &[]).await {
             self.operations
                 .lock()
@@ -241,56 +232,29 @@ impl Session {
         Ok(Operation { id, state })
     }
 
-    async fn ready(self: &Arc<Self>, writer: &mut Option<u64>) -> Result<()> {
+    async fn ready(self: &Arc<Self>, writer: &mut Writer) -> Result<u64> {
         if let Some(error) = &self.operations.lock().unwrap().failure {
             return Err(error.clone());
         }
-        if writer.is_none() {
-            self.append(writer, &[]).await?;
-        }
+        let offset = writer.ready(&self.calls).await?;
         let mut reader = self.reader.lock().unwrap();
         if reader.is_none() {
-            *reader = Some(
-                tokio::spawn(Self::read_answers(self.calls.clone(), Arc::downgrade(self)))
-                    .abort_handle(),
-            );
+            *reader = Some(crate::runtime::spawn(Box::pin(Self::read_answers(
+                self.calls.clone(),
+                Arc::downgrade(self),
+            ))));
         }
-        Ok(())
-    }
-
-    async fn append(&self, writer: &mut Option<u64>, bytes: &[u8]) -> Result<()> {
-        let input = SandboxInput {
-            offset: writer.unwrap_or(0),
-        };
-        let state: SandboxInputState = self
-            .calls
-            .while_live(self.calls.client.input(
-                &format!("{}/input", self.calls.path),
-                &input,
-                bytes,
-            ))
-            .await?;
-        *writer = Some(state.length);
-        Ok(())
+        Ok(offset)
     }
 
     async fn post(
         &self,
-        writer: &mut Option<u64>,
+        writer: &mut Writer,
         id: u64,
         action: SandboxRequestAction,
-        payload: &[u8],
+        data: &[u8],
     ) -> Result<()> {
-        let bytes = encode_frame(&SandboxRequest { id, action }, payload);
-        if bytes.len() - payload.len() - 1 > MAX_HEADER {
-            return Err(Error::SandboxRequest {
-                reason: "request header exceeds 65536 bytes".into(),
-            });
-        }
-        for chunk in bytes.chunks(SandboxInput::MAX_CHUNK_BYTES) {
-            self.append(writer, chunk).await?;
-        }
-        Ok(())
+        writer.post(&self.calls, id, action, data).await
     }
 
     async fn read_answers(calls: SandboxCalls, session: Weak<Self>) {

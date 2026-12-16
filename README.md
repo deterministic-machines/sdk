@@ -16,10 +16,27 @@ resources are managed automatically.
 The documentation for all three, and for the API they call, is at
 [docs.dvm.run](https://docs.dvm.run/); its source is [`docs/`](docs).
 
-They call the same API and change together, so they live here together.
-Each is released on its own tag: `python-v0.3.0`, `js-v0.3.0`,
-`rust-v0.3.0`. The Rust crates hold the API's types (`dvm-api`), which
-dvm.run's controller is built over.
+The Rust crate `dvm-run` implements controller requests, event streams,
+retries, replay, sandbox sessions, and file transfers. The controller and
+SDK share the wire types in `dvm-api`. Both bindings use the same list of
+operations in [rust/bindings](rust/bindings/src/lib.rs). Python loads a
+native extension built with PyO3. Node and the browser load the same
+WebAssembly module. The dashboard calls the public JavaScript package.
+
+```text
+Dashboard ─┐
+Node ──────┴─ dvm-run (JS) ── Wasm ─┐
+Python ────── dvm-run (PyO3) ───────┼─ Rust SDK ── HTTP and SSE ── Controller
+Rust ────────────────────────────────┘
+```
+
+Use `Client` in Rust or JavaScript and `AsyncClient` in Python for the
+operations the dashboard uses. `Client.session()` in a browser uses the
+current origin's cookie. The controller still requires a browser session
+to manage API keys, approve logins, or open a billing checkout or portal.
+Operator and runner operations are private.
+
+The release tags are `python-v0.4.0`, `js-v0.4.0` and `rust-v0.4.0`.
 
 ## Bytes on the wire
 
@@ -27,8 +44,7 @@ Sandbox requests and answers use a JSON header ending in LF, followed by
 raw bytes when the header contains `"bytes": N`. Empty payloads omit that
 field. Headers are at most 64 KiB excluding LF; payloads are at most
 16 MiB. [The sandbox protocol](rust/sandbox-server/README.md) describes
-the operations. Each language has one frame codec matching
-[`dvm-api`'s codec](rust/dvm-api/src/frame.rs).
+the operations. All three clients use [the Rust codec](rust/dvm-api/src/protocol/frame.rs).
 
 A desktop sandbox also runs [`desktop-input`](rust/desktop-input/README.md),
 which takes a person's mouse and keys as lines on its stdin.
@@ -55,8 +71,8 @@ remains for the panel's JSON APIs.
 ## Developing
 
 `nix develop` gives the tools. A directory's tests that need no platform
-run anywhere (`nix develop -c bash -c "cd python && pytest"`,
-`nix develop -c bash -c "cd js && npm ci && npm test"`,
+run anywhere (`nix develop -c bash -c "cd python && uv run --with pytest pytest"`,
+`nix develop -c bash -c "cd js && npm ci && npm run wasm && npm test"`,
 `nix develop -c bash -c "cd rust && cargo test"`). Those that need a
 platform run against dvm.run, or a controller and runner of your own, given `DVM_API_URL` and
 `DVM_API_KEY` (Rust's with `cargo test -- --ignored`); dvm-platform's
@@ -69,6 +85,10 @@ which fails on a broken internal link. Its code comes from
 build them: Python's tests compile them, `npm run check` type-checks
 them, and `cargo test` and clippy build them. With `DVM_API_URL` and
 `DVM_API_KEY`, Python's and JS's tests also run them against dvm.run.
+
+Regenerate the JS contract from the Rust types with
+`cd rust && cargo run -p dvm-api --features typescript --example typescript`.
+CI checks that the generated file is current.
 
 ## License
 

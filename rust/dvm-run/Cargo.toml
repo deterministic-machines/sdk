@@ -1,6 +1,6 @@
 [package]
 name = "dvm-run"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Sandboxes whose every run replays: dvm.run's Rust SDK"
@@ -10,13 +10,23 @@ homepage = "https://dvm.run"
 keywords = ["sandbox", "replay", "deterministic", "agents"]
 
 [dependencies]
-dvm-api = { path = "../dvm-api", version = "0.3.0" }
-gethostname = "1"
-reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls"] }
+dvm-api = { path = "../dvm-api", version = "0.4.0" }
+reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls", "stream"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 tokio = { version = "1", features = ["rt", "time", "sync"] }
+
+futures-util = "0.3"
+percent-encoding = "2"
+eventsource-stream = "0.2"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+gethostname = "1"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen-futures = "0.4"
+gloo-timers = { version = "0.3", features = ["futures"] }
 
 [dev-dependencies]
 axum = "0.8"

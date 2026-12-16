@@ -6,9 +6,6 @@
 
 use std::process::{Command, Stdio};
 
-use dvm_api::{CollectCliLogin, CreatedApiKey, Me, NewCliLogin, StartedCliLogin};
-use reqwest::Method;
-
 use crate::client::{Client, api_url_of};
 use crate::error::Result;
 
@@ -33,12 +30,9 @@ pub async fn login(
     mut say: impl FnMut(&str),
 ) -> Result<LoggedIn> {
     let url = api_url_of(api_url);
-    let terminal = Client::with_key(url.clone(), None);
-    let machine = NewCliLogin {
-        machine: gethostname::gethostname().to_string_lossy().into_owned(),
-    };
-    let started: StartedCliLogin = terminal
-        .json(Method::POST, "/cli-logins", &[], Some(&machine))
+    let terminal = Client::anonymous(&url);
+    let started = terminal
+        .start_login(gethostname::gethostname().to_string_lossy().into_owned())
         .await?;
     say(&format!(
         "Approve this login in your browser: {}",
@@ -48,23 +42,11 @@ pub async fn login(
     if open_browser {
         open_in_browser(&started.approve_url);
     }
-    let collect = CollectCliLogin {
-        collect_token: started.collect_token,
-    };
-    let created = loop {
-        let answer: Option<CreatedApiKey> = terminal
-            .json(Method::POST, "/cli-logins/key", &[], Some(&collect))
-            .await?;
-        if let Some(created) = answer {
-            break created;
-        }
-    };
-    let me: Me = Client::new(url.clone(), created.secret.clone())
-        .json(Method::GET, "/me", &[], None::<&()>)
-        .await?;
+    let created = terminal.collect_login(started.collect_token).await?;
+    let account = Client::new(&url, &created.secret).me().await?;
     Ok(LoggedIn {
         api_url: url,
-        login: me.login,
+        login: account.me.login,
         key_name: created.key.name,
         key: created.secret,
     })

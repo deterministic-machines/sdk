@@ -161,7 +161,23 @@ async fn dvm_run_login_saves_its_key_where_the_sdks_find_it() {
                     admin: false,
                     limits: None,
                 };
-                Json(me)
+                Json(dvm_run::api::Account {
+                    me,
+                    plan: dvm_run::api::Plan {
+                        name: dvm_run::api::PlanName::Free,
+                        active_runs: None,
+                        cpus: None,
+                        memory_mib: None,
+                        time_limit: None,
+                    },
+                    credit: dvm_run::api::UserCredit {
+                        balance: 0,
+                        reserved: 0,
+                        vcpu_hour: 0,
+                        gib_hour: 0,
+                    },
+                    waitlist: None,
+                })
             }),
         );
     let client = controller(routes).await;
@@ -792,8 +808,8 @@ async fn non_idempotent_posts_retry_only_before_execution_and_a_503_is_asked_aga
     let point = s1.seek_end().await.unwrap();
     assert!(matches!(
         point.stat("/etc/hosts").await,
-        Err(Error::Refused { status: 503, reason })
-            if reason == "the sandbox is returning to that point"
+        Err(Error::Stop { status: 503, refusal })
+            if refusal.stop_error == dvm_run::api::StopError::Returning && refusal.message == "the sandbox is returning to that point"
     ));
     assert_eq!(returning.load(Ordering::SeqCst), 5);
 }

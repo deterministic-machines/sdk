@@ -11,22 +11,33 @@
 //! # Ok(())
 //! # }
 //! ```
+mod calls;
 mod client;
 mod command;
+mod controller;
+#[cfg(not(target_arch = "wasm32"))]
 mod credentials;
 mod error;
+mod events;
+mod input;
+#[cfg(not(target_arch = "wasm32"))]
 mod login;
 mod point;
+mod runtime;
 mod sandbox;
 mod sandbox_session;
 
-pub use client::{Client, DEFAULT_API_URL};
+pub use client::{Client, Controller, DEFAULT_API_URL};
+pub use controller::ScreenSize;
+#[cfg(not(target_arch = "wasm32"))]
 pub use credentials::{credentials_path, save_key};
 pub use dvm_api as api;
 pub use error::{Error, Result};
+pub use events::Events;
+pub use input::Input;
+#[cfg(not(target_arch = "wasm32"))]
 pub use login::{LoggedIn, login};
-pub use point::{SandboxPoint, SeekBuilder, StatBuilder, StepBuilder};
-pub use sandbox::{Sandbox, SandboxBuilder};
+pub use sandbox::{Sandbox, SandboxBuilder, SandboxPoint, SeekBuilder, StatBuilder, StepBuilder};
 
 pub use command::{
     Command, CommandLine, CommandResult, RunBuilder, StartBuilder, WriteFileBuilder,

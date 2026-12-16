@@ -2,29 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Optional
 
-from dvm.connection import Connection
-from dvm.errors import DvmError
-from dvm.frame import decode_output
+from dvm.connection import call
 
 if TYPE_CHECKING:
     from dvm.sandbox import AsyncSandbox
-
-Branch = Callable[[int, int], Awaitable["AsyncSandbox"]]
-
-_NAMED_WATCH_POINTS: dict[str, dict[str, Any]] = {
-    "syscall": {"kind": "syscall"},
-    "page-fault": {"kind": "page_fault"},
-    "page_fault": {"kind": "page_fault"},
-    "processes": {"kind": "processes"},
-    "file-syscalls": {"kind": "file_syscalls"},
-    "file_syscalls": {"kind": "file_syscalls"},
-    "socket-syscalls": {"kind": "socket_syscalls"},
-    "socket_syscalls": {"kind": "socket_syscalls"},
-}
 
 
 @dataclass(frozen=True)
@@ -33,20 +18,6 @@ class Output:
 
     stdout: bytes
     stderr: bytes
-
-
-async def read_output(connection: Connection, path: str) -> Output:
-    """Pages through a run's output from byte 0 until a page that is not cut."""
-    stdout = bytearray()
-    stderr = bytearray()
-    params: Optional[dict[str, int]] = None
-    while True:
-        page = decode_output(await connection.bytes(path, params=params))
-        stdout.extend(page.stdout)
-        stderr.extend(page.stderr)
-        if not page.cut:
-            return Output(bytes(stdout), bytes(stderr))
-        params = {"offset": len(stdout), "stderr_offset": len(stderr)}
 
 
 @dataclass(frozen=True)
@@ -91,7 +62,8 @@ class StopEvent:
                 name=str(syscall["name"]),
                 args=tuple(syscall.get("args", ())),
                 decoded=tuple(
-                    DecodedArgument.from_api(item) for item in syscall.get("decoded", ())
+                    DecodedArgument.from_api(item)
+                    for item in syscall.get("decoded", ())
                 ),
             )
         if "page_fault" in payload:
@@ -158,15 +130,13 @@ class FileStat:
 class AsyncSandboxPoint:
     """One point in a sandbox's execution history, with file inspection and stepping."""
 
-    def __init__(
-        self,
-        connection: Connection,
-        sandbox_id: int,
-        stop: Mapping[str, Any],
-        branch: Branch,
-    ) -> None:
-        self._connection = connection
-        self._branch = branch
+    @classmethod
+    async def _wrap(cls, handle):
+        sandbox_id, stop = await call(handle.info)
+        return cls(handle, sandbox_id, stop)
+
+    def __init__(self, handle, sandbox_id: int, stop: Mapping[str, Any]) -> None:
+        self._handle = handle
         self.sandbox_id = sandbox_id
         self.thread = int(stop["thread"])
         self.process = int(stop["process"])
@@ -182,93 +152,25 @@ class AsyncSandboxPoint:
     async def step(
         self, *, watch: Optional[Sequence[Any]] = None
     ) -> Optional[AsyncSandboxPoint]:
-        body = {"thread": self.thread, "event": self.event, **_encode_watches(watch)}
-        stop = await self._connection.json(
-            "POST", f"/sandboxes/{self.sandbox_id}/points/step", body=body, idempotent=True,
-        )
-        if stop is None:
-            return None
-        return AsyncSandboxPoint(self._connection, self.sandbox_id, stop, self._branch)
+        handle = await call(self._handle.step, watch or [])
+        return None if handle is None else await self._wrap(handle)
 
     async def branch(self) -> AsyncSandbox:
-        """:meth:`AsyncSandbox.branch` at this point."""
-        return await self._branch(self.thread, self.event)
+        from dvm.sandbox import AsyncSandbox
+
+        return await AsyncSandbox._wrap(await call(self._handle.branch))
 
     async def read_file(self, path: str) -> bytes:
-        return await self._connection.bytes(
-            f"/sandboxes/{self.sandbox_id}/fs/read",
-            params=self._fs_params(path),
-        )
+        return await call(self._handle.read_file, path)
 
     async def file_changes(self, path: str) -> bytes:
-        """Every change to the regular file at ``path`` here, over the whole
-        recording, as a Parquet file: a row a change, in the order they were
-        made. dvm.run replays the recording to make it, once per file."""
-        sandbox = f"/sandboxes/{self.sandbox_id}"
-        made = await self._connection.json(
-            "POST", f"{sandbox}/fs/changes", params=self._fs_params(path), idempotent=True,
-        )
-        while made["state"]["kind"] in ("waiting", "making"):
-            made = await self._connection.json(
-                "GET", f"{sandbox}/file-changes/{made['id']}", params={"length": made["length"]},
-            )
-        if made["state"]["kind"] == "failed":
-            raise DvmError(
-                f"the changes of {path} couldn't be exported: {made['state']['reason']}"
-            )
-        return await self._connection.bytes(f"{sandbox}/file-changes/{made['id']}/download")
+        return await call(self._handle.file_changes, path)
 
     async def list_dir(self, path: str) -> list[DirEntry]:
-        entries = await self._connection.json(
-            "GET",
-            f"/sandboxes/{self.sandbox_id}/fs/list",
-            params=self._fs_params(path),
-        )
-        return [DirEntry.from_api(entry) for entry in entries]
+        return [
+            DirEntry.from_api(entry)
+            for entry in await call(self._handle.list_dir, path)
+        ]
 
     async def stat(self, path: str, *, follow_symlinks: bool = True) -> FileStat:
-        status = await self._connection.json(
-            "GET",
-            f"/sandboxes/{self.sandbox_id}/fs/stat",
-            params={
-                **self._fs_params(path),
-                "follow_symlinks": "true" if follow_symlinks else "false",
-            },
-        )
-        return FileStat.from_api(status)
-
-    def _fs_params(self, path: str) -> dict[str, Any]:
-        return {"thread": self.thread, "event": self.event, "path": path}
-
-
-async def seek_point(
-    connection: Connection,
-    sandbox_id: int,
-    target: Mapping[str, Any],
-    watch: Optional[Sequence[Any]],
-    branch: Branch,
-) -> AsyncSandboxPoint:
-    body = {"target": dict(target), **_encode_watches(watch)}
-    stop = await connection.json(
-        "POST", f"/sandboxes/{sandbox_id}/points/seek", body=body, idempotent=True,
-    )
-    return AsyncSandboxPoint(connection, sandbox_id, stop, branch)
-
-
-def _encode_watches(watch: Optional[Sequence[Any]]) -> dict[str, Any]:
-    if watch is None:
-        return {}
-    encoded: list[dict[str, Any]] = []
-    for item in watch:
-        if isinstance(item, Mapping):
-            encoded.append(dict(item))
-        elif isinstance(item, str):
-            if item in _NAMED_WATCH_POINTS:
-                encoded.append(dict(_NAMED_WATCH_POINTS[item]))
-            elif item.startswith("syscall:"):
-                encoded.append({"kind": "named_syscall", "name": item[len("syscall:") :]})
-            else:
-                raise ValueError(f"unknown watch point: {item!r}")
-        else:
-            raise TypeError(f"watch point must be a string or mapping, got {type(item).__name__}")
-    return {"watch_points": encoded}
+        return FileStat.from_api(await call(self._handle.stat, path, follow_symlinks))

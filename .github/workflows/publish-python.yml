@@ -12,22 +12,58 @@ permissions:
   contents: read
 
 jobs:
+  wheels:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64 }
+          - { os: ubuntu-24.04-arm, target: aarch64 }
+          - { os: macos-latest, target: aarch64 }
+          - { os: macos-15-intel, target: x86_64 }
+          - { os: windows-latest, target: x64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: PyO3/maturin-action@v1
+        with:
+          working-directory: python
+          target: ${{ matrix.target }}
+          manylinux: "2_28"
+          args: --release --locked --out dist --interpreter 3.12
+      - name: Test the wheel
+        shell: bash
+        run: |
+          pip install python/dist/*.whl
+          python -c 'import dvm; print(dvm.__version__)'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.os }}-${{ matrix.target }}
+          path: python/dist/*.whl
+          if-no-files-found: error
   publish:
+    needs: wheels
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
+      contents: read
       id-token: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
-      - name: Build
-        working-directory: python
-        run: pip install build && python -m build
-      - name: The tag is the package's version
-        working-directory: python
-        run: test -f "dist/dvm_run-${GITHUB_REF_NAME#python-v}.tar.gz"
-      - uses: pypa/gh-action-pypi-publish@release/v1
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
         with:
-          packages-dir: python/dist/
+          pattern: wheel-*
+          merge-multiple: true
+          path: dist
+      - name: Build and check the source distribution
+        working-directory: python
+        run: |
+          pip install 'maturin>=1.9,<2'
+          maturin sdist --out ../dist
+          test -f "../dist/dvm_run-${GITHUB_REF_NAME#python-v}.tar.gz"
+      - uses: pypa/gh-action-pypi-publish@release/v1

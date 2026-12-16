@@ -23,6 +23,16 @@ pub enum Error {
     /// 409: what was asked can't be done in the state it's in.
     #[error("409: {reason}")]
     Conflict { reason: String },
+    #[error("{status}: {}", refusal.message)]
+    File {
+        status: u16,
+        refusal: dvm_api::FileRefusal,
+    },
+    #[error("{status}: {}", refusal.message)]
+    Stop {
+        status: u16,
+        refusal: dvm_api::StopRefusal,
+    },
     /// Another refusal: its status, and dvm.run's reason.
     #[error("{status}: {reason}")]
     Refused { status: u16, reason: String },

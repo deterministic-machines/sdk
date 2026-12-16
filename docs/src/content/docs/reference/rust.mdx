@@ -4,9 +4,16 @@ description: Summary of the dvm-run crate's types and methods, plus links to gen
 ---
 
 This page summarizes the dvm-run crate from `rust/dvm-run/src` (version
-0.3.0). For the full generated API reference, see
+0.4.0). For the full generated API reference, see
 [dvm-run](https://docs.rs/dvm-run) and [dvm-api](https://docs.rs/dvm-api)
 on docs.rs, which are generated directly from each release.
+
+The client also exposes the [controller operations](https://docs.rs/dvm-run/latest/dvm_run/struct.Controller.html).
+Use `client.events(None)` and await `events.next()` before taking a snapshot
+with `client.sandboxes(None).await`. On a disconnect the next read reconnects.
+Refresh the snapshot on every `ControllerEvent::Ready`. Pass a run ID to
+`events` for its output and calls. API keys cannot manage keys, approve
+CLI logins, start checkout, or open the billing portal.
 
 ## `Client`
 

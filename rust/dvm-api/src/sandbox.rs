@@ -4,33 +4,7 @@ use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Capacity, ImageReference, Run, RunId, RunState, SandboxNetwork, Timestamp};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
-#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
-#[serde(transparent)]
-pub struct SandboxId(i64);
-
-impl SandboxId {
-    pub fn new(id: i64) -> Self {
-        Self(id)
-    }
-
-    pub fn get(self) -> i64 {
-        self.0
-    }
-
-    pub fn run(self) -> RunId {
-        RunId::new(self.0)
-    }
-}
-
-impl fmt::Display for SandboxId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
-    }
-}
+use crate::{Capacity, ImageReference, Run, RunState, SandboxId, SandboxNetwork, Timestamp};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
@@ -70,29 +44,18 @@ pub struct BranchSandbox {
 }
 
 impl Sandbox {
+    /// The process started and a branch, if any, switched to live.
+    pub fn is_live(&self) -> bool {
+        matches!(
+            self.run.state,
+            RunState::Running | RunState::Paused | RunState::Exited { .. }
+        ) && self
+            .branched_from
+            .is_none_or(|from| from.recording_ns.is_some())
+    }
+
     pub fn check_inspectable(&self) -> Result<(), String> {
-        if self.run.inspectable {
-            return Ok(());
-        }
-        if self.run.state.is_active() {
-            return Err(format!("sandbox {} is still running", self.id));
-        }
-        if matches!(self.run.state, RunState::Stopped) {
-            return Err(format!(
-                "sandbox {} was stopped without a whole recording",
-                self.id
-            ));
-        }
-        if matches!(self.run.state, RunState::Failed { .. }) {
-            return Err(format!("sandbox {} failed before exit", self.id));
-        }
-        if self.run.outdated {
-            return Err(format!(
-                "sandbox {} ran on an older dvm than its runner's now: run it again",
-                self.id
-            ));
-        }
-        Err(format!("sandbox {} has no inspectable state", self.id))
+        self.run.check_inspectable()
     }
 
     pub fn take(&mut self, changed: &Run) -> bool {
@@ -429,6 +392,7 @@ impl fmt::Display for SpecField {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RunId;
 
     #[test]
     fn only_a_spec_without_a_program_takes_commands() {

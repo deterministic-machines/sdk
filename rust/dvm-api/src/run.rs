@@ -4,7 +4,32 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{SandboxId, Timestamp};
+use crate::Timestamp;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+#[serde(transparent)]
+pub struct SandboxId(i64);
+
+impl SandboxId {
+    pub fn new(id: i64) -> Self {
+        Self(id)
+    }
+
+    pub fn get(self) -> i64 {
+        self.0
+    }
+
+    pub fn run(self) -> RunId {
+        RunId::new(self.0)
+    }
+}
+
+impl fmt::Display for SandboxId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
@@ -47,6 +72,34 @@ pub struct Run {
 }
 
 impl Run {
+    pub fn check_inspectable(&self) -> Result<(), String> {
+        if self.inspectable {
+            return Ok(());
+        }
+        if self.state.is_active() {
+            return Err(format!("sandbox {} is still running", self.sandbox()));
+        }
+        if matches!(self.state, RunState::Stopped) {
+            return Err(format!(
+                "sandbox {} was stopped without a whole recording",
+                self.sandbox()
+            ));
+        }
+        if matches!(self.state, RunState::Failed { .. }) {
+            return Err(format!("sandbox {} failed before exit", self.sandbox()));
+        }
+        if self.outdated {
+            return Err(format!(
+                "sandbox {} ran on an older dvm than its runner's now: run it again",
+                self.sandbox()
+            ));
+        }
+        Err(format!(
+            "sandbox {} has no inspectable state",
+            self.sandbox()
+        ))
+    }
+
     pub fn supersedes(&self, shown: &Run) -> bool {
         self.id == shown.id && self.version >= shown.version
     }

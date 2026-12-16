@@ -1,19 +1,19 @@
-use std::future::{Future, IntoFuture};
-use std::pin::Pin;
+use crate::calls::SandboxCalls;
+use crate::runtime::Task;
+use std::future::IntoFuture;
 use std::sync::{Arc, Mutex};
 
 use dvm_api::{
-    BranchSandbox, BranchedFrom, EnvironmentVariable, Run, RunOutput, RunState, SandboxDraft,
+    BranchSandbox, BranchedFrom, EnvironmentVariable, RunAction, RunOutput, RunState, SandboxDraft,
     SandboxId, SandboxNetwork, SandboxSpec, SeekTarget,
 };
-use reqwest::Method;
-use serde::Serialize;
 
-use crate::client::Client;
 use crate::command::{CommandLine, RunBuilder, StartBuilder, WriteFileBuilder, no_commands};
 use crate::error::{Error, Result};
-use crate::point::SeekBuilder;
 use crate::sandbox_session::Session;
+use crate::{Client, Controller};
+use dvm_api::{DvmStop, FileStatus, PathDirectoryEntry, StopEvent, WatchPoint};
+use std::collections::HashMap;
 
 /// A sandbox, from [`Client::create_sandbox`] or [`Client::connect_sandbox`].
 /// With neither command nor entrypoint it takes commands. Otherwise it is
@@ -31,28 +31,37 @@ pub struct Sandbox {
 /// the image; awaited, the sandbox, once it's running.
 #[must_use = "a sandbox is made once this is awaited"]
 pub struct SandboxBuilder {
-    client: Client,
+    client: Arc<Controller>,
     draft: SandboxDraft,
 }
 
-/// A sandbox's calls: its client,
-/// its path, and what a refusal means once it ended.
-#[derive(Clone, Debug)]
-pub(crate) struct SandboxCalls {
-    pub(crate) client: Client,
-    pub(crate) id: SandboxId,
-    pub(crate) path: String,
-}
-
-impl SandboxBuilder {
-    pub(crate) fn new(client: Client, image: String) -> Self {
-        let draft = SandboxDraft {
-            image,
+impl Client {
+    /// A sandbox of `image`, as `docker run` takes it, once it's running.
+    pub fn create_sandbox(&self, image: impl Into<String>) -> SandboxBuilder {
+        self.create_from_draft(SandboxDraft {
+            image: image.into(),
             ..SandboxDraft::default()
-        };
-        Self { client, draft }
+        })
     }
 
+    pub fn create_from_draft(&self, draft: SandboxDraft) -> SandboxBuilder {
+        SandboxBuilder {
+            client: self.controller(),
+            draft,
+        }
+    }
+
+    /// A handle to a sandbox made elsewhere.
+    pub async fn connect_sandbox(&self, id: SandboxId) -> Result<Sandbox> {
+        let sandbox = self.sandbox(id).await?;
+        Ok(Sandbox::new(
+            SandboxCalls::new(self.controller(), id),
+            sandbox,
+            None,
+        ))
+    }
+}
+impl SandboxBuilder {
     pub fn command(mut self, command: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.draft.command = command.into_iter().map(Into::into).collect();
         self
@@ -100,13 +109,14 @@ impl SandboxBuilder {
     }
 
     async fn create(self) -> Result<Sandbox> {
-        Sandbox::started(self.client, "/sandboxes", &self.draft, Some(0)).await
+        let created = self.client.enqueue(&self.draft).await?;
+        Sandbox::started(self.client, created, Some(0)).await
     }
 }
 
 impl IntoFuture for SandboxBuilder {
     type Output = Result<Sandbox>;
-    type IntoFuture = Pin<Box<dyn Future<Output = Result<Sandbox>> + Send>>;
+    type IntoFuture = Task<Result<Sandbox>>;
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(self.create())
@@ -114,51 +124,42 @@ impl IntoFuture for SandboxBuilder {
 }
 
 impl Sandbox {
-    pub(crate) fn new(
-        client: Client,
-        sandbox: dvm_api::Sandbox,
-        input_offset: Option<u64>,
-    ) -> Self {
-        let calls = SandboxCalls {
-            path: format!("/sandboxes/{}", sandbox.id),
-            client,
-            id: sandbox.id,
-        };
-        let session = sandbox
-            .spec
+    fn new(calls: SandboxCalls, sandbox: dvm_api::Sandbox, input_offset: Option<u64>) -> Self {
+        let dvm_api::Sandbox {
+            spec,
+            branched_from,
+            ..
+        } = sandbox;
+        let session = spec
             .takes_commands()
             .then(|| Session::new(calls.clone(), input_offset));
         Self {
             calls,
-            spec: Arc::new(Mutex::new(sandbox.spec)),
-            branched_from: sandbox.branched_from,
+            spec: Arc::new(Mutex::new(spec)),
+            branched_from,
             session,
         }
     }
 
-    pub(crate) async fn branch_from(
-        client: Client,
-        parent: SandboxId,
-        thread: u64,
-        event: u64,
-    ) -> Result<Self> {
-        let path = format!("/sandboxes/{parent}/branch");
-        Self::started(client, &path, &BranchSandbox { thread, event }, None).await
+    async fn branch_from(parent: &SandboxCalls, thread: u64, event: u64) -> Result<Self> {
+        let created = parent
+            .client
+            .branch_sandbox(parent.id, &BranchSandbox { thread, event })
+            .await?;
+        Self::started(parent.client.clone(), created, None).await
     }
 
     async fn started(
-        client: Client,
-        path: &str,
-        body: &impl Serialize,
+        client: Arc<Controller>,
+        created: dvm_api::Sandbox,
         input_offset: Option<u64>,
     ) -> Result<Self> {
-        let created: dvm_api::Sandbox = client.json(Method::POST, path, &[], Some(body)).await?;
-        let mut sandbox = Self::new(client, created.clone(), input_offset);
+        let calls = SandboxCalls::new(client, created.id);
         // Dropped while it starts, it's stopped: no one holds it.
-        let mut stop_on_drop = StopOnDrop(Some(sandbox.calls.clone()));
-        sandbox.branched_from = sandbox.calls.wait_until_live(created).await?;
+        let mut stop_on_drop = StopOnDrop(Some(calls.clone()));
+        let live = calls.wait_until_live(created).await?;
         stop_on_drop.0 = None;
-        Ok(sandbox)
+        Ok(Self::new(calls, live, input_offset))
     }
 
     pub fn id(&self) -> SandboxId {
@@ -183,7 +184,7 @@ impl Sandbox {
     /// recorded, with the same spec. Its [`Sandbox::branched_from`] says
     /// where the switch landed.
     pub async fn branch(&self, thread: u64, event: u64) -> Result<Sandbox> {
-        Self::branch_from(self.calls.client.clone(), self.calls.id, thread, event).await
+        Self::branch_from(&self.calls, thread, event).await
     }
 
     /// Where it is: queued, running, paused, exited, stopped, failed.
@@ -192,24 +193,18 @@ impl Sandbox {
     }
 
     pub async fn pause(&self) -> Result<()> {
-        self.act("pause").await
+        self.act(RunAction::Pause).await
     }
 
     pub async fn resume(&self) -> Result<()> {
-        self.act("resume").await
+        self.act(RunAction::Resume).await
     }
 
     /// Where its connections out may go from now on; those open stay.
     pub async fn set_network(&self, network: &SandboxNetwork) -> Result<()> {
         let calls = &self.calls;
-        let path = format!("{}/network", calls.path);
         let updated = calls
-            .while_live(calls.client.json::<dvm_api::Sandbox>(
-                Method::PUT,
-                &path,
-                &[],
-                Some(network),
-            ))
+            .while_live(calls.client.set_network(calls.id, network))
             .await?;
         *self.spec.lock().unwrap() = updated.spec;
         Ok(())
@@ -220,16 +215,10 @@ impl Sandbox {
     /// one. One that already ended stays as it is.
     pub async fn stop(&self) -> Result<()> {
         let calls = &self.calls;
-        let stop = format!("{}/stop", calls.path);
-        match calls
-            .client
-            .json_idempotent::<Run>(Method::POST, &stop, &[], None::<&()>)
-            .await
-        {
+        match calls.client.act(calls.id, RunAction::Stop).await {
             Ok(_) => {}
             Err(refused @ Error::Conflict { .. }) => {
-                let run = calls.sandbox().await?.run;
-                if run.state.is_active() {
+                if calls.state().await?.is_active() {
                     return Err(refused);
                 }
             }
@@ -250,28 +239,30 @@ impl Sandbox {
 
     /// Returns once started. Omitted stdin stays open for the handle.
     pub fn start(&self, command: impl Into<CommandLine>) -> StartBuilder {
-        StartBuilder {
-            session: self.session.clone(),
-            stdin: None,
-            run: dvm_api::SandboxRun {
+        self.start_request(
+            dvm_api::SandboxRun {
                 program: command.into().0,
                 env: Default::default(),
                 cwd: None,
                 stdin: true,
                 user: None,
             },
-        }
+            None,
+        )
+    }
+
+    pub fn start_request(&self, run: dvm_api::SandboxRun, stdin: Option<Vec<u8>>) -> StartBuilder {
+        StartBuilder::new(self.session.clone(), run, stdin)
     }
 
     /// Writes in pieces. Parent directories must exist. A failed write can
     /// leave a partial file, with no protocol operation to roll it back.
     pub fn write_file(&self, path: impl Into<String>, data: impl AsRef<[u8]>) -> WriteFileBuilder {
-        WriteFileBuilder {
-            session: self.session.clone(),
-            path: path.into(),
-            data: data.as_ref().to_vec(),
-            mode: None,
-        }
+        self.write_bytes(path.into(), data.as_ref().to_vec())
+    }
+
+    pub fn write_bytes(&self, path: String, data: Vec<u8>) -> WriteFileBuilder {
+        WriteFileBuilder::new(self.session.clone(), path, data)
     }
 
     pub async fn read_file(&self, path: impl Into<String>) -> Result<Vec<u8>> {
@@ -289,7 +280,11 @@ impl Sandbox {
     }
 
     pub fn seek(&self, target: SeekTarget) -> SeekBuilder {
-        SeekBuilder::new(self.calls.client.clone(), self.calls.id, target)
+        SeekBuilder {
+            calls: self.calls.clone(),
+            target,
+            watches: Vec::new(),
+        }
     }
 
     pub fn seek_end(&self) -> SeekBuilder {
@@ -322,81 +317,12 @@ impl Sandbox {
         Ok(())
     }
 
-    async fn act(&self, action: &str) -> Result<()> {
+    async fn act(&self, action: RunAction) -> Result<()> {
         let calls = &self.calls;
-        let path = format!("{}/{action}", calls.path);
         calls
-            .while_live(
-                calls
-                    .client
-                    .json::<Run>(Method::POST, &path, &[], None::<&()>),
-            )
+            .while_live(calls.client.act(calls.id, action))
             .await
             .map(drop)
-    }
-}
-
-impl SandboxCalls {
-    pub(crate) async fn wait(&self) -> Result<i32> {
-        let mut run = self.sandbox().await?.run;
-        loop {
-            match run.state {
-                RunState::Exited { code } => return Ok(code),
-                state if !state.is_active() => return Err(Error::ended(self.id, state)),
-                _ => run = self.newer_than(&run).await?.run,
-            }
-        }
-    }
-
-    pub(crate) async fn state(&self) -> Result<RunState> {
-        Ok(self.sandbox().await?.run.state)
-    }
-
-    /// What `call` answers; if it's refused because the sandbox ended, that
-    /// it ended, and how.
-    pub(crate) async fn while_live<T>(&self, call: impl Future<Output = Result<T>>) -> Result<T> {
-        match call.await {
-            Err(refused @ Error::Conflict { .. }) => {
-                Err(self.ended_error().await?.unwrap_or(refused))
-            }
-            answer => answer,
-        }
-    }
-
-    /// What a call to it returns if it ended; `None` if it hasn't.
-    pub(crate) async fn ended_error(&self) -> Result<Option<Error>> {
-        let state = self.state().await?;
-        Ok((!state.is_active()).then(|| Error::ended(self.id, state)))
-    }
-
-    async fn sandbox(&self) -> Result<dvm_api::Sandbox> {
-        self.client
-            .json(Method::GET, &self.path, &[], None::<&()>)
-            .await
-    }
-
-    /// Once its process runs, and a branch's past the switch to live, which
-    /// it refuses input until: where it was branched from, then.
-    async fn wait_until_live(&self, mut sandbox: dvm_api::Sandbox) -> Result<Option<BranchedFrom>> {
-        loop {
-            let live = sandbox
-                .branched_from
-                .is_none_or(|from| from.recording_ns.is_some());
-            match sandbox.run.state {
-                RunState::Running | RunState::Paused | RunState::Exited { .. } if live => {
-                    return Ok(sandbox.branched_from);
-                }
-                state if !state.is_active() => return Err(Error::ended(self.id, state)),
-                _ => sandbox = self.newer_than(&sandbox.run).await?,
-            }
-        }
-    }
-
-    async fn newer_than(&self, run: &Run) -> Result<dvm_api::Sandbox> {
-        let query = [("newer_than", run.version.to_string())];
-        self.client
-            .json(Method::GET, &self.path, &query, None::<&()>)
-            .await
     }
 }
 
@@ -406,28 +332,206 @@ struct StopOnDrop(Option<SandboxCalls>);
 
 impl Drop for StopOnDrop {
     fn drop(&mut self) {
-        let (Some(calls), Ok(runtime)) = (self.0.take(), tokio::runtime::Handle::try_current())
-        else {
+        let Some(calls) = self.0.take() else {
             return;
         };
-        runtime.spawn(async move {
-            let stop = format!("{}/stop", calls.path);
-            let _ = calls
-                .client
-                .json_idempotent::<Run>(Method::POST, &stop, &[], None::<&()>)
-                .await;
-        });
+        crate::runtime::spawn(Box::pin(async move {
+            let _ = calls.client.act(calls.id, RunAction::Stop).await;
+        }));
     }
 }
 
 struct FinishScopeOnDrop(Option<Sandbox>);
 impl Drop for FinishScopeOnDrop {
     fn drop(&mut self) {
-        if let (Some(sandbox), Ok(runtime)) = (self.0.take(), tokio::runtime::Handle::try_current())
-        {
-            runtime.spawn(async move {
+        if let Some(sandbox) = self.0.take() {
+            crate::runtime::spawn(Box::pin(async move {
                 let _ = sandbox.finish_scope().await;
-            });
+            }));
         }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct SandboxPoint {
+    calls: SandboxCalls,
+    stop: Arc<DvmStop>,
+}
+
+#[must_use = "a seek happens once awaited"]
+pub struct SeekBuilder {
+    calls: SandboxCalls,
+    target: SeekTarget,
+    watches: Vec<WatchPoint>,
+}
+
+#[must_use = "a step happens once awaited"]
+pub struct StepBuilder {
+    point: SandboxPoint,
+    watches: Vec<WatchPoint>,
+}
+
+#[must_use = "stat runs once awaited"]
+pub struct StatBuilder {
+    point: SandboxPoint,
+    path: String,
+    follow_symlinks: bool,
+}
+
+impl SeekBuilder {
+    pub fn watch(mut self, watch: WatchPoint) -> Self {
+        self.watches.push(watch);
+        self
+    }
+
+    pub fn watches(mut self, watches: impl IntoIterator<Item = WatchPoint>) -> Self {
+        self.watches.extend(watches);
+        self
+    }
+
+    async fn run(self) -> Result<SandboxPoint> {
+        let stop = self.calls.seek(self.target, self.watches).await?;
+        Ok(SandboxPoint {
+            calls: self.calls,
+            stop: Arc::new(stop),
+        })
+    }
+}
+
+impl IntoFuture for SeekBuilder {
+    type Output = Result<SandboxPoint>;
+    type IntoFuture = Task<Result<SandboxPoint>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(self.run())
+    }
+}
+
+impl StepBuilder {
+    pub fn watch(mut self, watch: WatchPoint) -> Self {
+        self.watches.push(watch);
+        self
+    }
+
+    pub fn watches(mut self, watches: impl IntoIterator<Item = WatchPoint>) -> Self {
+        self.watches.extend(watches);
+        self
+    }
+
+    async fn run(self) -> Result<Option<SandboxPoint>> {
+        let next = self
+            .point
+            .calls
+            .step(&self.point.stop, self.watches)
+            .await?;
+        Ok(next.map(|stop| SandboxPoint {
+            calls: self.point.calls,
+            stop: Arc::new(stop),
+        }))
+    }
+}
+
+impl IntoFuture for StepBuilder {
+    type Output = Result<Option<SandboxPoint>>;
+    type IntoFuture = Task<Result<Option<SandboxPoint>>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(self.run())
+    }
+}
+
+impl StatBuilder {
+    pub fn follow_symlinks(mut self, follow: bool) -> Self {
+        self.follow_symlinks = follow;
+        self
+    }
+
+    async fn run(self) -> Result<FileStatus> {
+        self.point
+            .calls
+            .stat(&self.point.stop, self.path, self.follow_symlinks)
+            .await
+    }
+}
+
+impl IntoFuture for StatBuilder {
+    type Output = Result<FileStatus>;
+    type IntoFuture = Task<Result<FileStatus>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(self.run())
+    }
+}
+
+impl SandboxPoint {
+    pub fn sandbox_id(&self) -> SandboxId {
+        self.calls.id
+    }
+
+    /// [`Sandbox::branch`] at this point.
+    pub async fn branch(&self) -> Result<Sandbox> {
+        Sandbox::branch_from(&self.calls, self.thread(), self.event()).await
+    }
+
+    pub fn ns(&self) -> Option<u64> {
+        self.stop.recording_ns
+    }
+
+    pub fn thread(&self) -> u64 {
+        self.stop.thread
+    }
+
+    pub fn process(&self) -> u64 {
+        self.stop.process
+    }
+
+    pub fn operations(&self) -> u64 {
+        self.stop.operations
+    }
+
+    pub fn event(&self) -> u64 {
+        self.stop.event
+    }
+
+    pub fn at(&self) -> &StopEvent {
+        &self.stop.at
+    }
+
+    pub fn stats(&self) -> &HashMap<String, u64> {
+        &self.stop.stats
+    }
+
+    pub fn step(&self) -> StepBuilder {
+        StepBuilder {
+            point: self.clone(),
+            watches: Vec::new(),
+        }
+    }
+
+    pub fn snapshot(&self) -> (SandboxId, &DvmStop) {
+        (self.calls.id, &self.stop)
+    }
+
+    pub fn stat(&self, path: impl Into<String>) -> StatBuilder {
+        StatBuilder {
+            point: self.clone(),
+            path: path.into(),
+            follow_symlinks: true,
+        }
+    }
+
+    pub async fn list_dir(&self, path: impl AsRef<str>) -> Result<Vec<PathDirectoryEntry>> {
+        self.calls.list_dir(&self.stop, path.as_ref()).await
+    }
+
+    pub async fn read_file(&self, path: impl AsRef<str>) -> Result<Vec<u8>> {
+        self.calls.read_file(&self.stop, path.as_ref()).await
+    }
+
+    /// Every change to the regular file at `path` here, over the whole
+    /// recording, as a Parquet file: a row a change, in the order they were
+    /// made. dvm.run replays the recording to make it, once per file.
+    pub async fn file_changes(&self, path: impl AsRef<str>) -> Result<Vec<u8>> {
+        self.calls.file_changes(&self.stop, path.as_ref()).await
     }
 }

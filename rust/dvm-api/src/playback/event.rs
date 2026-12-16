@@ -1,0 +1,144 @@
+use serde::{Deserialize, Serialize};
+
+use crate::{ByteChunk, ExecEvent, OutputStream, Run, RunId, SandboxCall, SandboxInspection};
+
+/// Why a queued run without a runner is waiting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+#[serde(rename_all = "snake_case")]
+pub enum QueueReason {
+    NoRunners,
+    Busy,
+    TooBig,
+    Refused,
+}
+
+/// Where a run is before or as it runs, streamed on `GET /api/events?output=<run>`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+#[serde(tag = "stage", rename_all = "snake_case")]
+pub enum RunStage {
+    Queued {
+        ahead: u32,
+        reason: QueueReason,
+    },
+    Starting {
+        runner: String,
+    },
+    WaitingForImageLock,
+    PullingImage {
+        layers_done: u32,
+        layers_total: u32,
+        bytes_done: u64,
+        bytes_total: u64,
+    },
+    UnpackingImage {
+        layers_done: u32,
+        layers_total: u32,
+        bytes_done: u64,
+        bytes_total: u64,
+    },
+    IndexingImage,
+    StartingVm,
+    /// A branch replays its parent, `ns` into the parent's recording, on
+    /// its way to `to_ns`, where it switches to live.
+    Replaying {
+        ns: u64,
+        to_ns: u64,
+    },
+    Running,
+}
+
+/// What the controller's event stream, `GET /api/events`, sends: one
+/// Server-Sent Event per change, its data this, as JSON. A page fetches
+/// what it shows once the stream says [`ControllerEvent::Ready`], then
+/// follows the changes, and fetches nothing more while it does.
+///
+/// `GET /api/events?output=<run>` also follows that run's output: all of it
+/// so far, then each chunk as its runner sends it; and, for a sandbox that
+/// takes commands, its calls likewise.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ControllerEvent {
+    /// From here on, every change reaches this stream; what was fetched
+    /// before may be stale, so fetch it again. First on each connection,
+    /// and again whenever the stream fell behind and missed changes.
+    Ready,
+    /// A run the user may see, as it is now: queued, sent to a runner,
+    /// started, paused or resumed, ended.
+    Run { run: Run },
+    /// Point-in-time inspection state of a sandbox.
+    Inspection { inspection: SandboxInspection },
+    /// Where the followed active run is in its queue, preparation, or execution.
+    Stage { run: RunId, stage: RunStage },
+    /// What the followed run's program wrote, at `offset` in its stream.
+    /// Chunks may overlap what came before; none leaves a gap.
+    Output {
+        run: RunId,
+        stream: OutputStream,
+        offset: u64,
+        chunk: ByteChunk,
+    },
+    /// A call of the followed run's sandbox, as it is now: each one so far
+    /// once the stream starts, then each as it changes. A call may come
+    /// again unchanged, or older than one before: its revision says.
+    Call { run: RunId, call: SandboxCall },
+    /// An `execve` observed live during the followed recording.
+    Exec { run: RunId, exec: ExecEvent },
+    /// A runner connected or went, or took or gave back room for a run.
+    Runners,
+}
+
+impl ControllerEvent {
+    /// The stream's path, following `output_of`'s output if given.
+    pub fn path(output_of: Option<RunId>) -> String {
+        match output_of {
+            Some(run) => format!("/api/events?output={run}"),
+            None => "/api/events".to_owned(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn serializes_tagged_with_output_in_base64() {
+        let ready = serde_json::to_string(&ControllerEvent::Ready).unwrap();
+        assert_eq!(ready, r#"{"kind":"ready"}"#);
+        let output = ControllerEvent::Output {
+            run: RunId::new(7),
+            stream: OutputStream::Stdout,
+            offset: 3,
+            chunk: ByteChunk::new(vec![b'h', b'i', 0xff]),
+        };
+        let encoded = serde_json::to_string(&output).unwrap();
+        assert_eq!(
+            encoded,
+            r#"{"kind":"output","run":7,"stream":"stdout","offset":3,"chunk":"aGn/"}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<ControllerEvent>(&encoded).unwrap(),
+            output
+        );
+        let stage = ControllerEvent::Stage {
+            run: RunId::new(7),
+            stage: RunStage::PullingImage {
+                layers_done: 1,
+                layers_total: 4,
+                bytes_done: 1024,
+                bytes_total: 4096,
+            },
+        };
+        let encoded = serde_json::to_string(&stage).unwrap();
+        assert_eq!(
+            serde_json::from_str::<ControllerEvent>(&encoded).unwrap(),
+            stage
+        );
+    }
+}

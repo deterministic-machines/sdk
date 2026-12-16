@@ -3,13 +3,40 @@ title: Python reference
 description: API reference for every public class and method exported by the dvm-run Python package.
 ---
 
-Written by hand from `python/src/dvm` (version 0.3.0) because the package's
+Written by hand from `python/src/dvm` (version 0.4.0) because the package's
 docstrings are not generated into this static site; covers every symbol in
 `dvm.__all__`.
 
 `Sandbox`, `SandboxPoint`, and `Command` are blocking; `AsyncSandbox`,
 `AsyncSandboxPoint`, and `AsyncCommand` provide the same methods as
 coroutines.
+
+## Controller client
+
+`AsyncClient` exposes the dashboard operations as coroutines. Records
+use the HTTP API's field names. File downloads return `bytes`.
+
+```python
+import asyncio
+from contextlib import aclosing
+from dvm import AsyncClient
+
+async def main():
+    client = AsyncClient()
+    async with aclosing(client.events()) as events:
+        async for event in events:
+            if event["kind"] == "ready":
+                page = await client.sandboxes()
+                print([s["id"] for s in page["sandboxes"]])
+                break
+
+asyncio.run(main())
+```
+
+Use `seek`, `inspection_stops`, `step_inspection`, and `stop_stack`
+for interactive replay. Pass the stop number to `file_contents`, or
+`None` to read live files. API keys cannot manage keys, approve CLI
+logins, start checkout, or open the billing portal.
 
 ## `Sandbox`
 
