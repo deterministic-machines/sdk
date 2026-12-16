@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      - run: pip install . pytest
+      - run: pip install -e . pytest
       - run: pytest -q
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv run --no-project --python ${{ matrix.python }} --with harbor --with pytest --with-editable . pytest -q tests/test_harbor.py tests/test_harbor_platform.py

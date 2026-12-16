@@ -4,15 +4,16 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use dvm_api::{ApiError, SandboxId};
+use dvm_api::ApiError;
 use reqwest::header::HeaderMap;
 use reqwest::{Method, RequestBuilder, StatusCode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::credentials;
 use crate::error::{Error, Result};
-use crate::sandbox::{Sandbox, SandboxBuilder};
+use crate::runtime::sleep;
 
 pub const DEFAULT_API_URL: &str = "https://sandbox.dvm.run";
 
@@ -31,11 +32,11 @@ const MAX_RETRY_AFTER: Duration = Duration::from_secs(5);
 /// clone: clones share their connections.
 #[derive(Clone, Debug)]
 pub struct Client {
-    inner: Arc<Connection>,
+    inner: Arc<Controller>,
 }
 
 #[derive(Debug)]
-struct Connection {
+pub struct Controller {
     url: String,
     api: String,
     key: Option<String>,
@@ -47,6 +48,7 @@ pub(crate) type Query<'a> = &'a [(&'a str, String)];
 impl Client {
     /// dvm.run at `DVM_API_URL`, else `https://sandbox.dvm.run`, with the key
     /// in `DVM_API_KEY`, else the one `dvm-run login` saved for it.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn from_env() -> Result<Self> {
         let api_url = api_url_of(None);
         let key = match std::env::var("DVM_API_KEY") {
@@ -64,11 +66,15 @@ impl Client {
         Self::with_key(api_url.into(), Some(api_key.into()))
     }
 
-    /// As no one, for what needs no key: a login.
+    /// Use the browser's same-origin session, or start a terminal login.
+    pub fn anonymous(api_url: impl Into<String>) -> Self {
+        Self::with_key(api_url.into(), None)
+    }
+
     pub(crate) fn with_key(api_url: String, key: Option<String>) -> Self {
         let url = api_url.trim_end_matches('/').to_owned();
         Self {
-            inner: Arc::new(Connection {
+            inner: Arc::new(Controller {
                 api: format!("{url}/api"),
                 url,
                 key,
@@ -77,22 +83,22 @@ impl Client {
         }
     }
 
+    pub(crate) fn controller(&self) -> Arc<Controller> {
+        Arc::clone(&self.inner)
+    }
+}
+
+impl std::ops::Deref for Client {
+    type Target = Controller;
+    fn deref(&self) -> &Controller {
+        &self.inner
+    }
+}
+
+impl Controller {
     /// The dvm.run it calls.
     pub fn api_url(&self) -> &str {
-        &self.inner.url
-    }
-
-    /// A sandbox of `image`, as `docker run` takes it, once it's running.
-    pub fn create_sandbox(&self, image: impl Into<String>) -> SandboxBuilder {
-        SandboxBuilder::new(self.clone(), image.into())
-    }
-
-    /// A handle to a sandbox made elsewhere.
-    pub async fn connect_sandbox(&self, id: SandboxId) -> Result<Sandbox> {
-        let sandbox = self
-            .json(Method::GET, &format!("/sandboxes/{id}"), &[], None::<&()>)
-            .await?;
-        Ok(Sandbox::new(self.clone(), sandbox, None))
+        &self.url
     }
 
     /// The answer's JSON; an empty answer is `null`.
@@ -204,19 +210,43 @@ impl Client {
     }
 
     fn request(&self, method: Method, path: &str, query: Query<'_>) -> RequestBuilder {
-        let request = self
-            .inner
-            .http
-            .request(method, format!("{}{path}", self.inner.api));
+        self.authorized(
+            self.http.request(method, format!("{}{path}", self.api)),
+            query,
+        )
+    }
+
+    fn authorized(&self, request: RequestBuilder, query: Query<'_>) -> RequestBuilder {
         let request = if query.is_empty() {
             request
         } else {
             request.query(query)
         };
-        match &self.inner.key {
+        match &self.key {
             Some(key) => request.bearer_auth(key),
             None => request,
         }
+    }
+
+    pub(crate) async fn event_stream(
+        &self,
+        output: Option<dvm_api::RunId>,
+    ) -> Result<reqwest::Response> {
+        let path = dvm_api::ControllerEvent::path(output);
+        let response = self
+            .authorized(self.http.get(format!("{}{path}", self.url)), &[])
+            .send()
+            .await
+            .map_err(|e| Error::network("opening event stream", e))?;
+        let status = response.status();
+        if status.is_success() {
+            return Ok(response);
+        }
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|e| Error::network("reading event refusal", e))?;
+        Err(refusal(status, &bytes))
     }
 
     async fn send(
@@ -246,11 +276,11 @@ impl Client {
                     if let Some(delay) = delay
                         && retryable_error(&error, idempotent, true)
                     {
-                        tokio::time::sleep(delay).await;
+                        sleep(delay).await;
                         continue;
                     }
                     return Err(Error::network(
-                        format!("couldn't reach {}{path}", self.inner.api),
+                        format!("couldn't reach {}{path}", self.api),
                         error,
                     ));
                 }
@@ -263,7 +293,7 @@ impl Client {
                     if let Some(delay) = delay
                         && retryable_error(&error, idempotent, false)
                     {
-                        tokio::time::sleep(delay).await;
+                        sleep(delay).await;
                         continue;
                     }
                     return Err(Error::network(format!("reading {path}"), error));
@@ -274,23 +304,27 @@ impl Client {
                 && retryable_status(status.as_u16(), idempotent)
             {
                 let wait = retry_after.map_or(delay, |hint| hint.max(delay).min(MAX_RETRY_AFTER));
-                tokio::time::sleep(wait).await;
+                sleep(wait).await;
                 continue;
             }
             if status.is_success() {
                 return Ok(bytes.to_vec());
             }
-            return Err(Error::refusal(
-                status.as_u16(),
-                refusal_reason(status, &bytes),
-            ));
+            return Err(refusal(status, &bytes));
         }
         unreachable!()
     }
 }
 
 fn retryable_error(error: &reqwest::Error, idempotent: bool, sending: bool) -> bool {
-    !error.is_builder() && (idempotent || (sending && error.is_connect()))
+    #[cfg(not(target_arch = "wasm32"))]
+    let before_send = sending && error.is_connect();
+    #[cfg(target_arch = "wasm32")]
+    let before_send = {
+        let _ = sending;
+        false
+    };
+    !error.is_builder() && (idempotent || before_send)
 }
 
 fn retryable_status(status: u16, idempotent: bool) -> bool {
@@ -308,6 +342,22 @@ fn retry_after_delay(headers: &HeaderMap) -> Option<Duration> {
         .map(Duration::from_secs)
 }
 
+fn refusal(status: StatusCode, bytes: &[u8]) -> Error {
+    if let Ok(refusal) = serde_json::from_slice::<dvm_api::FileRefusal>(bytes) {
+        return Error::File {
+            status: status.as_u16(),
+            refusal,
+        };
+    }
+    if let Ok(refusal) = serde_json::from_slice::<dvm_api::StopRefusal>(bytes) {
+        return Error::Stop {
+            status: status.as_u16(),
+            refusal,
+        };
+    }
+    Error::refusal(status.as_u16(), refusal_reason(status, bytes))
+}
+
 fn refusal_reason(status: StatusCode, bytes: &[u8]) -> String {
     if let Ok(refusal) = serde_json::from_slice::<ApiError>(bytes) {
         return refusal.message;
@@ -321,6 +371,7 @@ fn refusal_reason(status: StatusCode, bytes: &[u8]) -> String {
 }
 
 /// dvm.run's address: `given`, else `DVM_API_URL`, else dvm.run's.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn api_url_of(given: Option<&str>) -> String {
     let from_environment = std::env::var("DVM_API_URL").ok();
     let url = given

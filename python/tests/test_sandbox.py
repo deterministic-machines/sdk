@@ -4,10 +4,26 @@ import os
 import uuid
 import pytest
 from conftest import IMAGE
-from dvm import (AsyncSandbox, AuthenticationError,
+from dvm import (ApiError, AsyncClient, AsyncSandbox, AuthenticationError,
                  DvmError, InvalidRequestError, Sandbox, SandboxEndedError)
 
 pytestmark = pytest.mark.platform
+
+
+def test_dashboard_client_reads_the_account_and_watches_events():
+    async def run():
+        client = AsyncClient()
+        assert (await client.me())["login"]
+        stream = client.events()
+        try:
+            assert (await anext(stream))["kind"] == "ready"
+            assert isinstance((await client.sandboxes())["sandboxes"], list)
+            with pytest.raises(ApiError) as refusal:
+                await client.api_keys()
+            assert refusal.value.status == 403
+        finally:
+            await stream.aclose()
+    asyncio.run(run())
 
 
 def test_a_program_returns_its_output_and_exit_code():

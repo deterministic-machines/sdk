@@ -9,7 +9,7 @@ use dvm_api::{
 };
 
 use crate::command_user::CommandUser;
-use crate::request_loop::{Answers, Poller, descriptor, nonblocking};
+use crate::transport::{Answers, Poller, descriptor, nonblocking};
 
 pub struct Commands {
     shell: Option<(&'static str, &'static str)>,

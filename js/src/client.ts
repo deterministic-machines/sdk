@@ -1,0 +1,212 @@
+import type * as api from "./controller-api.ts";
+import { call, connect, type ClientOptions } from "./connection.ts";
+import { CallError } from "./errors.ts";
+import * as core from "./wasm/core.js";
+
+export const SIGN_IN_PATH = "/api/auth/github";
+
+export function fileErrorOf(error: unknown) {
+  return error instanceof CallError ? error.fileError : undefined;
+}
+
+export function stopErrorOf(error: unknown) {
+  return error instanceof CallError ? error.stopError : undefined;
+}
+
+export type GoOn =
+  | { to: "next"; watchPoints?: readonly api.WatchPoint[] }
+  | { to: "continue"; recordEvents?: boolean; watchPoints?: readonly api.WatchPoint[] };
+
+type Bytes = Uint8Array<ArrayBuffer>;
+type Stop = number | undefined;
+
+export class Client {
+  readonly #core: core.Client;
+  private constructor(handle: core.Client) {
+    this.#core = handle;
+  }
+
+  static async open(options: ClientOptions = {}) {
+    return new Client(await connect(options));
+  }
+
+  /** Use the session cookie on the page's own origin. */
+  static session() {
+    return new Client(core.open(globalThis.location.origin));
+  }
+
+  me = (): Promise<api.Account> => call(this.#core.me("[]"));
+  signOut = (): Promise<void> => call(this.#core.sign_out("[]"));
+  leaveWaitlistDetails = (details: api.WaitlistDetails): Promise<api.Waitlisted> =>
+    call(this.#core.leave_waitlist_details(JSON.stringify([details])));
+  billing = (): Promise<api.Billing> => call(this.#core.billing("[]"));
+  checkout = (): Promise<api.BillingRedirect> => call(this.#core.checkout("[]"));
+  billingPortal = (): Promise<api.BillingRedirect> => call(this.#core.billing_portal("[]"));
+  apiKeys = (): Promise<api.ApiKey[]> => call(this.#core.api_keys("[]"));
+  createApiKey = (name: string): Promise<api.CreatedApiKey> =>
+    call(this.#core.create_api_key(JSON.stringify([name])));
+  revokeApiKey = (id: number): Promise<void> => call(this.#core.revoke_api_key(JSON.stringify([id])));
+  cliLogin = (token: string): Promise<api.CliLogin> => call(this.#core.cli_login(JSON.stringify([token])));
+  approveCliLogin = (token: string): Promise<void> =>
+    call(this.#core.approve_cli_login(JSON.stringify([token])));
+
+  sandboxes = (before?: number): Promise<api.SandboxesPage> =>
+    call(this.#core.sandboxes(JSON.stringify([before])));
+  sandbox = (id: number): Promise<api.Sandbox> => call(this.#core.sandbox(JSON.stringify([id])));
+  checkForm = (form: api.SandboxForm): Promise<api.FormCheck> =>
+    call(this.#core.check_form(JSON.stringify([form])));
+  createSandbox = (draft: api.SandboxDraft): Promise<api.Sandbox> =>
+    call(this.#core.enqueue(JSON.stringify([draft])));
+  branchSandbox = (id: number, at: api.BranchSandbox): Promise<api.Sandbox> =>
+    call(this.#core.branch_sandbox(JSON.stringify([id, at])));
+  deleteSandbox = (id: number): Promise<void> => call(this.#core.delete_sandbox(JSON.stringify([id])));
+  setNetwork = (id: number, network: api.SandboxNetwork): Promise<api.Sandbox> =>
+    call(this.#core.set_network(JSON.stringify([id, network])));
+  act = (id: number, action: api.RunAction): Promise<api.Run> =>
+    call(this.#core.act(JSON.stringify([id, action])));
+  stats = (id: number): Promise<api.StatsSample[]> => call(this.#core.stats(JSON.stringify([id])));
+  timeline = (id: number): Promise<api.SandboxTimeline | null> =>
+    call(this.#core.timeline(JSON.stringify([id])));
+  callOutput = (id: number, callId: number): Promise<api.CallOutput> =>
+    call(this.#core.call_output(JSON.stringify([id, callId])));
+
+  seek = (
+    id: number,
+    target: api.SeekTarget,
+    watchPoints?: readonly api.WatchPoint[],
+    after?: number,
+  ): Promise<api.SandboxInspection> =>
+    call(
+      this.#core.seek(
+        JSON.stringify([id, { target, watch_points: watchPoints?.length ? watchPoints : undefined }, after]),
+      ),
+    );
+  inspection = (id: number): Promise<api.SandboxInspection> =>
+    call(this.#core.inspection(JSON.stringify([id])));
+  prepareInspection = (id: number): Promise<void> =>
+    call(this.#core.prepare_inspection(JSON.stringify([id])));
+  inspectionStops = (id: number): Promise<api.InspectionStop[]> =>
+    call(this.#core.inspection_stops(JSON.stringify([id])));
+  inspectionStats = (id: number): Promise<api.StatsSample[]> =>
+    call(this.#core.inspection_stats(JSON.stringify([id])));
+  inspectionEvents = (id: number): Promise<api.WatchedEvents> =>
+    call(this.#core.inspection_events(JSON.stringify([id])));
+  pauseInspection = (id: number): Promise<api.SandboxInspection> =>
+    call(this.#core.pause_inspection(JSON.stringify([id])));
+  advanceInspection = (id: number, stop: number, how: GoOn): Promise<api.SandboxInspection> => {
+    const step = { stop_number: stop, watch_points: how.watchPoints?.length ? how.watchPoints : undefined };
+    return how.to === "next"
+      ? call(this.#core.step_inspection(JSON.stringify([id, step])))
+      : call(
+          this.#core.continue_inspection(JSON.stringify([id, { ...step, collect_events: how.recordEvents }])),
+        );
+  };
+  stopStack = (id: number, stop: number): Promise<api.StoppedStack> =>
+    call(this.#core.stop_stack(JSON.stringify([id, stop])));
+
+  fileStatus = (id: number, stop: Stop, file: number): Promise<api.FileStatus> =>
+    call(this.#core.file_status(JSON.stringify([id, stop, file])));
+  fileEntries = (id: number, stop: Stop, file: number, from: number): Promise<api.DirectoryPage> =>
+    call(this.#core.file_entries(JSON.stringify([id, stop, file, from])));
+  fileBytes = (
+    id: number,
+    stop: Stop,
+    file: number,
+    offset: number,
+    length: number,
+  ): Promise<api.FileBytes> => call(this.#core.file_bytes(JSON.stringify([id, stop, file, offset, length])));
+  fileContents = (id: number, stop: Stop, file: number, signal?: AbortSignal): Promise<Bytes> =>
+    call(this.#core.file_contents(JSON.stringify([id, stop, file]), signal), signal);
+  fileDownloadUrl = (id: number, stop: Stop, file: number, name?: api.FileName): string =>
+    this.#core.file_url(JSON.stringify([id, stop, file, name]));
+  askFileChanges = (
+    id: number,
+    request: api.FileChangesRequest,
+    signal?: AbortSignal,
+  ): Promise<api.FileChangesExport> =>
+    call(this.#core.ask_file_changes(JSON.stringify([id, request]), signal), signal);
+  fileChangesAfter = (
+    id: number,
+    exported: api.FileChangesExport,
+    signal?: AbortSignal,
+  ): Promise<api.FileChangesExport> =>
+    call(this.#core.file_changes_after(JSON.stringify([id, exported.id, exported.length]), signal), signal);
+  fileChangesDownloadUrl = (id: number, exported: api.FileChangesExport): string =>
+    this.#core.changes_url(JSON.stringify([id, exported.id]));
+  downloadChanges = (id: number, exported: api.FileChangesExport, signal?: AbortSignal): Promise<Bytes> =>
+    call(this.#core.download_changes(JSON.stringify([id, exported.id]), signal), signal);
+
+  makeFilm = (id: number): Promise<api.SandboxFilm> => call(this.#core.make_film(JSON.stringify([id])));
+  film = async (
+    id: number,
+    offset?: number,
+    signal?: AbortSignal,
+  ): Promise<{ part: api.FilmPart; bytes: Bytes }> => {
+    const [part, bytes] = await call(this.#core.film(JSON.stringify([id, offset]), signal), signal);
+    return { part, bytes };
+  };
+  stopScreen = async (
+    id: number,
+    stop: number,
+    signal?: AbortSignal,
+  ): Promise<{ size: number; compressed: Bytes } | null> => {
+    const frame = await call(this.#core.stop_screen(JSON.stringify([id, stop]), signal), signal);
+    return frame && { size: frame[0].size, compressed: frame[1] };
+  };
+  liveScreen = async (
+    id: number,
+    after?: number,
+    signal?: AbortSignal,
+  ): Promise<{ part: api.LiveScreenPart; records: Bytes }> => {
+    const [part, records] = await call(this.#core.live_screen(JSON.stringify([id, after]), signal), signal);
+    return { part, records };
+  };
+
+  commandInput(id: number) {
+    return new CommandInput(call(this.#core.command_input(JSON.stringify([id]))));
+  }
+
+  async *events(
+    output?: number,
+    signal?: AbortSignal,
+    disconnected?: (reason: Error) => void,
+  ): AsyncGenerator<api.ControllerEvent> {
+    const events: core.Events = await call(this.#core.events(JSON.stringify([output])));
+    try {
+      while (!signal?.aborted) {
+        let event: api.ControllerEvent;
+        try {
+          event = await call(events.next("[]", signal), signal);
+        } catch (error) {
+          if (signal?.aborted) return;
+          if (!disconnected || !(error instanceof Error)) throw error;
+          disconnected(error);
+          continue;
+        }
+        yield event;
+      }
+    } finally {
+      events.free();
+    }
+  }
+}
+
+export class CommandInput {
+  readonly #input: Promise<core.Input>;
+  constructor(input: Promise<core.Input>) {
+    this.#input = input;
+  }
+
+  async run(run: api.SandboxRun, newest?: number): Promise<number> {
+    return call((await this.#input).run(JSON.stringify([run, newest])));
+  }
+  async runFirst(run: api.SandboxRun): Promise<number | undefined> {
+    return (await call((await this.#input).run_first(JSON.stringify([run])))) ?? undefined;
+  }
+  async stdin(id: number, bytes: Uint8Array): Promise<void> {
+    return call((await this.#input).stdin(JSON.stringify([id]), undefined, bytes));
+  }
+  async flush(): Promise<void> {
+    return call((await this.#input).flush("[]"));
+  }
+}

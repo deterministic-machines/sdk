@@ -7,7 +7,8 @@
 import { spawn } from "node:child_process";
 import { hostname } from "node:os";
 
-import { apiUrlOf, Connection } from "./connection.ts";
+import { apiUrlOf, call } from "./connection.ts";
+import { open } from "./wasm/core.js";
 import { saveKey } from "./credentials.ts";
 
 export interface LoginOptions {
@@ -17,18 +18,6 @@ export interface LoginOptions {
   openBrowser?: boolean;
   /** Says what to do, and what it did. */
   say?: (line: string) => void;
-  fetch?: typeof fetch;
-}
-
-interface StartedLogin {
-  approve_url: string;
-  code: string;
-  collect_token: string;
-}
-
-interface CreatedKey {
-  key: { name: string };
-  secret: string;
 }
 
 /** Logs this machine in, once its user approves the login in their
@@ -36,20 +25,13 @@ interface CreatedKey {
 export async function login(options: LoginOptions = {}): Promise<string> {
   const url = apiUrlOf(options.apiUrl);
   const say = options.say ?? ((line: string) => console.log(line));
-  const terminal = new Connection(url, undefined, options.fetch);
-  const started = await terminal.json<StartedLogin>("POST", "/cli-logins", {
-    body: { machine: hostname() },
-  });
+  const terminal = open(url);
+  const started = await call(terminal.start_login(JSON.stringify([hostname()])));
   say(`Approve this login in your browser: ${started.approve_url}`);
   say(`The page shows the code ${started.code}.`);
   if (options.openBrowser ?? true) openInBrowser(started.approve_url);
-  const collect = { collect_token: started.collect_token };
-  let created: CreatedKey | null = null;
-  while (created === null) {
-    created = await terminal.json<CreatedKey | null>("POST", "/cli-logins/key", { body: collect });
-  }
-  const user = new Connection(url, created.secret, options.fetch);
-  const me = await user.json<{ login: string }>("GET", "/me");
+  const created = await call(terminal.collect_login(JSON.stringify([started.collect_token])));
+  const me = await call(open(url, created.secret).me("[]"));
   const path = await saveKey(url, created.secret);
   say(`Logged in to ${url} as ${me.login}, with the key ${created.key.name}.`);
   say(`It's saved in ${path}.`);

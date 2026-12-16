@@ -17,7 +17,7 @@ empty.
 - JSON header line (without LF): at most 64 KiB.
 - Raw payload: at most 16 MiB.
 
-Each SDK ships a codec matching `dvm-api` (`encode_frame`, `FrameDecoder`).
+All bindings use the Rust codec from `dvm-api` (`encode_frame`, `FrameDecoder`).
 
 ## Output frames
 

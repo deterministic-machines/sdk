@@ -6,7 +6,6 @@ import argparse
 import sys
 from typing import Optional, Sequence
 
-import httpx
 
 from dvm.connection import DEFAULT_API_URL
 from dvm.errors import DvmError
@@ -36,9 +35,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         login(arguments.api_url, open_browser=not arguments.no_browser)
     except DvmError as error:
         print(f"dvm-run login: {error}", file=sys.stderr)
-        return 1
-    except httpx.HTTPError as error:
-        print(f"dvm-run login: couldn't reach dvm.run: {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         return 130

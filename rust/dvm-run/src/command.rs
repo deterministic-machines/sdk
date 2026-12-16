@@ -1,5 +1,5 @@
-use std::future::{Future, IntoFuture};
-use std::pin::Pin;
+use crate::runtime::Task;
+use std::future::IntoFuture;
 use std::sync::Arc;
 
 use dvm_api::{SandboxProgram, SandboxRun};
@@ -34,22 +34,14 @@ impl<T: Into<String>, const N: usize> From<[T; N]> for CommandLine {
     }
 }
 
-/// A command's bytes and exit code, or 128 + its killing signal.
-/// Nonzero is a result; the protocol cannot distinguish a signal from
-/// an explicit exit with that code.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CommandResult {
-    pub exit_code: i32,
-    pub stdout: Vec<u8>,
-    pub stderr: Vec<u8>,
-}
+pub use crate::sandbox_session::CommandResult;
 
 /// A started command. With omitted stdin the handle keeps it open.
 #[derive(Debug)]
 pub struct Command {
-    pub(crate) session: Arc<Session>,
-    pub(crate) operation: Operation,
-    pub(crate) stdin_closed: tokio::sync::Mutex<bool>,
+    session: Arc<Session>,
+    operation: Operation,
+    stdin_closed: tokio::sync::Mutex<bool>,
 }
 
 impl Command {
@@ -91,12 +83,24 @@ impl Command {
 /// Options for starting a command, applied before awaiting it.
 #[must_use = "await to start the command"]
 pub struct StartBuilder {
-    pub(crate) session: Option<Arc<Session>>,
-    pub(crate) run: SandboxRun,
-    pub(crate) stdin: Option<Vec<u8>>,
+    session: Option<Arc<Session>>,
+    run: SandboxRun,
+    stdin: Option<Vec<u8>>,
 }
 
 impl StartBuilder {
+    pub(crate) fn new(
+        session: Option<Arc<Session>>,
+        run: SandboxRun,
+        stdin: Option<Vec<u8>>,
+    ) -> Self {
+        Self {
+            session,
+            run,
+            stdin,
+        }
+    }
+
     pub fn env(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         self.run.env.insert(name.into(), value.into());
         self
@@ -117,15 +121,32 @@ impl StartBuilder {
         self
     }
 
+    async fn run(mut self) -> Result<CommandResult> {
+        self.stdin.get_or_insert_default();
+        self.start().await?.wait().await
+    }
+
     async fn start(self) -> Result<Command> {
         let session = self.session.ok_or_else(no_commands)?;
-        session.start(self.run, self.stdin).await
+        let operation = session.start(self.run).await?;
+        let command = Command {
+            session,
+            operation,
+            stdin_closed: tokio::sync::Mutex::new(false),
+        };
+        if let Some(bytes) = self.stdin {
+            if !bytes.is_empty() {
+                command.write_stdin(&bytes).await?;
+            }
+            command.close_stdin().await?;
+        }
+        Ok(command)
     }
 }
 
 impl IntoFuture for StartBuilder {
     type Output = Result<Command>;
-    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+    type IntoFuture = Task<Self::Output>;
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(self.start())
     }
@@ -154,21 +175,29 @@ impl RunBuilder {
 }
 impl IntoFuture for RunBuilder {
     type Output = Result<CommandResult>;
-    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
-    fn into_future(mut self) -> Self::IntoFuture {
-        self.0.stdin.get_or_insert_default();
-        Box::pin(async move { self.0.await?.wait().await })
+    type IntoFuture = Task<Self::Output>;
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(self.0.run())
     }
 }
 
 #[must_use = "await to write the file"]
 pub struct WriteFileBuilder {
-    pub(crate) session: Option<Arc<Session>>,
-    pub(crate) path: String,
-    pub(crate) data: Vec<u8>,
-    pub(crate) mode: Option<u32>,
+    session: Option<Arc<Session>>,
+    path: String,
+    data: Vec<u8>,
+    mode: Option<u32>,
 }
 impl WriteFileBuilder {
+    pub(crate) fn new(session: Option<Arc<Session>>, path: String, data: Vec<u8>) -> Self {
+        Self {
+            session,
+            path,
+            data,
+            mode: None,
+        }
+    }
+
     pub fn mode(mut self, mode: u32) -> Self {
         self.mode = Some(mode);
         self
@@ -176,7 +205,7 @@ impl WriteFileBuilder {
 }
 impl IntoFuture for WriteFileBuilder {
     type Output = Result<()>;
-    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+    type IntoFuture = Task<Self::Output>;
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             self.session

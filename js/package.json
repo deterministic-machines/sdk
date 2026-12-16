@@ -1,6 +1,6 @@
 {
   "name": "dvm-run",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Sandboxes with point-in-time inspection: dvm.run's JavaScript SDK",
   "license": "Apache-2.0",
   "homepage": "https://dvm.run",
@@ -17,6 +17,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./api": {
+      "types": "./dist/controller-api.d.ts",
+      "default": "./dist/controller-api.js"
     }
   },
   "bin": {
@@ -26,10 +30,11 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node -e \"require('node:fs').cpSync('src/wasm', 'dist/wasm', {recursive:true})\"",
     "check": "tsc",
     "prepack": "npm run build",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "wasm": "bash build-wasm.sh"
   },
   "devDependencies": {
     "@types/node": "22.20.8",

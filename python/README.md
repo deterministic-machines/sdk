@@ -219,3 +219,30 @@ use JSON headers followed by counted raw bytes. Stdin and file writes
 use payload pieces of at most 1 MiB. The SDK splits input across 64 KiB
 HTTP posts and follows output pages, advancing stdout and stderr offsets
 until `more` is false. See the [shared wire format](../README.md#bytes-on-the-wire).
+
+## Controller client
+
+`AsyncClient` exposes the dashboard operations as coroutines. Records
+use the HTTP API's field names. File downloads return `bytes`.
+
+```python
+import asyncio
+from contextlib import aclosing
+from dvm import AsyncClient
+
+async def main():
+    client = AsyncClient()
+    async with aclosing(client.events()) as events:
+        async for event in events:
+            if event["kind"] == "ready":
+                page = await client.sandboxes()
+                print([s["id"] for s in page["sandboxes"]])
+                break
+
+asyncio.run(main())
+```
+
+Use `seek`, `inspection_stops`, `step_inspection`, and `stop_stack`
+for interactive replay. Pass the stop number to `file_contents`, or
+`None` to read live files. API keys cannot manage keys, approve CLI
+logins, start checkout, or open the billing portal.

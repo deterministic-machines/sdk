@@ -1,3 +1,4 @@
+import type { FileError, StopError } from "./controller-api.ts";
 /** What the SDK throws. A program's exit code is never one of these. */
 
 import type { RunState } from "./run-state.ts";
@@ -10,13 +11,39 @@ export class DvmError extends Error {
   }
 }
 
+export type RefusalBody = { message: string; file_error?: FileError; stop_error?: StopError };
+
+export class CallError extends DvmError {
+  readonly status: number | undefined;
+  readonly fileError: FileError | undefined;
+  readonly stopError: StopError | undefined;
+
+  constructor(body: string | RefusalBody, status?: number) {
+    super(typeof body === "string" ? body : body.message);
+    this.status = status;
+    if (typeof body !== "string") {
+      this.fileError = body.file_error;
+      this.stopError = body.stop_error;
+    }
+  }
+
+  get signedOut() {
+    return this.status === 401;
+  }
+  get creditUsedUp() {
+    return this.status === 402;
+  }
+}
+
+export class NetworkError extends CallError {}
+
 /** dvm.run refused a request: its status, and its reason. */
-export class ApiError extends DvmError {
-  readonly status: number;
+export class ApiError extends CallError {
+  declare readonly status: number;
   readonly reason: string;
 
-  constructor(status: number, reason: string) {
-    super(`${status}: ${reason}`);
+  constructor(status: number, reason: string, details?: RefusalBody) {
+    super(details ?? reason, status);
     this.status = status;
     this.reason = reason;
   }

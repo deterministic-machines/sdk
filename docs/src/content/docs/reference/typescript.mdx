@@ -3,10 +3,35 @@ title: TypeScript reference
 description: API reference for every class, method, and type exported by the dvm-run npm package.
 ---
 
-Reference for every export of the package (version 0.3.0), written by hand
+Reference for every export of the package (version 0.4.0), written by hand
 from `js/src` because this site's TypeDoc plugin does not support the
-TypeScript 7 version the package builds with. Every async call accepts a
+TypeScript 7 version the package builds with. Each high-level sandbox call accepts a
 trailing options object with an `AbortSignal` under `signal`.
+
+## Controller client
+
+`await Client.open()` uses a saved key or the environment in Node. On a
+dashboard page, use `Client.session()` for the signed-in browser session.
+Import request and response types from `dvm-run/api`.
+
+```ts
+import { Client } from "dvm-run";
+
+const client = await Client.open();
+for await (const event of client.events()) {
+  if (event.kind === "ready") {
+    const { sandboxes } = await client.sandboxes();
+    console.log(sandboxes.map(s => s.id));
+    break;
+  }
+}
+```
+
+Use `seek`, `inspectionStops`, `advanceInspection`, and `stopStack` for
+interactive replay. Pass the stop number to `fileContents`, or
+`undefined` to read live files. Use `liveScreen`, `stopScreen` and `film`
+for the recorded display. The browser session is required to manage API
+keys, approve CLI logins, start checkout, or open the billing portal.
 
 ## `Sandbox`
 

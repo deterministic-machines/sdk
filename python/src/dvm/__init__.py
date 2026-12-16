@@ -9,6 +9,7 @@
 ``AsyncSandbox`` and ``AsyncSandboxPoint`` are the same, for asyncio.
 """
 
+from dvm.client import AsyncClient
 from dvm.blocking import Command, Sandbox, SandboxPoint
 from dvm.errors import (
     ApiError,
@@ -33,10 +34,11 @@ from dvm.run_state import RunState
 from dvm.sandbox import AsyncSandbox, BranchedFrom
 from dvm.sandbox_session import AsyncCommand, CommandResult
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "ApiError",
+    "AsyncClient",
     "AsyncCommand",
     "AsyncSandbox",
     "AsyncSandboxPoint",

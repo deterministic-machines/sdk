@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AuthenticationError, InvalidRequestError, Sandbox, SandboxEndedError } from "../src/index.ts";
+import { Client, AuthenticationError, InvalidRequestError, Sandbox, SandboxEndedError } from "../src/index.ts";
 const IMAGE = "alpine:3.20";
 const platform = process.env.DVM_API_KEY ? {} : { skip: "needs DVM_API_URL and DVM_API_KEY" };
 
@@ -13,6 +13,25 @@ async function withSandbox(making: Promise<Sandbox>, use: (sandbox: Sandbox) => 
     await sandbox[Symbol.asyncDispose]();
   }
 }
+
+test("the dashboard client reads the account, watches events and validates a form", platform, async () => {
+  const client = await Client.open();
+  assert.ok((await client.me()).login);
+  const stream = client.events();
+  try {
+    assert.equal((await stream.next()).value?.kind, "ready");
+    assert.ok(Array.isArray((await client.sandboxes()).sandboxes));
+    const result = await client.checkForm({
+      name: "", image: IMAGE, entrypoint: "", command: "echo hello",
+      environment: [], cpus: 1, memory_mib: 1024, seed: "7",
+    });
+    assert.equal(result.kind, "valid");
+    if (result.kind === "valid") assert.deepEqual(result.draft.command, ["echo", "hello"]);
+    await assert.rejects(client.apiKeys(), { status: 403 });
+  } finally {
+    await stream.return(undefined);
+  }
+});
 
 test("a program returns its output and exit code and can seek", platform, async () => {
   const command = ["sh", "-c", "printf 'out\\377'; echo err >&2; exit 3"];

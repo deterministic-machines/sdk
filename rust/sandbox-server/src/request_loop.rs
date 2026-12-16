@@ -1,19 +1,12 @@
 use std::io;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 
-use dvm_api::{
-    FrameDecoder, FrameError, SandboxAnswer, SandboxAnswerKind, SandboxRequest,
-    SandboxRequestAction, encode_frame,
-};
+use dvm_api::{FrameDecoder, FrameError, SandboxAnswerKind, SandboxRequest, SandboxRequestAction};
 
 use crate::commands::Commands;
 use crate::files::Files;
 
-pub struct Poller(OwnedFd);
-
-pub struct Answers {
-    buffer: Vec<u8>,
-}
+use crate::transport::{Answers, Poller, descriptor, nonblocking};
 
 struct Requests {
     decoder: FrameDecoder,
@@ -31,9 +24,7 @@ enum Stdin {
 
 pub fn serve() -> io::Result<()> {
     let signals = signal_fd()?;
-    let poller = Poller(descriptor(unsafe {
-        libc::epoll_create1(libc::EPOLL_CLOEXEC)
-    })?);
+    let poller = Poller::new()?;
     nonblocking(0)?;
     let stdin = if poller.watch(0, libc::EPOLLIN)? {
         Stdin::Watched
@@ -42,7 +33,7 @@ pub fn serve() -> io::Result<()> {
     };
     poller.watch(signals.as_raw_fd(), libc::EPOLLIN)?;
     let mut commands = Commands::new()?;
-    let mut answers = Answers { buffer: Vec::new() };
+    let mut answers = Answers::default();
     let mut requests = Requests {
         decoder: FrameDecoder::default(),
         last_id: None,
@@ -52,22 +43,9 @@ pub fn serve() -> io::Result<()> {
     let result = (|| {
         let mut reading_file = false;
         loop {
-            let timeout = if reading_file || requests.stdin == Stdin::Polled {
-                0
-            } else {
-                -1
-            };
-            let mut event = libc::epoll_event { events: 0, u64: 0 };
-            let count = unsafe { libc::epoll_wait(poller.0.as_raw_fd(), &mut event, 1, timeout) };
-            if count < 0 {
-                if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
-                    continue;
-                }
-                return Err(io::Error::last_os_error());
-            }
+            let block = !reading_file && requests.stdin != Stdin::Polled;
             let mut terminated = false;
-            if count > 0 {
-                let fd = event.u64 as RawFd;
+            if let Some(fd) = poller.wait(block)? {
                 if fd == 0 {
                     requests.read(&mut commands, &poller, &mut answers)?;
                 } else if fd == signals.as_raw_fd() {
@@ -204,103 +182,6 @@ impl Requests {
         if id.is_none() {
             self.files.abort_writes(answers);
         }
-    }
-}
-
-impl Poller {
-    pub fn watch(&self, fd: RawFd, events: i32) -> io::Result<bool> {
-        let mut event = libc::epoll_event {
-            events: events as u32,
-            u64: fd as u64,
-        };
-        if unsafe { libc::epoll_ctl(self.0.as_raw_fd(), libc::EPOLL_CTL_MOD, fd, &mut event) } == 0
-        {
-            return Ok(true);
-        }
-        if io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) {
-            return Ok(false);
-        }
-        if io::Error::last_os_error().raw_os_error() != Some(libc::ENOENT) {
-            return Err(io::Error::last_os_error());
-        }
-        if unsafe { libc::epoll_ctl(self.0.as_raw_fd(), libc::EPOLL_CTL_ADD, fd, &mut event) } == 0
-        {
-            return Ok(true);
-        }
-        let error = io::Error::last_os_error();
-        if error.raw_os_error() == Some(libc::EPERM) {
-            Ok(false)
-        } else {
-            Err(error)
-        }
-    }
-
-    pub fn forget(&self, fd: RawFd) -> io::Result<()> {
-        if unsafe {
-            libc::epoll_ctl(
-                self.0.as_raw_fd(),
-                libc::EPOLL_CTL_DEL,
-                fd,
-                std::ptr::null_mut(),
-            )
-        } < 0
-            && io::Error::last_os_error().raw_os_error() != Some(libc::ENOENT)
-        {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(())
-    }
-}
-
-impl Answers {
-    pub fn push(&mut self, id: Option<u64>, answer: SandboxAnswerKind) {
-        self.bytes(id, answer, &[]);
-    }
-
-    pub fn bytes(&mut self, id: Option<u64>, answer: SandboxAnswerKind, payload: &[u8]) {
-        self.buffer
-            .extend(encode_frame(&SandboxAnswer { id, answer }, payload));
-    }
-
-    pub fn error(&mut self, id: Option<u64>, error: impl std::fmt::Display) {
-        self.push(id, SandboxAnswerKind::Error(error.to_string()));
-    }
-
-    fn flush(&mut self) -> io::Result<bool> {
-        let mut remaining = self.buffer.as_slice();
-        while !remaining.is_empty() {
-            let count = unsafe { libc::write(1, remaining.as_ptr().cast(), remaining.len()) };
-            if count < 0 {
-                return match io::Error::last_os_error().kind() {
-                    io::ErrorKind::Interrupted => continue,
-                    io::ErrorKind::BrokenPipe => Ok(false),
-                    _ => Err(io::Error::last_os_error()),
-                };
-            }
-            if count == 0 {
-                return Err(io::ErrorKind::WriteZero.into());
-            }
-            remaining = &remaining[count as usize..];
-        }
-        self.buffer.clear();
-        Ok(true)
-    }
-}
-
-pub fn descriptor(fd: RawFd) -> io::Result<OwnedFd> {
-    if fd < 0 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(unsafe { OwnedFd::from_raw_fd(fd) })
-    }
-}
-
-pub fn nonblocking(fd: RawFd) -> io::Result<()> {
-    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
-    if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(())
     }
 }
 

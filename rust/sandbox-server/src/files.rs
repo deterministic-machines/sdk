@@ -6,7 +6,7 @@ use std::os::unix::fs::OpenOptionsExt;
 
 use dvm_api::{SandboxAnswerKind, SandboxWrite};
 
-use crate::request_loop::Answers;
+use crate::transport::Answers;
 
 pub struct Files {
     writes: BTreeMap<u64, FileWrite>,

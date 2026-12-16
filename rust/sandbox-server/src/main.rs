@@ -2,6 +2,7 @@ mod command_user;
 mod commands;
 mod files;
 mod request_loop;
+mod transport;
 
 fn main() {
     std::panic::set_hook(Box::new(|_| {}));

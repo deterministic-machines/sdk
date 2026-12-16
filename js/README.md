@@ -137,3 +137,28 @@ use JSON headers followed by counted raw bytes. Stdin and file writes
 use payload pieces of at most 1 MiB. The SDK splits input across 64 KiB
 HTTP posts and follows output pages, advancing stdout and stderr offsets
 until `more` is false. See the [shared wire format](../README.md#bytes-on-the-wire).
+
+## Controller client
+
+`await Client.open()` uses a saved key or the environment in Node. On a
+dashboard page, use `Client.session()` for the signed-in browser session.
+Import request and response types from `dvm-run/api`.
+
+```ts
+import { Client } from "dvm-run";
+
+const client = await Client.open();
+for await (const event of client.events()) {
+  if (event.kind === "ready") {
+    const { sandboxes } = await client.sandboxes();
+    console.log(sandboxes.map(s => s.id));
+    break;
+  }
+}
+```
+
+Use `seek`, `inspectionStops`, `advanceInspection`, and `stopStack` for
+interactive replay. Pass the stop number to `fileContents`, or
+`undefined` to read live files. Use `liveScreen`, `stopScreen` and `film`
+for the recorded display. The browser session is required to manage API
+keys, approve CLI logins, start checkout, or open the billing portal.
