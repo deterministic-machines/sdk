@@ -242,11 +242,22 @@ class DvmEnvironment(BaseEnvironment):
     async def service_download_file(
         self, source_path: str, target_path: Path | str, *, service: str | None = None,
     ) -> None:
+        source, target = PurePosixPath(source_path), Path(target_path)
+        # -h archives the file a link names, not the link.
+        with await self._guest_archive(service, "-h", "-C", str(source.parent), source.name) as archive:
+            member = archive.next()
+            if member is None or not member.isreg():
+                raise IsADirectoryError(f"not a regular file: {source_path}")
+            member.name = target.name
+            archive.extract(member, target.parent, filter="data")
+
+    async def _guest_archive(self, service: str | None, *paths: str) -> tarfile.TarFile:
+        """A tar of guest paths, made in the guest so each file keeps its guest mode, whatever the host umask."""
         sandbox = await self._service(service)
-        data = await sandbox.read_file(source_path)
-        target = Path(target_path)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
+        async with self._remote_archive(sandbox) as remote:
+            await self._checked_run(["tar", "-cf", remote, *paths], sandbox)
+            data = await sandbox.read_file(remote)
+        return tarfile.open(fileobj=io.BytesIO(data))
 
     @asynccontextmanager
     async def _remote_archive(self, sandbox: AsyncSandbox | AsyncService | None = None):
@@ -275,13 +286,9 @@ class DvmEnvironment(BaseEnvironment):
     async def service_download_dir(
         self, source_dir: str, target_dir: Path | str, *, service: str | None = None,
     ) -> None:
-        sandbox = await self._service(service)
-        async with self._remote_archive(sandbox) as remote:
-            await self._checked_run(["tar", "-cf", remote, "-C", source_dir, "."], sandbox)
-            data = await sandbox.read_file(remote)
         target = Path(target_dir)
         target.mkdir(parents=True, exist_ok=True)
-        with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as archive:
+        with await self._guest_archive(service, "-C", source_dir, ".") as archive:
             for member in archive:
                 if member.isdev():
                     continue

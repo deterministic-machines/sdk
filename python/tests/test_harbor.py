@@ -2,6 +2,7 @@
 
 import asyncio
 import io
+import os
 import re
 import signal
 import subprocess
@@ -267,6 +268,47 @@ def test_files_round_trip_and_create_parents(provider, tmp_path):
     asyncio.run(run())
     assert target.read_bytes() == source.read_bytes()
     assert sandbox.local("/new/solve.sh").stat().st_mode & 0o777 == 0o755
+
+
+@pytest.mark.parametrize("umask", [0o077, 0o022])
+@pytest.mark.parametrize("mode", [0o644, 0o600, 0o755])
+def test_a_file_moved_between_sandboxes_keeps_its_guest_mode_under_any_umask(provider, tmp_path, umask, mode):
+    make, sandbox, _ = provider
+    sandbox.local("/dump").mkdir()
+    sandbox.local("/dump/db.sql").write_bytes(b"COPY t FROM stdin;\n")
+    sandbox.local("/dump/db.sql").chmod(mode)
+    staged = tmp_path / "staging" / "db.sql"
+
+    async def run():
+        environment = make()
+        await environment.start()
+        await environment.download_file("/dump/db.sql", staged)
+        await environment.download_dir("/dump", tmp_path / "tree")
+        await environment.upload_file(staged, "/grader/db.sql")
+
+    previous = os.umask(umask)
+    try:
+        asyncio.run(run())
+    finally:
+        os.umask(previous)
+    assert staged.read_bytes() == b"COPY t FROM stdin;\n"
+    assert staged.stat().st_mode & 0o777 == (tmp_path / "tree" / "db.sql").stat().st_mode & 0o777 == mode
+    assert sandbox.local("/grader/db.sql").stat().st_mode & 0o777 == mode
+    assert not list(sandbox.local("/tmp").iterdir())
+
+
+def test_downloading_a_directory_as_a_file_is_refused(provider, tmp_path):
+    make, sandbox, _ = provider
+    sandbox.local("/dump").mkdir()
+
+    async def run():
+        environment = make()
+        await environment.start()
+        await environment.download_file("/dump", tmp_path / "dump")
+
+    with pytest.raises(IsADirectoryError):
+        asyncio.run(run())
+    assert not (tmp_path / "dump").exists()
 
 
 def test_download_skips_unsafe_paths_and_keeps_the_rest(provider, tmp_path, monkeypatch):
