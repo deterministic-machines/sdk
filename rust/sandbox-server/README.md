@@ -9,9 +9,11 @@ DVM records the session through the server's standard input.
 
 In a single-image sandbox the server is PID 1. For a Compose project
 DVM starts a private supervisor with `--services MAIN [PEER ...]` and a
-root command server with `--channel` inside each service. The application's
-entrypoint keeps PID 1 there. Commands and file transfers run as root by
-default. Pass `user` on a command to change its credentials.
+root command server with `--channel [USER]` inside each service. The
+application's entrypoint keeps PID 1 there. USER is the service's user as
+`docker exec` takes it: its Compose `user`, else its image's `USER`. A
+command without `user` runs as USER, resolved at each run as `user` is, or
+as root when DVM gives none. File transfers run as root.
 
 Add `service` to select a target. New requests default to main. Request ids
 increase across the whole session. Stdin, signals and later write chunks
@@ -105,8 +107,9 @@ files at each run, without NSS. A uid not in `/etc/passwd` gets group 0
 and home `/`. The command's groups are its group and every group that
 lists the user by name. `HOME`, and `USER` for a named user, are the
 user's unless `env` sets them. Without `user` the command runs as the
-server's own user. Switching needs the server to run as root (dvm.run
-starts it with `--user 0:0`); otherwise only the server's own user works.
+channel's USER, if it has one, otherwise as the server's own user.
+Switching needs the server to run as root (dvm.run starts it with
+`--user 0:0`); otherwise only the server's own user works.
 An unknown user or group, or a failed switch, still starts the command,
 which writes the reason to stderr and exits 126.
 
@@ -285,8 +288,9 @@ nix develop -c timeout -k 5 120 cargo test --manifest-path rust/Cargo.toml --loc
 ```
 
 Host tests launch the built server through pipes and check protocol
-ordering. The two ignored tests require KVM, `alpine:3.20`,
-`python:3.12-slim` and DVM interface 15 or later.
+ordering. The three ignored tests require KVM, `alpine:3.20`,
+`python:3.12-slim`, `apache/kafka-native:4.3.1` and DVM interface 15 or
+later, from a DVM that gives each channel its service's user.
 
 ```sh
 DVM=/path/to/dvm SANDBOX_SERVER="$PWD/result/bin/sandbox-server" \
@@ -299,3 +303,4 @@ inputs, then replays on one vCPU and compares protocol bytes and exit
 status. The single-image case covers signals, detached descendants and
 user selection. The Compose case checks isolation, literal environment
 values, stopping main during a command, and continued access to a peer.
+The users case checks each service's default user and a run's own.

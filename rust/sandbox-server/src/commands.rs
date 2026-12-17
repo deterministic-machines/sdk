@@ -13,6 +13,8 @@ use crate::transport::{Answers, Poller, descriptor, nonblocking};
 
 pub struct Commands {
     shell: Option<(&'static str, &'static str)>,
+    /// The service's configured user, for a run that names none.
+    user: Option<String>,
     commands: BTreeMap<u64, Command>,
 }
 
@@ -38,7 +40,7 @@ struct Execution {
 }
 
 impl Commands {
-    pub fn new() -> io::Result<Self> {
+    pub fn new(user: Option<String>) -> io::Result<Self> {
         // A VM's init already adopts orphans; host tests need the same behavior.
         if unsafe { libc::getpid() } != 1
             && unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) } < 0
@@ -54,6 +56,7 @@ impl Commands {
         };
         Ok(Self {
             shell,
+            user,
             commands: BTreeMap::new(),
         })
     }
@@ -87,7 +90,8 @@ impl Commands {
                     None,
                 )
             };
-            let user = run.user.as_deref().map(CommandUser::of_image);
+            let user = run.user.as_deref().or(self.user.as_deref());
+            let user = user.map(CommandUser::of_image);
             let execution = Execution::prepare(&argv, run.env, run.cwd, user)?;
             nonblocking(stdout.as_raw_fd())?;
             nonblocking(stderr.as_raw_fd())?;

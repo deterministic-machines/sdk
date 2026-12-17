@@ -83,7 +83,6 @@ impl Operations {
 pub(crate) struct Session {
     channel: Arc<Channel>,
     service: Option<Arc<str>>,
-    user: Option<Arc<str>>,
 }
 
 /// Offsets, frame encoding, and dispatch live only here. Cloned sandbox
@@ -109,15 +108,13 @@ impl Session {
                 reader: Mutex::new(None),
             }),
             service: None,
-            user: None,
         }
     }
 
-    pub(crate) fn targeting(&self, name: &str, service: &dvm_api::ComposeService) -> Self {
+    pub(crate) fn targeting(&self, name: &str) -> Self {
         Self {
             channel: self.channel.clone(),
             service: Some(name.into()),
-            user: service.user.as_deref().map(Arc::from),
         }
     }
 
@@ -128,10 +125,7 @@ impl Session {
             .await
     }
 
-    pub(crate) async fn start(&self, mut run: SandboxRun) -> Result<Operation> {
-        if run.user.is_none() {
-            run.user = self.user.as_deref().map(str::to_owned);
-        }
+    pub(crate) async fn start(&self, run: SandboxRun) -> Result<Operation> {
         let operation = self.begin(SandboxRequestAction::Run(run)).await?;
         operation.wait(true).await?;
         Ok(operation)

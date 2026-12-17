@@ -75,7 +75,8 @@ class _Commands:
         """Starts argv or a shell script and returns its handle. Supplied
         stdin bytes are sent then closed; otherwise the handle owns stdin.
         A user, as `docker exec --user` names one ("name", "uid", "name:group"),
-        runs it as that user; omitted, it runs as the sandbox server's user.
+        runs it as that user; omitted, it runs as a Compose service's user, as
+        `docker exec` takes it, and otherwise as root.
         """
         run = {"script": command} if isinstance(command, str) else {"argv": command}
         run.update(env=dict(env or {}), cwd=cwd, stdin=True, user=user)

@@ -141,7 +141,6 @@ fn recorded_session_replays_identical_answers() {
 }
 
 fn compose(command: &mut Command, server: &Path) {
-    let project = server.with_file_name("session.json");
     let spec = json!({"main":"web", "services":{
         "web":{"image":"python:3.12-slim", "command":["sleep","infinity"]},
         "db":{
@@ -150,6 +149,11 @@ fn compose(command: &mut Command, server: &Path) {
             "healthcheck":{"test":["CMD-SHELL","test \"$MARK\" = '$$HOME'"], "interval":"1ms", "retries":1}
         }
     }});
+    session_project(command, server, spec);
+}
+
+fn session_project(command: &mut Command, server: &Path, spec: serde_json::Value) {
+    let project = server.with_file_name("session.json");
     std::fs::write(&project, serde_json::to_vec(&spec).unwrap()).unwrap();
     command.arg("--service-session").arg(server).arg(project);
 }
@@ -188,5 +192,42 @@ fn a_compose_session_replays_after_main_stops() {
         );
         server.send(json!({"id":7,"service":"web","stop":{}}));
         assert_eq!(server.next(), json!({"id":7,"end":true}));
+    });
+}
+
+fn users(command: &mut Command, server: &Path) {
+    let kafka = "apache/kafka-native:4.3.1@sha256:2885898ba17065023f1bd605f3a81efcfa986014f062b73b91ef5462485f9060";
+    let spec = json!({"main":"kafka", "services":{
+        "kafka":{"image":kafka, "command":["sleep","infinity"]},
+        "named":{"image":kafka, "command":["sleep","infinity"], "user":"nobody"},
+        "plain":{"image":"alpine:3.20", "command":["sleep","infinity"]}
+    }});
+    session_project(command, server, spec);
+}
+
+/// As `docker exec`: the Compose `user`, else the image's `USER`, else root.
+#[test]
+#[ignore = "needs KVM, DVM and SANDBOX_SERVER"]
+fn a_compose_command_runs_as_its_services_user() {
+    record_and_replay(users, |server| {
+        for (id, service, user, expected) in [
+            (1, "kafka", None, "appuser"),
+            (2, "named", None, "nobody"),
+            (3, "plain", None, "root"),
+            (4, "kafka", Some("root"), "root"),
+            (5, "plain", Some("nobody"), "nobody"),
+        ] {
+            let mut run = json!({"argv":["id","-un"]});
+            if let Some(user) = user {
+                run["user"] = json!(user);
+            }
+            server.send(json!({"id":id,"service":service,"run":run}));
+            let answers = server.through_exit(id);
+            ordered(&answers, 0);
+            assert_eq!(
+                output(&answers, "stdout"),
+                format!("{expected}\n").as_bytes()
+            );
+        }
     });
 }

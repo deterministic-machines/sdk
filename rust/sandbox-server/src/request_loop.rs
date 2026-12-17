@@ -12,9 +12,9 @@ struct Requests {
     files: Files,
 }
 
-pub fn serve(channel: bool) -> io::Result<()> {
+pub fn serve(channel: bool, user: Option<String>) -> io::Result<()> {
     let mut poller = Poller::new()?;
-    let mut commands = Commands::new()?;
+    let mut commands = Commands::new(user)?;
     let mut answers = Answers::default();
     let mut requests = Requests {
         last_id: None,

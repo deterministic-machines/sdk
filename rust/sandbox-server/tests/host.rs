@@ -9,7 +9,7 @@ use support::{Session, ordered, output};
 
 #[test]
 fn unexpected_server_arguments_fail_instead_of_opening_a_sandbox() {
-    for args in [vec!["--channels"], vec!["--channel", "extra"]] {
+    for args in [vec!["--channels"], vec!["--channel", "user", "extra"]] {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_sandbox-server"))
             .args(args)
             .output()
@@ -105,12 +105,11 @@ fn environment_directory_and_path_are_the_commands() {
     );
 }
 
-/// The test's own user: a server that isn't root can switch only to itself.
-#[test]
-fn a_user_runs_the_command_with_its_ids_and_home() {
+/// The test's own name, uid, gid and home: a server that isn't root can switch only to itself.
+fn own_user() -> [String; 4] {
     let uid = unsafe { libc::getuid() };
     let passwd = std::fs::read_to_string("/etc/passwd").unwrap();
-    let [name, _, _, gid, _, home, ..] = passwd
+    let [name, _, uid, gid, _, home, ..] = passwd
         .lines()
         .map(|line| line.split(':').collect::<Vec<_>>())
         .find(|fields| fields.get(2) == Some(&uid.to_string().as_str()))
@@ -118,6 +117,12 @@ fn a_user_runs_the_command_with_its_ids_and_home() {
     else {
         panic!("a passwd line has its fields")
     };
+    [name, uid, gid, home].map(str::to_owned)
+}
+
+#[test]
+fn a_user_runs_the_command_with_its_ids_and_home() {
+    let [name, uid, gid, home] = own_user();
     let show = "printf '%s %s %s %s' \"$(id -u)\" \"$(id -g)\" \"$HOME\" \"$USER\"";
     let mut server = Session::host();
     server.send(json!({"id":1,"run":{"argv":["/bin/sh","-c",show],"user":name}}));
@@ -133,6 +138,54 @@ fn a_user_runs_the_command_with_its_ids_and_home() {
     assert_eq!(
         output(&answers, "stdout"),
         format!("{uid} {gid} /given {name}").as_bytes()
+    );
+}
+
+/// A channel's user is its service's configured user, the default of a run that names none.
+#[test]
+fn a_channel_user_is_the_default_and_a_run_user_overrides_it() {
+    let [name, uid, _, home] = own_user();
+    let show = "printf '%s %s %s' \"$(id -u)\" \"$HOME\" \"${USER-}\"";
+    let channel = |user: Option<&str>| {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_sandbox-server"));
+        command.arg("--channel").args(user);
+        command.env("HOME", "/server").env_remove("USER");
+        Session::host_command(command, std::process::Stdio::piped())
+    };
+    let run = |server: &mut Session, id: u64, request: serde_json::Value, code: i32| {
+        server.send(json!({"id":id,"run":request}));
+        let answers = server.through_exit(id);
+        ordered(&answers, code);
+        assert_eq!(server.next(), json!({"id":id,"end":true}));
+        answers
+    };
+
+    let mut server = channel(Some(&name));
+    let answers = run(&mut server, 1, json!({"argv":["/bin/sh","-c",show]}), 0);
+    assert_eq!(
+        output(&answers, "stdout"),
+        format!("{uid} {home} {name}").as_bytes()
+    );
+
+    let mut server = channel(None);
+    let answers = run(&mut server, 1, json!({"argv":["/bin/sh","-c",show]}), 0);
+    assert_eq!(
+        output(&answers, "stdout"),
+        format!("{uid} /server ").as_bytes()
+    );
+
+    let mut server = channel(Some("no-such-dvm-user"));
+    let answers = run(&mut server, 1, json!({"argv":["/bin/true"]}), 126);
+    let stderr = String::from_utf8(output(&answers, "stderr")).unwrap();
+    assert!(
+        stderr.contains("unknown user \"no-such-dvm-user\""),
+        "{stderr}"
+    );
+    let request = json!({"argv":["/bin/sh","-c",show],"user":name});
+    let answers = run(&mut server, 2, request, 0);
+    assert_eq!(
+        output(&answers, "stdout"),
+        format!("{uid} {home} {name}").as_bytes()
     );
 }
 

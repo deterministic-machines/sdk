@@ -151,9 +151,9 @@ A Compose session boots all services in one recorded VM. Each keeps its own
 startup program, files and processes. Untargeted commands and transfers use
 the selected main service. Each service handle supports `run`, `start`,
 `read_file`, `write_file` and `stop`. With `AsyncSandbox`, await `service`
-as well as these operations. Commands default to the explicit service
-`user` or root. The service's image `USER` still applies to its startup
-program. File transfers use the root command server.
+as well as these operations. A command that names no `user` runs as its
+service's user, as `docker exec` does: the Compose `user`, else the image's
+`USER`, else root. File transfers use the root command server.
 
 `worker.stop()` sends SIGKILL to that service and waits for its processes
 to exit. It is safe to repeat. An interrupted command with no exit status

@@ -44,8 +44,9 @@ with Sandbox.create("alpine:3.20", compose=project) as sandbox:
 
 Commands and files default to the main service. A service handle runs
 commands, starts interactive commands, reads and writes files, and stops
-that service. Commands default to the service's explicit `user` or root.
-Image `USER` applies to the startup program. File transfers run as root.
+that service. A command that names no `user` runs as its service's user,
+as `docker exec` does: the Compose `user`, else the image's `USER`, else
+root. File transfers run as root.
 Service stop sends SIGKILL and waits for the processes to exit. Repeating
 it succeeds. Calls interrupted before their result arrives can return an
 error. Stop the sandbox to end all services.
@@ -73,7 +74,8 @@ Call `run` to start a command, send its input, and wait for it to finish.
 - **Environment and directory.** Commands inherit the sandbox's environment,
   with `env` overlaid. Without `cwd`, they run in the image's working
   directory.
-- **User.** Commands run as root unless `user` sets another (same format as
+- **User.** Commands run as root, or as their Compose service's user
+  (above), unless `user` sets another (same format as
   `docker exec --user`: name or UID, optionally `:group` or `:gid`, from
   `/etc/passwd` and `/etc/group`). An unknown user still starts the command,
   which writes the error to stderr and exits 126.
