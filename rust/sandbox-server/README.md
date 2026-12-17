@@ -1,10 +1,38 @@
 # sandbox-server
 
-`sandbox-server` is an ordinary, single-threaded Linux program, used as the
-VM's process 1. It forks commands, moves their bytes, signals their process
-groups, and reads and writes files. One epoll loop watches stdin, command
-pipes and a signalfd. dvm sees only a program using Linux syscalls;
-recording its stdin records the session.
+`sandbox-server` is an ordinary, single-threaded Linux program, used to run
+commands, move their bytes, signal their process groups, and read and
+write files. One epoll loop watches stdin, command pipes and a signalfd.
+DVM records the session through the server's standard input.
+
+## Compose sessions
+
+In a single-image sandbox the server is PID 1. For a Compose project
+DVM starts a private supervisor with `--services MAIN [PEER ...]` and a
+root command server with `--channel` inside each service. The application's
+entrypoint keeps PID 1 there. Commands and file transfers run as root by
+default. Pass `user` on a command to change its credentials.
+
+Add `service` to select a target. New requests default to main. Request ids
+increase across the whole session. Stdin, signals and later write chunks
+stay with the original service, even if they omit the field.
+
+```jsonl
+{"id":1,"service":"db","run":{"argv":["cat","/tmp/result"]}}
+{"id":2,"service":"web","stop":{}}
+```
+
+A stop sends SIGKILL to the target's PID 1. The supervisor drains replies,
+reports `aborted` for commands that started and lost their channel, then
+answers the stop with `end` after the namespace has shut down. An `error`
+on a running command's stdin or signal leaves the command active. Repeating
+a stop succeeds. When any service exits, including main, that service
+becomes unavailable and its peers remain usable.
+
+Each service has its own pipes. A root application can access its own
+channel's descriptors via `/proc`. The supervisor accepts answers only for
+the sending service's active requests and handles stops itself. Treat
+command results and file contents as data from that service.
 
 ## Frames
 
@@ -224,8 +252,8 @@ tracked command's process group and to each command process not yet
 reaped, and exits 0 without waiting for any process. Closing stdout's
 reader also stops the server. During the
 session it reaps orphaned descendants as process 1, or as a child
-subreaper on the host. Under dvm,
-process 1's exit ends the run and every remaining process. On the host,
+subreaper on the host. Under dvm, exiting PID 1 ends its
+namespace. The Compose supervisor's exit ends the whole run. On the host,
 an orphan that left the tracked groups outlives the server, and whoever
 inherits the killed processes reaps them.
 
@@ -256,24 +284,18 @@ nix develop -c cargo test --manifest-path rust/Cargo.toml --all-features --no-ru
 nix develop -c timeout -k 5 120 cargo test --manifest-path rust/Cargo.toml --locked --all-features
 ```
 
-Host tests launch the built server through pipes, wait on its output
-with no deadline, and check only the protocol's ordering. The two dvm tests are ignored by
-default. With KVM and the Alpine image available, run each separately:
+Host tests launch the built server through pipes and check protocol
+ordering. The two ignored tests require KVM, `alpine:3.20`,
+`python:3.12-slim` and DVM interface 15 or later.
 
 ```sh
-export DVM=/path/to/dvm
-export SANDBOX_SERVER="$PWD/result/bin/sandbox-server"
-nix develop -c cargo test --manifest-path rust/Cargo.toml -p sandbox-server --test dvm --no-run
-nix develop -c timeout -k 5 120 cargo test --manifest-path rust/Cargo.toml --locked -p sandbox-server --test dvm recorded_session_replays_identical_answers -- --ignored --exact --nocapture
-nix develop -c timeout -k 5 120 cargo test --manifest-path rust/Cargo.toml --locked -p sandbox-server --test dvm session_without_recording -- --ignored --exact --nocapture
+DVM=/path/to/dvm SANDBOX_SERVER="$PWD/result/bin/sandbox-server" \
+  nix develop -c timeout -k 5 120 cargo test --manifest-path rust/Cargo.toml \
+  --locked -p sandbox-server --test dvm -- --ignored --test-threads=1
 ```
 
-A test waits as long as its process takes: a hang ends at the `timeout`
-above. On failure the test prints captured stdout and stderr. The
-recorded test drives a session interactively on one vCPU, then compares
-replay stdout byte for byte and compares exit status. It checks a group
-member's TERM handler while it waits for a syscall, leaves a daemon
-outside the command's group alive, and runs a last command as `nobody`
-from the root server, then ends with SIGTERM to dvm. The unrecorded
-test drives the same session to distinguish kernel failures from replay
-failures. Each mounts a temporary directory containing only the server.
+Each test records a session on two vCPUs, removes the server and project
+inputs, then replays on one vCPU and compares protocol bytes and exit
+status. The single-image case covers signals, detached descendants and
+user selection. The Compose case checks isolation, literal environment
+values, stopping main during a command, and continued access to a peer.

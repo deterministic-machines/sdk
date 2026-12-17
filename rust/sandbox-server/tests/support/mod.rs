@@ -113,6 +113,10 @@ impl Session {
         loop {
             let answer = self.next();
             assert_eq!(answer["id"], id, "{answer}");
+            assert!(
+                answer.get("error").is_none() && answer.get("aborted").is_none(),
+                "expected a command exit, got {answer}"
+            );
             let exited = answer.get("exited").is_some();
             answers.push(answer);
             if exited {

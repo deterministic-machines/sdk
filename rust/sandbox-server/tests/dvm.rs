@@ -6,21 +6,6 @@ use std::process::Command;
 use serde_json::json;
 use support::{Session, ordered, output};
 
-fn session(dvm: &std::ffi::OsStr, server: &Path, log: Option<&Path>) -> Session {
-    let mut command = Command::new(dvm);
-    command.arg("run");
-    if let Some(log) = log {
-        command.arg("--log").arg(log);
-    } else {
-        command.arg("--no-recording");
-    }
-    command
-        .args(["--cpus", "1", "--volume"])
-        .arg(format!("{}:/.dvm:ro", server.parent().unwrap().display()))
-        .args(["--entrypoint", "/.dvm/sandbox-server", "alpine:3.20"]);
-    Session::start(command)
-}
-
 fn exercise(server: &mut Session) {
     for id in [1, 2] {
         server.send(json!({"id":id,"run":{"argv":["/bin/sh","-c","printf sequential"]}}));
@@ -108,52 +93,100 @@ fn exercise(server: &mut Session) {
     assert_eq!(output(&answers, "stdout"), b"65534 65534 65534 /");
 }
 
-fn run(record: bool) {
+fn record_and_replay(prepare: fn(&mut Command, &Path), exercise: fn(&mut Session)) {
     let dvm = std::env::var_os("DVM").expect("set DVM to the dvm executable");
-    let server = std::fs::canonicalize(
-        std::env::var_os("SANDBOX_SERVER")
-            .expect("set SANDBOX_SERVER to the static sandbox-server"),
-    )
-    .unwrap();
+    let server = std::env::var_os("SANDBOX_SERVER")
+        .expect("set SANDBOX_SERVER to the static sandbox-server");
     let directory = tempfile::tempdir().unwrap();
-    let volume = directory.path().join("volume");
-    std::fs::create_dir(&volume).unwrap();
-    let mounted_server = volume.join("sandbox-server");
-    std::fs::copy(server, &mounted_server).unwrap();
     let log = directory.path().join("session.dvm");
-    let mut recorded = session(&dvm, &mounted_server, record.then_some(log.as_path()));
+    let inputs = tempfile::tempdir_in(&directory).unwrap();
+    let executable = inputs.path().join("sandbox-server");
+    std::fs::copy(server, &executable).unwrap();
+
+    let mut command = Command::new(&dvm);
+    command
+        .arg("run")
+        .arg("--log")
+        .arg(&log)
+        .args(["--cpus", "2", "--no-pin"]);
+    prepare(&mut command, &executable);
+    let mut recorded = Session::start(command);
     exercise(&mut recorded);
     let status = recorded.terminate();
     assert_eq!(status.code(), Some(0), "{}", recorded.diagnostics());
-    eprintln!(
-        "dvm {}: {} answer bytes, exit {status}; stderr:\n{}",
-        if record { "record" } else { "no-recording" },
-        recorded.stdout.len(),
-        String::from_utf8_lossy(&recorded.stderr)
-    );
-    if record {
-        let mut command = Command::new(dvm);
-        command.arg("replay").arg(log);
-        let mut replay = Session::start(command);
-        let replay_status = replay.finish();
-        assert_eq!(replay_status, status, "{}", replay.diagnostics());
-        assert_eq!(replay.stdout, recorded.stdout, "{}", replay.diagnostics());
-        eprintln!(
-            "dvm replay: {} identical answer bytes, exit {replay_status}; stderr:\n{}",
-            replay.stdout.len(),
-            String::from_utf8_lossy(&replay.stderr)
-        );
-    }
+
+    inputs.close().unwrap();
+    let mut command = Command::new(dvm);
+    command
+        .arg("replay")
+        .arg(log)
+        .args(["--cpus", "1", "--no-pin"]);
+    let mut replay = Session::start(command);
+    assert_eq!(replay.finish(), status, "{}", replay.diagnostics());
+    assert_eq!(replay.stdout, recorded.stdout, "{}", replay.diagnostics());
 }
 
 #[test]
-#[ignore = "needs KVM, DVM and SANDBOX_SERVER; records and replays one vCPU"]
+#[ignore = "needs KVM, DVM and SANDBOX_SERVER"]
 fn recorded_session_replays_identical_answers() {
-    run(true);
+    record_and_replay(
+        |command, server| {
+            command
+                .arg("--volume")
+                .arg(format!("{}:/.dvm:ro", server.parent().unwrap().display()))
+                .args(["--entrypoint", "/.dvm/sandbox-server", "alpine:3.20"]);
+        },
+        exercise,
+    );
+}
+
+fn compose(command: &mut Command, server: &Path) {
+    let project = server.with_file_name("session.json");
+    let spec = json!({"main":"web", "services":{
+        "web":{"image":"python:3.12-slim", "command":["sleep","infinity"]},
+        "db":{
+            "image":"alpine:3.20", "command":["sleep","infinity"],
+            "environment":{"MARK":"$$HOME"},
+            "healthcheck":{"test":["CMD-SHELL","test \"$MARK\" = '$$HOME'"], "interval":"1ms", "retries":1}
+        }
+    }});
+    std::fs::write(&project, serde_json::to_vec(&spec).unwrap()).unwrap();
+    command.arg("--service-session").arg(server).arg(project);
 }
 
 #[test]
-#[ignore = "needs KVM, DVM and SANDBOX_SERVER; isolates kernel gaps"]
-fn session_without_recording() {
-    run(false);
+#[ignore = "needs KVM, DVM and SANDBOX_SERVER"]
+fn a_compose_session_replays_after_main_stops() {
+    record_and_replay(compose, |server| {
+        server.send_bytes(
+            json!({"id":1,"service":"db","write":{"path":"/tmp/proof","last":true}}),
+            b"proof",
+        );
+        assert_eq!(server.next(), json!({"id":1,"written":true}));
+        server.send(json!({"id":2,"run":{"argv":["sh","-c","test ! -e /tmp/proof"]}}));
+        ordered(&server.through_exit(2), 0);
+
+        server.send(json!({"id":3,"run":{"argv":["cat"],"stdin":true}}));
+        let started = server.next();
+        assert_eq!(started["id"], 3);
+        assert!(started.get("started").is_some(), "{started}");
+        server.send(json!({"id":4,"service":"web","stop":{}}));
+        assert_eq!(
+            server.next(),
+            json!({"id":3,"aborted":"service command channel closed"})
+        );
+        assert_eq!(server.next(), json!({"id":4,"end":true}));
+
+        server.send(json!({"id":5,"service":"db","run":{"argv":["sh","-c","cat /tmp/proof; printf %s \"$MARK\""]}}));
+        let answers = server.through_exit(5);
+        ordered(&answers, 0);
+        assert_eq!(output(&answers, "stdout"), b"proof$$HOME");
+        server.send(json!({"id":6,"run":{"argv":["true"]}}));
+        assert_eq!(
+            server.next(),
+            json!({"id":6,"error":"service is unavailable"})
+        );
+        server.send(json!({"id":7,"service":"web","stop":{}}));
+        assert_eq!(server.next(), json!({"id":7,"end":true}));
+    });
 }
