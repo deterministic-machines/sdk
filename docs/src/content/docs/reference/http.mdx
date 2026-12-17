@@ -110,9 +110,12 @@ payload bytes) to input and read response frames from output
 Appends the raw body (`application/octet-stream`, max 64 KiB) at byte
 `offset` from the start of input. Returns `{"length": <n>}`.
 
-- Send an empty body at offset zero to read the current length. Use one
-  writer per session and wait for each acknowledgement before appending
-  the next chunk.
+- Use one writer per session and wait for each acknowledgement before
+  appending the next chunk.
+- Send an empty body at offset zero to read the current length between
+  frames. If a header or payload is incomplete, this request returns
+  `409`. Have the original writer finish the frame before switching
+  writers. If the missing bytes are lost, start a new sandbox.
 - Retry a lost acknowledgement by sending the same chunk at the same
   offset. A nonempty retry must match the existing bytes through the
   current end of input. Only new bytes are appended. A gap, a stale
