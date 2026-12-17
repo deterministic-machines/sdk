@@ -18,7 +18,7 @@ await init({
   module_or_path: wasm.protocol === "file:" ? await (await import("node:fs/promises")).readFile(wasm) : wasm,
 });
 
-export const DEFAULT_API_URL = "https://sandbox.dvm.run";
+export const DEFAULT_API_URL = "https://dashboard.dvm.run";
 export interface ClientOptions {
   apiUrl?: string;
   apiKey?: string;

@@ -19,7 +19,7 @@ CLI logins, start checkout, or open the billing portal.
 
 | Call | Returns | |
 | --- | --- | --- |
-| `Client::from_env()` | `Result<Client>` | `DVM_API_URL` or `https://sandbox.dvm.run`; `DVM_API_KEY` or the key `dvm-run login` saved. |
+| `Client::from_env()` | `Result<Client>` | `DVM_API_URL` or `https://dashboard.dvm.run`; `DVM_API_KEY` or the key `dvm-run login` saved. |
 | `Client::new(api_url, api_key)` | `Client` | |
 | `.api_url()` | `&str` | |
 | `.create_sandbox(image)` | `SandboxBuilder` | Await it for the `Sandbox`, once it runs, or has exited. |

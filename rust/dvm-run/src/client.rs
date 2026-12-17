@@ -15,7 +15,7 @@ use crate::credentials;
 use crate::error::{Error, Result};
 use crate::runtime::sleep;
 
-pub const DEFAULT_API_URL: &str = "https://sandbox.dvm.run";
+pub const DEFAULT_API_URL: &str = "https://dashboard.dvm.run";
 
 /// The controller answers a `?newer_than=` read within 30 s, and keeps a
 /// quiet event stream alive with comments more often than this.
@@ -46,7 +46,7 @@ pub struct Controller {
 pub(crate) type Query<'a> = &'a [(&'a str, String)];
 
 impl Client {
-    /// dvm.run at `DVM_API_URL`, else `https://sandbox.dvm.run`, with the key
+    /// dvm.run at `DVM_API_URL`, else `https://dashboard.dvm.run`, with the key
     /// in `DVM_API_KEY`, else the one `dvm-run login` saved for it.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn from_env() -> Result<Self> {
