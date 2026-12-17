@@ -362,6 +362,8 @@ export type SandboxCall = { id: number, service?: string | null, request: CallRe
 
 /**
  * A prebuilt Compose project, without host paths or build instructions.
+ * Strings are literal. The controller checks the service graph and startup
+ * settings with the same importer that launches the project.
  */
 export type SandboxCompose = { main: string, services: { [key in string]: ComposeService }, };
 

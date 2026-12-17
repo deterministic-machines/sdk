@@ -414,6 +414,7 @@ services:
     depends_on: [peer]
     environment: [A=task, B=$$LOCAL]
   peer:
+    command: [sh, -c, "echo $$$$ $$HOME"]
     image: alpine:3.20
     shm_size: 1gb
     user: 41
@@ -441,7 +442,7 @@ services:
     environment = make(
         {"workdir": "/app", "user": "worker", "env": {"A": "override"}},
         extra_docker_compose=[extra],
-        persistent_env={"SITE": "example"},
+        persistent_env={"SITE": "$$example"},
     )
     assert environment.capabilities.docker_compose
 
@@ -454,7 +455,8 @@ services:
         assert project["main"] == "main"
         primary, side = project["services"]["main"], project["services"]["peer"]
         assert primary["image"] == image
-        assert primary["environment"] == {"A": "override", "B": "$$LOCAL", "SITE": "example"}
+        assert primary["environment"] == {"A": "override", "B": "$LOCAL", "SITE": "$$example"}
+        assert side["command"] == ["sh", "-c", "echo $$ $HOME"]
         assert primary["command"] == ["sh", "-c", "sleep infinity"]
         assert primary["depends_on"] == {"peer": {"condition": "service_started", "required": True}}
         assert side["environment"] == {"SIDE": "value"}

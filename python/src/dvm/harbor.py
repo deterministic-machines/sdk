@@ -69,10 +69,6 @@ class DvmEnvironment(BaseEnvironment):
             dynamic_network_policy=True,
         )
 
-    @property
-    def _uses_compose(self) -> bool:
-        return bool(project_paths(self.environment_dir, self.extra_docker_compose_paths))
-
     def _validate_definition(self) -> None:
         if self._host_mounts:
             raise ValueError("dvm.run does not support host mounts; use file transfers")

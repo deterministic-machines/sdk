@@ -68,6 +68,8 @@ def test_compose_peer_evidence_survives_stopping_main(tmp_path):
     (workspace / "docker-compose.yaml").write_text("""
 services:
   main:
+    environment:
+      LITERAL: "$$$$HOME"
     depends_on:
       peer:
         condition: service_healthy
@@ -92,6 +94,8 @@ services:
     async def run():
         await environment.start()
         try:
+            literal = await environment.exec('printf %s "$LITERAL"')
+            assert literal.stdout == "$$HOME"
             client = await environment.exec("wget -qO- http://peer:8787/state")
             assert client.return_code == 0 and client.stdout.strip() == "ready", client
             await environment.stop_service("main")

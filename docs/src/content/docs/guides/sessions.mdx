@@ -18,7 +18,12 @@ Pass a prebuilt project as `compose`. The sandbox image must be the main
 service's image. Set commands, entrypoints and environment variables on the
 individual services. The service commands run as PID 1, each in its own
 process namespace and filesystem. A separate supervisor keeps the session
-open even when main ends.
+open even when main ends. Once a service's program exits, including a setup
+job or the main service, it can no longer accept commands or file transfers.
+Give services you intend to use interactively a long-running command.
+
+Pass literal strings in the SDK. For example, the shell receives `echo $$`
+unchanged. In Compose YAML, write `echo $$$$` to get the same command.
 
 ```python
 from dvm import Sandbox

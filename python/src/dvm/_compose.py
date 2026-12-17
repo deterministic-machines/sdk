@@ -110,9 +110,10 @@ def _merge(service: dict, changes: dict) -> None:
             raise ValueError(f"invalid Compose {key}")
 
 
-def _check_dollars(text: str) -> None:
+def _literal(text: str) -> str:
     if re.search(r"\$(?:[A-Za-z_]|\{)", text.replace("$$", "")):
         raise ValueError("Compose variable interpolation is unsupported. Use $$ for a literal dollar.")
+    return text.replace("$$", "$")
 
 
 def load_project(files: list[Path], image: str, environment: dict[str, str]) -> dict:
@@ -135,15 +136,15 @@ def load_project(files: list[Path], image: str, environment: dict[str, str]) -> 
         if not service.get("image"):
             raise ValueError(f"Compose service {name!r} needs a prebuilt image")
         for key in ("image", "working_dir", "hostname", "network_mode", "user"):
-            _check_dollars(service.get(key, ""))
+            if key in service:
+                service[key] = _literal(service[key])
         for key in ("entrypoint", "command", "expose"):
-            for item in service.get(key, []):
-                _check_dollars(item)
-        for text in service.get("environment", {}).values():
-            _check_dollars(text)
-        for text in service.get("healthcheck", {}).get("test", []):
-            _check_dollars(text)
-    services["main"].setdefault("environment", {}).update(
-        (key, value.replace("$", "$$")) for key, value in environment.items()
-    )
+            if key in service:
+                service[key] = [_literal(item) for item in service[key]]
+        if "environment" in service:
+            service["environment"] = {k: _literal(v) for k, v in service["environment"].items()}
+        check = service.get("healthcheck", {})
+        if "test" in check:
+            check["test"] = [_literal(item) for item in check["test"]]
+    services["main"].setdefault("environment", {}).update(environment)
     return {"main": "main", "services": services}

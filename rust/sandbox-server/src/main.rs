@@ -10,8 +10,9 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let result = match args.next().as_deref() {
         Some("--services") => services::serve(args.collect()),
-        Some("--channel") => request_loop::serve(true),
-        _ => request_loop::serve(false),
+        Some("--channel") if args.next().is_none() => request_loop::serve(true),
+        None => request_loop::serve(false),
+        Some(_) => Err(std::io::Error::other("invalid sandbox-server arguments")),
     };
     if let Err(error) = result {
         let answer = dvm_api::SandboxAnswer {
