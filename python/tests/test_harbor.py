@@ -495,3 +495,23 @@ def test_unsupported_compose_fields_are_refused_before_create(provider, tmp_path
     with pytest.raises(ValueError, match="Compose"):
         make()
     assert created == []
+
+
+def test_preflight_lists_unsupported_fields_across_services_in_the_overlay(provider, tmp_path):
+    make, _, created = provider
+    (tmp_path / "environment" / "compose.yaml").write_text("services:\n  loadgen:\n    image: alpine:3.20\n")
+    extra = tmp_path / "limits.yaml"
+    extra.write_text("""
+services:
+  main:
+    cap_add: [SYS_PTRACE]
+  loadgen:
+    mem_limit: 1g
+    cpus: 1.0
+""")
+    with pytest.raises(ValueError) as error:
+        make(extra_docker_compose=[extra])
+    assert str(error.value) == (
+        "limits.yaml uses unsupported Compose fields loadgen.cpus, loadgen.mem_limit, main.cap_add"
+    )
+    assert created == []
