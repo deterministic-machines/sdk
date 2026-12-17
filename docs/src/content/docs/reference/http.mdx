@@ -54,6 +54,31 @@ Every sandbox route returns a sandbox object with these fields:
 | `run.branchable` | whether a [branch](#post-sandboxesidbranch) of it would be accepted now, credit aside |
 | `branched_from` | `{"sandbox", "thread", "event", "recording_ns", "switched_at"}`, where it was [branched](#post-sandboxesidbranch) from, or `null`: the point asked for, with `recording_ns` and `switched_at` `null`, until the switch to live lands, then where it landed, and when (ms since 1970, where its billing starts) |
 
+### `POST /sandboxes/compose`
+
+Creates a [Compose session](/guides/sessions/#compose-services) and returns
+`201` with the sandbox. Send the same fields as for `POST /sandboxes` plus
+`compose`. Use this route so that a controller without Compose support
+rejects the request instead of ignoring the project.
+
+```json
+{
+  "image": "alpine:3.20",
+  "compose": {
+    "main": "app",
+    "services": {
+      "app": { "image": "alpine:3.20", "command": ["sleep", "3600"] },
+      "worker": { "image": "python:3.12-slim", "command": ["sleep", "3600"] }
+    }
+  }
+}
+```
+
+The top-level `image` must match the main service's image. Put `command`,
+`entrypoint` and `environment` on individual services. Strings are literal.
+The CPU, memory and network settings apply to the entire sandbox. The
+response includes `spec.compose`.
+
 ### `GET /sandboxes/{id}`
 
 Returns the sandbox. With `?newer_than=<version>`, waits until the run's
@@ -85,8 +110,14 @@ payload bytes) to input and read response frames from output
 Appends the raw body (`application/octet-stream`, max 64 KiB) at byte
 `offset` from the start of input. Returns `{"length": <n>}`.
 
-- An `offset` below the current length skips already-received bytes (safe
-  to retry); past the length is rejected.
+- Send an empty body at offset zero to read the current length. Use one
+  writer per session and wait for each acknowledgement before appending
+  the next chunk.
+- Retry a lost acknowledgement by sending the same chunk at the same
+  offset. A nonempty retry must match the existing bytes through the
+  current end of input. Only new bytes are appended. A gap, a stale
+  chunk or different bytes at the same offset return `409`.
+- A branch starts accepting new bytes at the end of the input it inherited.
 - Input is never closed: a session runs until it is stopped. `end=true`,
   which older SDKs sent to close it, returns `400`
   (`a sandbox's input has no end: stop the sandbox to end it`).
