@@ -116,21 +116,30 @@ def _literal(text: str) -> str:
     return text.replace("$$", "$")
 
 
+def _read_services(path: Path) -> dict[str, dict]:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("expected a regular Compose file")
+    try:
+        document = yaml.load(path.read_text(encoding="utf-8"), Loader=_ProjectLoader)
+    except yaml.YAMLError as exc:
+        raise ValueError(f"invalid Compose YAML in {path.name}") from exc
+    project = _mapping(document, "project", {"services"})
+    entries = _mapping(project.get("services"), "services")
+    if not entries:
+        raise ValueError("Compose needs at least one service")
+    unsupported = []
+    for name, spec in entries.items():
+        fields = _mapping(spec, f"service {name!r}")
+        unsupported.extend(f"{name}.{key}" for key in fields.keys() - _SERVICE_KEYS)
+    if unsupported:
+        raise ValueError(f"{path.name} uses unsupported Compose fields {', '.join(sorted(unsupported))}")
+    return entries
+
+
 def load_project(files: list[Path], image: str, environment: dict[str, str]) -> dict:
     services: dict[str, dict] = {"main": {"image": image, "command": ["sh", "-c", "sleep infinity"]}}
     for path in files:
-        if path.is_symlink() or not path.is_file():
-            raise ValueError("expected a regular Compose file")
-        try:
-            document = yaml.load(path.read_text(encoding="utf-8"), Loader=_ProjectLoader)
-        except yaml.YAMLError as exc:
-            raise ValueError(f"invalid Compose YAML in {path.name}") from exc
-        project = _mapping(document, "project", {"services"})
-        entries = _mapping(project.get("services"), "services")
-        if not entries:
-            raise ValueError("Compose needs at least one service")
-        for name, spec in entries.items():
-            fields = _mapping(spec, f"service {name!r}", _SERVICE_KEYS)
+        for name, fields in _read_services(path).items():
             _merge(services.setdefault(name, {}), fields)
     for name, service in services.items():
         if not service.get("image"):
