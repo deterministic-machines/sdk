@@ -24,8 +24,11 @@ impl Session {
     }
 
     pub fn host_with_stdin(stdin: impl Into<Stdio>) -> Self {
-        let mut session =
-            Self::start_with_stdin(Command::new(env!("CARGO_BIN_EXE_sandbox-server")), stdin);
+        Self::host_command(Command::new(env!("CARGO_BIN_EXE_sandbox-server")), stdin)
+    }
+
+    pub fn host_command(command: Command, stdin: impl Into<Stdio>) -> Self {
+        let mut session = Self::start_with_stdin(command, stdin);
         session.host = true;
         session
     }

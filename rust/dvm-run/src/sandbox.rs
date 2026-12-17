@@ -176,7 +176,7 @@ impl Sandbox {
         let session = spec.takes_commands().then(|| {
             let session = Session::new(calls.clone(), input_offset);
             match spec.command_service(None) {
-                Some((name, service)) => session.targeting(name, service),
+                Some((name, _)) => session.targeting(name),
                 None => session,
             }
         });
@@ -282,14 +282,14 @@ impl Sandbox {
     /// Target one service in a Compose sandbox.
     pub fn service(&self, name: &str) -> Result<Service> {
         let spec = self.spec.lock().unwrap();
-        let (name, service) =
-            spec.command_service(Some(name))
-                .ok_or_else(|| Error::SandboxRequest {
-                    reason: format!("unknown service {name:?}"),
-                })?;
+        let (name, _) = spec
+            .command_service(Some(name))
+            .ok_or_else(|| Error::SandboxRequest {
+                reason: format!("unknown service {name:?}"),
+            })?;
         let session = self.session.as_ref().ok_or_else(no_commands)?;
         Ok(Service {
-            session: session.targeting(name, service),
+            session: session.targeting(name),
         })
     }
 

@@ -12,7 +12,7 @@ export interface CommandOptions extends CallOptions {
   env?: Record<string, string>;
   cwd?: string;
   stdin?: Uint8Array;
-  /** As `docker exec --user`: "name", "uid", "name:group". Omitted, the sandbox server's user. */
+  /** As `docker exec --user`: "name", "uid", "name:group". Omitted, a Compose service's user, as `docker exec` takes it; otherwise root. */
   user?: string;
 }
 
