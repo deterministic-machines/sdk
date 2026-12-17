@@ -9,11 +9,15 @@ use support::{Session, ordered, output};
 
 #[test]
 fn unexpected_server_arguments_fail_instead_of_opening_a_sandbox() {
-    for args in [vec!["--channels"], vec!["--channel","extra"]] {
+    for args in [vec!["--channels"], vec!["--channel", "extra"]] {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_sandbox-server"))
-            .args(args).output().unwrap();
+            .args(args)
+            .output()
+            .unwrap();
         assert_eq!(output.status.code(), Some(1));
-        assert!(String::from_utf8_lossy(&output.stdout).contains("invalid sandbox-server arguments"));
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("invalid sandbox-server arguments")
+        );
     }
 }
 
