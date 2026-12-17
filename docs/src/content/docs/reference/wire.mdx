@@ -41,25 +41,34 @@ example decodes a frame locally without connecting to dvm.run:
 
 ## Session protocol
 
-A session's first process is `sandbox-server`. Append request frames to its
-input ([`POST …/input`](/reference/http/#session-input-and-output)) and
-read response frames from its stdout via the output route. Stderr stays
-empty.
+In a single-image session, `sandbox-server` is the first process. In a
+[Compose session](/guides/sessions/#compose-services), each service starts
+its own program and a supervisor routes requests. Both use one stream
+of [input frames](/reference/http/#session-input-and-output) and return
+response frames on stdout via the output route.
 
 Read responses while writing requests: the server writes as it goes, and a
 slow reader slows it down.
 
 ### Request IDs
 
-Each request has an unsigned integer `id`. A `run`, `read`, or the first
+Each request has an unsigned integer `id`. A `run`, `read`, `stop` or the first
 chunk of a `write` starts an operation and must use an ID greater than all
 prior started IDs (gaps are allowed; 0 is valid). Lower IDs fail with an
 error naming the last started ID. Later write chunks, `stdin`, and `signal`
 reuse their operation's ID.
 
-The SDKs use each request's input byte offset as its ID.
+IDs increase across all services. The SDKs use the starting request's input
+byte offset as its ID. Share one writer across services. When reconnecting,
+[read the input length](/reference/http/#session-input-and-output) before
+sending a request.
 
 ### Requests
+
+In Compose, include `"service":"worker"` in the header to select a named
+service. New operations default to main. A continuation may omit the name
+or repeat the original target. Single-image sessions reject named targets
+and service stops.
 
 | Request | Fields | Payload |
 | --- | --- | --- |
@@ -68,6 +77,7 @@ The SDKs use each request's input byte offset as its ID.
 | `{"id": n, "signal": s}` | a signal from 1 to 64, sent to the command's process group | none |
 | `{"id": n, "write": {…}}` | `path`; `mode` (decimal, 420 if left out) on the first piece; `last`, false if left out | a piece of the file |
 | `{"id": n, "read": {"path": …}}` | `path` | none |
+| `{"id": n, "service": "worker", "stop": {}}` | kill the selected service and wait for its processes to exit | none |
 
 A `script` runs under `/bin/bash -lc` if the image has `/bin/bash`, or
 `/bin/sh -c` otherwise. `stdin` and `signal` return no response when they
@@ -83,7 +93,8 @@ succeed. Unknown fields, two operations in one frame, or specifying both
 | `{"id": n, "exited": {"code": c}}` | the command's process was reaped: its exit code, or 128 plus the killing signal |
 | `{"id": n, "written": true}` | a write's last piece was written |
 | `{"id": n, "data": true}` | a piece of a read file, at most 256 KiB, in the payload |
-| `{"id": n, "end": true}` | a read is done |
+| `{"id": n, "end": true}` | a read or service stop is done |
+| `{"id": n, "aborted": "…"}` | a running command lost its service channel before an exit status arrived |
 | `{"id": n, "error": "…"}` | a request refused, or a file operation failed |
 | `{"error": "…"}` | a frame that couldn't be read at all |
 
@@ -97,6 +108,6 @@ succeed. Unknown fields, two operations in one frame, or specifying both
 
 ### Ending a session
 
-Only a stop ends a session ([HTTP API](/reference/http/)): the guest ends,
-and every running command with it. The server reads requests until its
-input ends; its commands keep running after that, until the stop.
+The `stop` frame ends one service. Even after the main service stops,
+its peers can still accept requests. To end the session and all of its
+commands, use [`POST /sandboxes/{id}/stop`](/reference/http/).

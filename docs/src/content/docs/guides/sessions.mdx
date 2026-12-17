@@ -79,7 +79,13 @@ Call `run` to start a command, send its input, and wait for it to finish.
   which writes the error to stderr and exits 126.
 - **Input.** `stdin` is sent and closed; without it, input is empty.
 
-Multiple commands can run concurrently in one session.
+You can run concurrent commands through one sandbox handle, including on
+different services. All commands and file transfers share one input stream.
+Finish any uploads before switching connections. A new writer cannot
+resume in the middle of a request. After reconnecting, use the new handle
+and get fresh service handles from it. Two writers can reuse a request ID. The controller
+rejects conflicting input with HTTP 409, but identical bytes at the same
+offset count as a retry.
 
 ## Start and interact with a command
 
