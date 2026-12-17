@@ -15,6 +15,10 @@ pub struct SandboxRequest {
     /// signals, and open-write pieces refer to earlier ids.
     #[cfg_attr(feature = "typescript", ts(type = "number"))]
     pub id: u64,
+    /// Target of a command or file transfer in a Compose session. Defaults to main.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub service: Option<String>,
     #[serde(flatten)]
     pub action: SandboxRequestAction,
 }
@@ -29,6 +33,7 @@ pub enum SandboxRequestAction {
     Signal(i32),
     Write(SandboxWrite),
     Read(SandboxRead),
+    Stop {},
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,6 +123,8 @@ pub enum SandboxAnswerKind {
     Data(bool),
     End(bool),
     Error(String),
+    /// A running command lost its service before reporting its exit.
+    Aborted(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,6 +157,8 @@ mod tests {
             r#"{"id":2,"run":{"script":"ls -l | wc -l"}}"#,
             r#"{"id":0,"stdin":{"close":true}}"#,
             r#"{"id":0,"signal":15}"#,
+            r#"{"id":5,"service":"worker","run":{"argv":["uname"]}}"#,
+            r#"{"id":6,"service":"peer","stop":{}}"#,
             r#"{"id":3,"write":{"path":"/repo/a","mode":420}}"#,
             r#"{"id":4,"read":{"path":"/repo/a"}}"#,
             r#"{"id":3,"write":{"path":"/repo/a","last":true}}"#,
@@ -197,6 +206,7 @@ mod tests {
     fn a_requests_bytes_and_an_answers_follow_their_header_raw() {
         let request = SandboxRequest {
             id: 3,
+            service: None,
             action: SandboxRequestAction::Write(SandboxWrite {
                 path: "/repo/a".into(),
                 mode: None,

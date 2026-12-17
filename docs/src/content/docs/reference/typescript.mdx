@@ -37,7 +37,7 @@ keys, approve CLI logins, start checkout, or open the billing portal.
 
 | Call | Resolves to | |
 | --- | --- | --- |
-| `Sandbox.create(image, options?)` | `Sandbox` | Makes a sandbox; resolves once it runs, or has exited. Options: `command`, `entrypoint`, `cpus`, `memoryMib`, `seed`, `env`, `name`, `network`, `allow`, `apiKey`, `apiUrl`, `signal`. Aborting `signal` while it starts stops it. |
+| `Sandbox.create(image, options?)` | `Sandbox` | Makes a sandbox; resolves once it runs, or has exited. Options: `command`, `compose`, `entrypoint`, `cpus`, `memoryMib`, `seed`, `env`, `name`, `network`, `allow`, `apiKey`, `apiUrl`, `signal`. Aborting `signal` while it starts stops it. |
 | `Sandbox.connect(sandboxId, options?)` | `Sandbox` | A handle to a sandbox made elsewhere. Options: `apiKey`, `apiUrl`, `signal`. |
 | `.id`, `.name` | `number`, `string` | |
 | `.spec` | `SandboxSpec` | A copy of the sandbox's spec. |
@@ -48,6 +48,8 @@ keys, approve CLI logins, start checkout, or open the billing portal.
 | `.stop()` | `void` | Ends it, as `docker kill` does, and waits until it has ended; it stays inspectable. One that already ended stays as it is. |
 | `.wait()` | `number` | The exit code; a stopped or failed run throws its error. |
 | `.run(command, options?)` | `CommandResult` | A session's command, to its end. `command` is a `string[]` (argv) or a `string` (a script). Options: `env`, `cwd`, `stdin`, `user`. |
+| `.service(name)` | `Service` | Target a [Compose service](/guides/sessions/#compose-services) for commands, files and stop. |
+| `.stopService(name)` | `void` | Kill only that service and wait for its processes to exit. |
 | `.start(command, options?)` | `Command` | Resolves once started. Without `stdin`, stdin stays open. |
 | `.writeFile(path, data, options?)` | `void` | `data` is a `Uint8Array`. Options: `mode`. |
 | `.readFile(path)` | `Uint8Array` | |

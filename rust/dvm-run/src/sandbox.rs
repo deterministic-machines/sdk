@@ -23,7 +23,7 @@ pub struct Sandbox {
     calls: SandboxCalls,
     spec: Arc<Mutex<SandboxSpec>>,
     branched_from: Option<BranchedFrom>,
-    session: Option<Arc<Session>>,
+    session: Option<Session>,
 }
 
 /// What a sandbox is made of: [`Client::create_sandbox`], then what differs
@@ -62,6 +62,12 @@ impl Client {
     }
 }
 impl SandboxBuilder {
+    /// Run the project's original service programs alongside command servers.
+    pub fn compose(mut self, project: dvm_api::SandboxCompose) -> Self {
+        self.draft.compose = Some(Box::new(project));
+        self
+    }
+
     pub fn command(mut self, command: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.draft.command = command.into_iter().map(Into::into).collect();
         self
@@ -123,6 +129,43 @@ impl IntoFuture for SandboxBuilder {
     }
 }
 
+/// Commands and files in one service. All handles share the sandbox's ordered input.
+#[derive(Clone, Debug)]
+pub struct Service {
+    session: Session,
+}
+
+impl Service {
+    pub fn run(&self, command: impl Into<CommandLine>) -> RunBuilder {
+        RunBuilder(self.start(command))
+    }
+
+    pub fn start(&self, command: impl Into<CommandLine>) -> StartBuilder {
+        StartBuilder::for_command(Some(self.session.clone()), command.into())
+    }
+
+    pub fn start_request(&self, run: dvm_api::SandboxRun, stdin: Option<Vec<u8>>) -> StartBuilder {
+        StartBuilder::new(Some(self.session.clone()), run, stdin)
+    }
+
+    pub fn write_file(&self, path: impl Into<String>, data: impl AsRef<[u8]>) -> WriteFileBuilder {
+        self.write_bytes(path.into(), data.as_ref().to_vec())
+    }
+
+    pub fn write_bytes(&self, path: String, data: Vec<u8>) -> WriteFileBuilder {
+        WriteFileBuilder::new(Some(self.session.clone()), path, data)
+    }
+
+    pub async fn read_file(&self, path: impl Into<String>) -> Result<Vec<u8>> {
+        self.session.read_file(path.into()).await
+    }
+
+    /// Send SIGKILL to this service's init and wait for the namespace to drain.
+    pub async fn stop(&self) -> Result<()> {
+        self.session.stop_service().await
+    }
+}
+
 impl Sandbox {
     fn new(calls: SandboxCalls, sandbox: dvm_api::Sandbox, input_offset: Option<u64>) -> Self {
         let dvm_api::Sandbox {
@@ -130,9 +173,13 @@ impl Sandbox {
             branched_from,
             ..
         } = sandbox;
-        let session = spec
-            .takes_commands()
-            .then(|| Session::new(calls.clone(), input_offset));
+        let session = spec.takes_commands().then(|| {
+            let session = Session::new(calls.clone(), input_offset);
+            match spec.command_service(None) {
+                Some((name, service)) => session.targeting(name, service),
+                None => session,
+            }
+        });
         Self {
             calls,
             spec: Arc::new(Mutex::new(spec)),
@@ -232,6 +279,25 @@ impl Sandbox {
         self.calls.wait().await
     }
 
+    /// Target one service in a Compose sandbox.
+    pub fn service(&self, name: &str) -> Result<Service> {
+        let spec = self.spec.lock().unwrap();
+        let (name, service) =
+            spec.command_service(Some(name))
+                .ok_or_else(|| Error::SandboxRequest {
+                    reason: format!("unknown service {name:?}"),
+                })?;
+        let session = self.session.as_ref().ok_or_else(no_commands)?;
+        Ok(Service {
+            session: session.targeting(name, service),
+        })
+    }
+
+    /// Kill a service and wait for its processes to release their files.
+    pub async fn stop_service(&self, name: &str) -> Result<()> {
+        self.service(name)?.stop().await
+    }
+
     /// Runs argv or a script, with stdin sent then closed, to its end.
     pub fn run(&self, command: impl Into<CommandLine>) -> RunBuilder {
         RunBuilder(self.start(command))
@@ -239,16 +305,7 @@ impl Sandbox {
 
     /// Returns once started. Omitted stdin stays open for the handle.
     pub fn start(&self, command: impl Into<CommandLine>) -> StartBuilder {
-        self.start_request(
-            dvm_api::SandboxRun {
-                program: command.into().0,
-                env: Default::default(),
-                cwd: None,
-                stdin: true,
-                user: None,
-            },
-            None,
-        )
+        StartBuilder::for_command(self.session.clone(), command.into())
     }
 
     pub fn start_request(&self, run: dvm_api::SandboxRun, stdin: Option<Vec<u8>>) -> StartBuilder {

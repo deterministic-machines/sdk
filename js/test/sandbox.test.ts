@@ -141,3 +141,26 @@ test("new methods refuse a sandbox with a command", platform, async () => {
     }
   });
 });
+
+test("a Compose service can stop independently while a peer keeps its files", {
+  ...platform, skip: platform.skip || process.env.DVM_TEST_IN_DVM !== "1",
+}, async () => {
+  const compose = {
+    main: "main",
+    services: {
+      main: { image: IMAGE, command: ["sleep", "3600"] },
+      peer: { image: "python:3.12-slim", command: ["sleep", "3600"], user: "65534" },
+    },
+  };
+  await withSandbox(Sandbox.create(IMAGE, { compose }), async (sandbox) => {
+    await assert.rejects(sandbox.service("typo"), /unknown service/);
+    const peer = await sandbox.service("peer");
+    assert.equal(new TextDecoder().decode((await peer.run("id -u")).stdout).trim(), "65534");
+    const data = new Uint8Array([0, 2, 255]);
+    await peer.writeFile("/tmp/proof", data);
+    await assert.rejects(sandbox.readFile("/tmp/proof"));
+    await sandbox.stopService("main");
+    assert.deepEqual(await peer.readFile("/tmp/proof"), data);
+    await peer.stop();
+  });
+});

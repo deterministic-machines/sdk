@@ -2,11 +2,18 @@ mod command_user;
 mod commands;
 mod files;
 mod request_loop;
+mod services;
 mod transport;
 
 fn main() {
     std::panic::set_hook(Box::new(|_| {}));
-    if let Err(error) = request_loop::serve() {
+    let mut args = std::env::args().skip(1);
+    let result = match args.next().as_deref() {
+        Some("--services") => services::serve(args.collect()),
+        Some("--channel") => request_loop::serve(true),
+        _ => request_loop::serve(false),
+    };
+    if let Err(error) = result {
         let answer = dvm_api::SandboxAnswer {
             id: None,
             answer: dvm_api::SandboxAnswerKind::Error(error.to_string()),

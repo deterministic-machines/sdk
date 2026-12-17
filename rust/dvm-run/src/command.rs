@@ -1,6 +1,5 @@
 use crate::runtime::Task;
 use std::future::IntoFuture;
-use std::sync::Arc;
 
 use dvm_api::{SandboxProgram, SandboxRun};
 
@@ -39,7 +38,7 @@ pub use crate::sandbox_session::CommandResult;
 /// A started command. With omitted stdin the handle keeps it open.
 #[derive(Debug)]
 pub struct Command {
-    session: Arc<Session>,
+    session: Session,
     operation: Operation,
     stdin_closed: tokio::sync::Mutex<bool>,
 }
@@ -83,17 +82,27 @@ impl Command {
 /// Options for starting a command, applied before awaiting it.
 #[must_use = "await to start the command"]
 pub struct StartBuilder {
-    session: Option<Arc<Session>>,
+    session: Option<Session>,
     run: SandboxRun,
     stdin: Option<Vec<u8>>,
 }
 
 impl StartBuilder {
-    pub(crate) fn new(
-        session: Option<Arc<Session>>,
-        run: SandboxRun,
-        stdin: Option<Vec<u8>>,
-    ) -> Self {
+    pub(crate) fn for_command(session: Option<Session>, command: CommandLine) -> Self {
+        Self::new(
+            session,
+            SandboxRun {
+                program: command.0,
+                env: Default::default(),
+                cwd: None,
+                stdin: true,
+                user: None,
+            },
+            None,
+        )
+    }
+
+    pub(crate) fn new(session: Option<Session>, run: SandboxRun, stdin: Option<Vec<u8>>) -> Self {
         Self {
             session,
             run,
@@ -183,13 +192,13 @@ impl IntoFuture for RunBuilder {
 
 #[must_use = "await to write the file"]
 pub struct WriteFileBuilder {
-    session: Option<Arc<Session>>,
+    session: Option<Session>,
     path: String,
     data: Vec<u8>,
     mode: Option<u32>,
 }
 impl WriteFileBuilder {
-    pub(crate) fn new(session: Option<Arc<Session>>, path: String, data: Vec<u8>) -> Self {
+    pub(crate) fn new(session: Option<Session>, path: String, data: Vec<u8>) -> Self {
         Self {
             session,
             path,

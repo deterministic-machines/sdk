@@ -23,11 +23,10 @@ impl SandboxCalls {
     pub(crate) async fn wait(&self) -> Result<i32> {
         let mut run = self.sandbox().await?.run;
         loop {
-            match run.state {
-                RunState::Exited { code } => return Ok(code),
-                state if !state.is_active() => return Err(Error::ended(self.id, state)),
-                _ => run = self.newer_than(&run).await?.run,
+            if let RunState::Exited { code } = run.state {
+                return Ok(code);
             }
+            run = self.newer_than(run).await?.run;
         }
     }
 
@@ -62,20 +61,17 @@ impl SandboxCalls {
         &self,
         mut sandbox: dvm_api::Sandbox,
     ) -> Result<dvm_api::Sandbox> {
-        loop {
-            if sandbox.is_live() {
-                return Ok(sandbox);
-            }
-            let run = sandbox.run;
-            if !run.state.is_active() {
-                return Err(Error::ended(self.id, run.state));
-            }
-            sandbox = self.newer_than(&run).await?;
+        while !sandbox.is_live() {
+            sandbox = self.newer_than(sandbox.run).await?;
         }
+        Ok(sandbox)
     }
 
-    async fn newer_than(&self, run: &Run) -> Result<dvm_api::Sandbox> {
-        let query = [("newer_than", run.version.to_string())];
+    async fn newer_than(&self, run: Run) -> Result<dvm_api::Sandbox> {
+        let version = run
+            .active_version()
+            .map_err(|state| Error::ended(self.id, state))?;
+        let query = [("newer_than", version.to_string())];
         self.client
             .json(Method::GET, &self.path, &query, None::<&()>)
             .await

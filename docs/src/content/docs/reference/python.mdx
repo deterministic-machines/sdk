@@ -42,7 +42,7 @@ logins, start checkout, or open the billing portal.
 
 | Call | Returns | |
 | --- | --- | --- |
-| `Sandbox.create(image, *, command=None, entrypoint=None, cpus=None, memory_mib=None, seed=None, env=None, name=None, network=None, allow=None, api_key=None, api_url=None)` | `Sandbox` | Makes a sandbox; returns once it runs, or has exited. `network` is `"public"`, `"none"` or `"allowlist"`; `allow` alone makes an allowlist. |
+| `Sandbox.create(image, *, command=None, compose=None, entrypoint=None, cpus=None, memory_mib=None, seed=None, env=None, name=None, network=None, allow=None, api_key=None, api_url=None)` | `Sandbox` | Makes a sandbox; returns once it runs, or has exited. `network` is `"public"`, `"none"` or `"allowlist"`; `allow` alone makes an allowlist. |
 | `Sandbox.connect(sandbox_id, *, api_key=None, api_url=None)` | `Sandbox` | A handle to a sandbox made elsewhere. |
 | `.id`, `.name` | `int`, `str` | |
 | `.spec` | `dict` | The sandbox's spec as the API gives it. |
@@ -53,6 +53,8 @@ logins, start checkout, or open the billing portal.
 | `.stop()` | `None` | Ends it, as `docker kill` does, and waits until it has ended; it stays inspectable. One that already ended stays as it is. |
 | `.wait()` | `int` | The exit code; a stopped or failed run raises its error. |
 | `.run(command, *, env=None, cwd=None, stdin=None, user=None)` | `CommandResult` | A session's command, to its end. `command` is a `list[str]` (argv) or a `str` (a script). |
+| `.service(name)` | `Service` | Target a [Compose service](/guides/sessions/#compose-services) for commands, files and stop. |
+| `.stop_service(name)` | `None` | Kill only that service and wait for its processes to exit. |
 | `.start(command, *, env=None, cwd=None, stdin=None, user=None)` | `Command` | Returns once started. Without `stdin`, stdin stays open. |
 | `.write_file(path, data, *, mode=None)` | `None` | `data` is `bytes`. |
 | `.read_file(path)` | `bytes` | |

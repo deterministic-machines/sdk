@@ -6,7 +6,10 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::future_to_promise;
 use web_sys::AbortSignal;
 
-use crate::{Client, Command, Events, Input, Point, Reply, SandboxHandle, client, decode, failure};
+use crate::{
+    Client, Command, Events, Input, Point, Reply, SandboxHandle, ServiceHandle, client, decode,
+    failure,
+};
 
 #[wasm_bindgen]
 pub fn open(url: String, key: Option<String>) -> Client {
@@ -37,6 +40,7 @@ fn value(reply: Reply) -> Result<JsValue, JsValue> {
         Reply::Output(code, out, err) => {
             Array::of3(&code.into(), &bytes(&out), &bytes(&err)).into()
         }
+        Reply::Service(s) => ServiceHandle(Arc::new(s)).into(),
         Reply::Sandbox(s) => SandboxHandle(Arc::from(s)).into(),
         Reply::Command(c) => Command(Arc::new(c)).into(),
         Reply::Point(p) => Point(Arc::from(p)).into(),

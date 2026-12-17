@@ -55,3 +55,59 @@ def test_oracle_reward_and_both_recordings_are_inspectable(tmp_path, monkeypatch
         assert names == {"harbor-replay-agent", "harbor-replay-grading"}
 
     asyncio.run(run())
+
+
+@pytest.mark.platform
+@pytest.mark.skipif(not os.environ.get("DVM_TEST_IN_DVM"), reason="needs the DVM runner")
+def test_compose_peer_evidence_survives_stopping_main(tmp_path):
+    from harbor.models.task.config import EnvironmentConfig
+    from harbor.models.trial.paths import TrialPaths
+
+    workspace = tmp_path / "environment"
+    workspace.mkdir()
+    (workspace / "docker-compose.yaml").write_text("""
+services:
+  main:
+    depends_on:
+      peer:
+        condition: service_healthy
+  peer:
+    image: python:3.12-slim
+    command: [sh, -c, "mkdir /tmp/proof && echo ready >/tmp/proof/state && exec python -m http.server 8787 --directory /tmp/proof"]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/state')"]
+      interval: 100ms
+      retries: 20
+""")
+    environment = DvmEnvironment(
+        environment_dir=workspace,
+        environment_name="compose-peer",
+        session_id="compose-peer__trial__env",
+        trial_paths=TrialPaths(tmp_path / "trial"),
+        task_env_config=EnvironmentConfig(
+            docker_image="alpine:3.20", memory_mb=1024, cpus=1, network_mode="no-network",
+        ),
+    )
+
+    async def run():
+        await environment.start()
+        try:
+            client = await environment.exec("wget -qO- http://peer:8787/state")
+            assert client.return_code == 0 and client.stdout.strip() == "ready", client
+            await environment.stop_service("main")
+            peer = await environment.service_exec("echo collected > /tmp/proof/after", service="peer")
+            assert peer.return_code == 0, peer
+            await environment.service_download_dir("/tmp/proof", tmp_path / "proof", service="peer")
+            assert (tmp_path / "proof/state").read_text().strip() == "ready"
+            assert (tmp_path / "proof/after").read_text().strip() == "collected"
+            await environment.stop_service("main")
+        finally:
+            await environment.stop(delete=False)
+        sandbox = await AsyncSandbox.connect(environment.sandbox_id)
+        try:
+            assert sandbox.spec["compose"]["services"]["peer"]["image"] == "python:3.12-slim"
+            assert (await sandbox.state()).kind == "stopped"
+        finally:
+            await sandbox.close()
+
+    asyncio.run(run())

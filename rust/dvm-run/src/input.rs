@@ -108,7 +108,17 @@ impl Queue {
                 ),
             };
             last = Some(id);
-            self.writer.post(calls, id, action, &bytes).await?;
+            self.writer
+                .post(
+                    calls,
+                    SandboxRequest {
+                        id,
+                        service: None,
+                        action,
+                    },
+                    &bytes,
+                )
+                .await?;
         }
         Ok(last)
     }
@@ -140,11 +150,10 @@ impl Writer {
     pub(crate) async fn post(
         &mut self,
         calls: &SandboxCalls,
-        id: u64,
-        action: SandboxRequestAction,
+        request: SandboxRequest,
         payload: &[u8],
     ) -> Result<()> {
-        let frame = encode_frame(&SandboxRequest { id, action }, payload);
+        let frame = encode_frame(&request, payload);
         if frame.len() - payload.len() - 1 > MAX_HEADER
             || payload.len() as u64 > dvm_api::MAX_PAYLOAD
         {

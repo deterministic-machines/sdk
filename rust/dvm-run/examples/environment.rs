@@ -20,7 +20,8 @@ async fn main() -> dvm_run::Result<()> {
                 .env("STAGE", "override")
                 .await?;
             print!("{}", String::from_utf8_lossy(&one.stdout));
-            println!("{:?}", sandbox.spec().environment());
+            let next = sandbox.run(r#"echo "$STAGE""#).await?;
+            assert_eq!(next.stdout, b"test\n");
             Ok(())
         })
         .await?;

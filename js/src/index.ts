@@ -30,6 +30,7 @@ export {
   type BranchedFrom,
   type NetworkMode,
   Sandbox,
+  Service,
   type SandboxOptions,
   type SandboxSpec,
 } from "./sandbox.ts";

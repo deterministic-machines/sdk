@@ -71,11 +71,11 @@ export type BranchedFrom = { sandbox: SandboxId, thread: number, event: number, 
  */
 export type ByteChunk = string;
 
-export type CallOutcome = { "kind": "exited", code: number, } | { "kind": "written" } | { "kind": "read" } | { "kind": "failed", message: string, };
+export type CallOutcome = { "kind": "exited", code: number, } | { "kind": "written" } | { "kind": "read" } | { "kind": "stopped" } | { "kind": "failed", message: string, };
 
 export type CallOutput = { stdout: ByteChunk, stderr: ByteChunk, truncated: boolean, };
 
-export type CallRequest = { "kind": "run", program: SandboxProgram, cwd: string | null, user: string | null, env: Array<string>, stdin: boolean, } | { "kind": "write", path: string, mode: number | null, } | { "kind": "read", path: string, };
+export type CallRequest = { "kind": "run", program: SandboxProgram, cwd: string | null, user: string | null, env: Array<string>, stdin: boolean, } | { "kind": "write", path: string, mode: number | null, } | { "kind": "read", path: string, } | { "kind": "stop_service" };
 
 /**
  * CPUs and memory: what a runner hands out, and what a run takes of it
@@ -93,6 +93,14 @@ export type CliLogin = { machine: string, code: string, created_at: Timestamp, e
  * ask.
  */
 approved: boolean, };
+
+export type ComposeCondition = "service_started" | "service_healthy" | "service_completed_successfully";
+
+export type ComposeDependency = { condition: ComposeCondition, required?: boolean, };
+
+export type ComposeHealthCheck = { test?: Array<string>, disable?: boolean, interval?: string | null, timeout?: string | null, retries?: number | null, start_period?: string | null, start_interval?: string | null, };
+
+export type ComposeService = { image: ImageReference, command?: Array<string> | null, entrypoint?: Array<string> | null, working_dir?: string | null, user?: string | null, hostname?: string | null, network_mode?: string | null, shm_size?: string | null, expose?: Array<string> | null, environment?: { [key in string]: string }, depends_on?: { [key in string]: ComposeDependency }, healthcheck?: ComposeHealthCheck | null, };
 
 export type ContinueSandbox = { stop_number: number, collect_events?: boolean, watch_points?: WatchPoints, };
 
@@ -348,11 +356,16 @@ export type RunState = { "kind": "queued" } | { "kind": "running" } | { "kind": 
 
 export type Sandbox = { id: SandboxId, owner: string | null, spec: SandboxSpec, run: Run, branched_from: BranchedFrom | null, };
 
-export type SandboxAnswer = { id?: number | null, } & ({ "started": SandboxStarted } | { "stdout": boolean } | { "stderr": boolean } | { "exited": SandboxExited } | { "written": boolean } | { "data": boolean } | { "end": boolean } | { "error": string });
+export type SandboxAnswer = { id?: number | null, } & ({ "started": SandboxStarted } | { "stdout": boolean } | { "stderr": boolean } | { "exited": SandboxExited } | { "written": boolean } | { "data": boolean } | { "end": boolean } | { "error": string } | { "aborted": string });
 
-export type SandboxCall = { id: number, request: CallRequest, input_offset: number, requested_at: Timestamp, started_at: Timestamp | null, ended_at: Timestamp | null, outcome: CallOutcome | null, sent_bytes: number, stdout_bytes: number, stderr_bytes: number, answers: OutputSpan | null, revision: number, };
+export type SandboxCall = { id: number, service?: string | null, request: CallRequest, input_offset: number, requested_at: Timestamp, started_at: Timestamp | null, ended_at: Timestamp | null, outcome: CallOutcome | null, sent_bytes: number, stdout_bytes: number, stderr_bytes: number, answers: OutputSpan | null, revision: number, };
 
-export type SandboxDraft = { name: string, image: string, entrypoint: string | null, command: Array<string>, environment: Array<EnvironmentVariable>, cpus: number, memory_mib: number, seed: number, network: SandboxNetwork, };
+/**
+ * A prebuilt Compose project, without host paths or build instructions.
+ */
+export type SandboxCompose = { main: string, services: { [key in string]: ComposeService }, };
+
+export type SandboxDraft = { name: string, image: string, compose?: SandboxCompose | null, entrypoint: string | null, command: Array<string>, environment: Array<EnvironmentVariable>, cpus: number, memory_mib: number, seed: number, network: SandboxNetwork, };
 
 export type SandboxExited = { code: number, };
 
@@ -413,7 +426,11 @@ export type SandboxRequest = {
  * Run, read, and first-write ids increase across the session; input,
  * signals, and open-write pieces refer to earlier ids.
  */
-id: number, } & ({ "run": SandboxRun } | { "stdin": SandboxStdin } | { "signal": number } | { "write": SandboxWrite } | { "read": SandboxRead });
+id: number,
+/**
+ * Target of a command or file transfer in a Compose session. Defaults to main.
+ */
+service?: string | null, } & ({ "run": SandboxRun } | { "stdin": SandboxStdin } | { "signal": number } | { "write": SandboxWrite } | { "read": SandboxRead } | { "stop": Record<symbol, never> });
 
 export type SandboxRun = { env?: { [key in string]: string }, cwd?: string | null, stdin?: boolean,
 /**
@@ -428,7 +445,7 @@ user?: string | null, } & ({ "argv": Array<string> } | { "script": string });
  */
 export type SandboxScreen = { path: string, thread: number, starts_ns: number, };
 
-export type SandboxSpec = { name: string, image: string, entrypoint: string | null, command: Array<string>, environment: Array<EnvironmentVariable>, cpus: number, memory_mib: number, seed: number, network: SandboxNetwork, };
+export type SandboxSpec = { name: string, image: string, compose?: SandboxCompose | null, entrypoint: string | null, command: Array<string>, environment: Array<EnvironmentVariable>, cpus: number, memory_mib: number, seed: number, network: SandboxNetwork, };
 
 export type SandboxStarted = { pid: number, argv: Array<string>, };
 

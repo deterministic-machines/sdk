@@ -72,6 +72,15 @@ pub struct Run {
 }
 
 impl Run {
+    /// The cursor for a long poll, or the final state if there is nothing left to wait for.
+    pub fn active_version(self) -> Result<u64, RunState> {
+        if self.state.is_active() {
+            Ok(self.version)
+        } else {
+            Err(self.state)
+        }
+    }
+
     pub fn check_inspectable(&self) -> Result<(), String> {
         if self.inspectable {
             return Ok(());

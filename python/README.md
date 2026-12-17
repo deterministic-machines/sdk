@@ -16,7 +16,7 @@ no one is there to approve one, such as CI, make a key on
 `DVM_API_KEY`.
 
 A sandbox captures its execution from start to end so you can seek back
-and inspect its state later. With no command or entrypoint it runs the
+and inspect its state later. With no command, entrypoint or Compose project it runs the
 sandbox server and takes commands; the image's own command does not run.
 Commands run as root, in the image's environment and working directory,
 with any environment you supply; a command's `user` runs it as another of
@@ -128,6 +128,37 @@ with point.branch() as branch:
     print(branch.branched_from, branch.run("ls /tmp").stdout)
 ```
 
+## Compose sessions
+
+```python
+from dvm import Sandbox
+
+project = {
+    "main": "app",
+    "services": {
+        "app": {"image": "alpine:3.20", "command": ["sleep", "3600"]},
+        "worker": {"image": "python:3.12-slim", "command": ["sleep", "3600"]},
+    },
+}
+with Sandbox.create("alpine:3.20", compose=project) as sandbox:
+    worker = sandbox.service("worker")
+    worker.write_file("/tmp/result", b"ready")
+    sandbox.stop_service("app")
+    print(worker.read_file("/tmp/result"))
+```
+
+A Compose session boots all services in one recorded VM. Each keeps its own
+startup program, files and processes. Untargeted commands and transfers use
+the selected main service. Each service handle supports `run`, `start`,
+`read_file`, `write_file` and `stop`. With `AsyncSandbox`, await `service`
+as well as these operations. Commands default to the explicit service
+`user` or root. The service's image `USER` still applies to its startup
+program. File transfers use the root command server.
+
+`worker.stop()` sends SIGKILL to that service and waits for its processes
+to exit. It is safe to repeat. An interrupted command with no exit status
+raises an error. `sandbox.stop()` ends the session and all services.
+
 ## Harbor and Terminal-Bench
 
 Install the SDK in Harbor's own environment, then select the provider:
@@ -139,7 +170,7 @@ harbor run -p <task dir> --agent oracle --env dvm.harbor:DvmEnvironment
 
 Harbor is not a dependency of `dvm-run`, and there is no Harbor extra.
 Only `dvm.harbor` imports Harbor; Harbor loads that module from its own
-installation. The provider is tested with Harbor 0.26.0. Credentials are
+installation. The provider is tested with Harbor 0.28.0. Credentials are
 the SDK's usual `DVM_API_URL`, `DVM_API_KEY`, or a saved `dvm-run login`.
 
 Each environment becomes a command sandbox from its `docker_image`, with
@@ -165,18 +196,22 @@ in Harbor's `session_id`. Stop stops the sandbox and waits until it has
 ended, keeping it inspectable. Both values of Harbor's `delete` argument
 retain the sandbox history. `sandbox_id` gives its ID.
 
-dvm.run runs public prebuilt Linux images. The provider refuses missing
-images, image builds (including `force_build`), Docker Compose, multiple
-containers, GPUs, TPUs, Windows and host mounts before creating a sandbox.
-A Dockerfile alongside a `docker_image` is not built. Storage uses the
-platform's default; Harbor's `storage_mb` is not applied.
+Harbor loads one Compose file from the environment directory plus any
+`--extra-docker-compose` overlays. It uses the task image for `main` by
+default. Give every other service a public prebuilt image. All services
+share the sandbox CPU and memory budget. Harbor can execute commands,
+stop individual services and fetch files and directories from surviving
+services before starting the separate grader.
 
-The published `terminal-bench/terminal-bench@latest` registry was checked
-on 2026-11-14: all 66 tasks have digest-pinned `docker_image` values under
-both `[environment]` and `[verifier.environment]`, and separate graders.
-The dataset digest was
-`sha256:5881c1b1c74a96f07baef00a7c869e09802704bc0dc912c870e7acccc11440da`.
-Download those tasks with:
+Use service names on the default network, or `network_mode: service:peer`
+to share loopback. Startup supports `service_started`, `service_healthy`
+and `service_completed_successfully`. Healthchecks run until startup
+succeeds or fails. Use `$$` for a literal dollar. Host variable expansion,
+host mounts, builds, port publishing, custom networks, per-service resource
+limits and extra capabilities are unsupported. GPU, TPU and Windows tasks
+are unsupported. Storage uses the sandbox default.
+
+Download published tasks with prebuilt images using Harbor.
 
 ```sh
 harbor download terminal-bench/terminal-bench@latest -o tasks
@@ -188,7 +223,7 @@ name the already published images in `task.toml`: set
 `pinned_ref`, and `[verifier.environment].docker_image` to its verifier
 `pinned_ref`, with `[verifier].environment_mode = "separate"`. An explicit
 verifier image must already contain its tests; Harbor treats them as
-bundled. Tasks requiring Compose or accelerators remain unsupported.
+bundled.
 
 ## Tests
 
