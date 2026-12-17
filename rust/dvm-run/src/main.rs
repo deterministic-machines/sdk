@@ -8,7 +8,7 @@ const USAGE: &str = "usage: dvm-run login [--api-url URL] [--no-browser]
 Get an API key for this machine, approved in your browser, and save it where
 the SDK finds it.
 
-  --api-url URL  the dvm.run to log in to: DVM_API_URL, else https://sandbox.dvm.run
+  --api-url URL  the dvm.run to log in to: DVM_API_URL, else https://dashboard.dvm.run
   --no-browser   only print the link to approve the login at";
 
 fn main() -> ExitCode {

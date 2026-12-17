@@ -12,7 +12,7 @@ import { open } from "./wasm/core.js";
 import { saveKey } from "./credentials.ts";
 
 export interface LoginOptions {
-  /** Else `DVM_API_URL`, else `https://sandbox.dvm.run`. */
+  /** Else `DVM_API_URL`, else `https://dashboard.dvm.run`. */
   apiUrl?: string;
   /** Opens the page that approves it; else it's only printed. */
   openBrowser?: boolean;

@@ -12,7 +12,7 @@ dvm-run login
 for this machine; it saves the key in `~/.config/dvm/credentials.json`, where
 the SDK finds it. Over SSH, open the link it prints wherever you like. Where
 no one is there to approve one, such as CI, make a key on
-[dvm.run's API keys page](https://sandbox.dvm.run/keys) and set
+[dvm.run's API keys page](https://dashboard.dvm.run/keys) and set
 `DVM_API_KEY`.
 
 A sandbox captures its execution from start to end so you can seek back

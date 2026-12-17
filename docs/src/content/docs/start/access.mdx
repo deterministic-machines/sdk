@@ -1,6 +1,6 @@
 ---
 title: Getting in
-description: Sign in with GitHub, leave the waitlist, and set an API key from the panel or a terminal.
+description: Sign in with GitHub, leave the waitlist, and set an API key from the dashboard or a terminal.
 ---
 
 import { Steps, Tabs, TabItem, Aside } from "@astrojs/starlight/components";
@@ -9,33 +9,33 @@ Follow these steps to set up an account and authenticate the SDKs.
 
 <Steps>
 
-1. **Sign in.** Open [sandbox.dvm.run](https://sandbox.dvm.run/) (the panel)
+1. **Sign in.** Open [dashboard.dvm.run](https://dashboard.dvm.run/)
    and sign in with GitHub. Each account is one person.
 
-2. **Wait for access.** New accounts start on the waitlist. The panel shows
-   your status and lets you leave an email address and a note on your use
-   case; with an email, you are notified when approved. Until then,
-   every sandbox call returns `403` with
+2. **Wait for access.** New accounts start on the waitlist. The dashboard
+   shows your status and lets you describe your use case. If GitHub shares
+   a verified email address, you’ll receive an email when approved. Until then,
+   calls to run a dvm return `403` with
    `you're on the waitlist: you can use dvm once we let you in`, and you
    cannot create an API key.
 
-3. **Get an API key** from the panel or a terminal, as below.
+3. **Get an API key** from the dashboard or a terminal, as below.
 
 </Steps>
 
 Approved accounts include starter credit. See
 [Plans, limits and credit](/concepts/plans/) for billing and plan limits.
 
-## Create an API key in the panel
+## Create an API key in the dashboard
 
-Create a key on the panel's [API keys page](https://sandbox.dvm.run/keys).
+Create a key on the dashboard's [API keys page](https://dashboard.dvm.run/keys).
 The key appears once: copy it and export it as `DVM_API_KEY`:
 
 ```sh
 export DVM_API_KEY=...
 ```
 
-Use a panel key where no person can approve a browser login, such as CI or
+Use a dashboard key where no person can approve a browser login, such as CI or
 an autonomous agent.
 
 ## Log in from a terminal: `dvm-run login`
@@ -66,21 +66,23 @@ three SDKs.
 </Tabs>
 
 It prints a URL and verification code, and opens the URL in your browser.
-Confirm the machine name and code on the panel page to approve; the terminal
+Confirm the machine name and code on the dashboard page to approve; the terminal
 receives a key named `Login on <machine>`. Unapproved logins expire after 10
 minutes.
 
 - `--no-browser` prints the URL only. Over SSH, open it in any signed-in
   browser.
 - `--api-url URL` targets another dvm.run instance instead of `DVM_API_URL`
-  or `https://sandbox.dvm.run`.
+  or `https://dashboard.dvm.run`.
 
 The key is saved in `dvm/credentials.json` under `$XDG_CONFIG_HOME` (or
 `~/.config`), readable only by you and keyed by API URL. Logging in again
-for the same API URL replaces its saved key.
+for the same API URL replaces its saved key. If you signed in on the previous
+host, run `dvm-run login` again for `https://dashboard.dvm.run` after updating
+the SDK.
 
 <Aside>
-Browser login requires human approval. For unattended agents, create a panel
+Browser login requires human approval. For unattended agents, create a dashboard
 key and pass it as `DVM_API_KEY`.
 </Aside>
 
@@ -90,7 +92,7 @@ API URL order:
 
 1. Passed in code.
 2. `DVM_API_URL`.
-3. `https://sandbox.dvm.run`.
+3. `https://dashboard.dvm.run`.
 
 API key order:
 
@@ -111,5 +113,5 @@ Every request sends `Authorization: Bearer <key>`.
 ## How API keys work
 
 A key acts as you: no scopes, no expiry, valid until revoked on the API keys
-page. Only the panel creates and revokes keys; a key cannot create another.
+page. Only the dashboard creates and revokes keys; a key cannot create another.
 Treat each key as a password, and revoke it if exposed.
