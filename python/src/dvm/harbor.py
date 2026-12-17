@@ -23,7 +23,8 @@ from harbor.environments.capabilities import (
 from harbor.models.task.config import NetworkMode, NetworkPolicy
 from harbor.models.trial.paths import EnvironmentPaths
 
-from dvm import AsyncSandbox, CommandResult
+from dvm import AsyncSandbox, AsyncService, CommandResult
+from dvm._compose import load_project, project_paths
 
 SANDBOX_NAME_LENGTH = 63
 
@@ -37,7 +38,7 @@ def sandbox_name(task: str, role: str) -> str:
 
 
 class DvmEnvironment(BaseEnvironment):
-    """One public prebuilt Linux image, with inspectable sandbox history."""
+    """Run prebuilt Linux services together in one recorded sandbox."""
 
     def __init__(self, *args, **kwargs):
         self._sandbox: AsyncSandbox | None = None
@@ -58,6 +59,7 @@ class DvmEnvironment(BaseEnvironment):
     @property
     def capabilities(self) -> EnvironmentCapabilities:
         return EnvironmentCapabilities(
+            docker_compose=True,
             disable_internet=True,
             network_allowlist=True,
             network_allowlist_hostnames=True,
@@ -68,9 +70,6 @@ class DvmEnvironment(BaseEnvironment):
         )
 
     def _validate_definition(self) -> None:
-        compose_names = ("docker-compose.yaml", "docker-compose.yml", "compose.yaml", "compose.yml")
-        if any((self.environment_dir / name).exists() for name in compose_names):
-            raise ValueError("dvm.run does not support Docker Compose or multiple containers")
         if self._host_mounts:
             raise ValueError("dvm.run does not support host mounts; use file transfers")
         if not self.task_env_config.docker_image:
@@ -79,6 +78,12 @@ class DvmEnvironment(BaseEnvironment):
                 "it cannot build a Dockerfile. Set [environment].docker_image "
                 "and, for a separate grader, [verifier.environment].docker_image."
             )
+
+        paths = project_paths(self.environment_dir, self.extra_docker_compose_paths)
+        self._project = (
+            load_project(paths, self.task_env_config.docker_image, self._startup_env())
+            if paths else None
+        )
 
     @property
     def sandbox_id(self) -> int | None:
@@ -105,16 +110,21 @@ class DvmEnvironment(BaseEnvironment):
     async def start(self, force_build: bool = False) -> None:
         if force_build:
             raise ValueError("dvm.run cannot build images; use a public prebuilt docker_image")
-        self._validate_definition()
         if self._sandbox is not None:
             raise RuntimeError("dvm.run environment has already started")
         # Harbor has no role argument; separate verifier session IDs carry this marker.
         role = "grading" if "__verifier__" in self.session_id else "agent"
+        image = self.task_env_config.docker_image
+        if self._project is None:
+            launch = {"env": self._startup_env()}
+        else:
+            image = self._project["services"]["main"]["image"]
+            launch = {"compose": self._project}
         self._sandbox = await AsyncSandbox.create(
-            self.task_env_config.docker_image,
+            image,
             cpus=self._effective_cpus,
             memory_mib=self._effective_memory_mb,
-            env=self._startup_env(),
+            **launch,
             name=sandbox_name(self.environment_name, role),
             **self._network_options(self.network_policy),
         )
@@ -151,27 +161,52 @@ class DvmEnvironment(BaseEnvironment):
         timeout_sec: int | float | None = None,
         user: str | int | None = None,
     ) -> ExecResult:
+        return await self.service_exec(command, cwd=cwd, env=env, timeout_sec=timeout_sec, user=user)
+
+    async def _service(self, name: str | None) -> AsyncSandbox | AsyncService:
         sandbox = self._running_sandbox()
-        resolved_user = self._resolve_user(user)
-        options = dict(
-            cwd=cwd if cwd is not None else self.task_env_config.workdir,
-            env=self._merge_env(env),
-            user=str(resolved_user) if resolved_user is not None else None,
-        )
+        if self.is_main_service(name):
+            return sandbox
+        if self._project is None or name not in self._project["services"]:
+            raise ValueError(f"unknown Compose service {name!r}")
+        return await sandbox.service(name)
+
+    async def stop_service(self, service: str) -> None:
+        if self._project is None:
+            return await super().stop_service(service)
+        await self._running_sandbox().stop_service(service)
+
+    async def service_exec(
+        self,
+        command: str,
+        *,
+        service: str | None = None,
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
+        timeout_sec: int | float | None = None,
+        user: str | int | None = None,
+    ) -> ExecResult:
+        sandbox = await self._service(service)
+        if self.is_main_service(service):
+            user = self._resolve_user(user)
+            cwd = cwd if cwd is not None else self.task_env_config.workdir
+            env = self._merge_env(env)
+        options = dict(cwd=cwd, env=env, user=str(user) if user is not None else None)
         if timeout_sec is None:
             result = await sandbox.run(command, **options)
         else:
-            result = await self._run_with_timeout(command, options, timeout_sec)
+            result = await self._run_with_timeout(sandbox, command, options, timeout_sec)
         return ExecResult(
             stdout=result.stdout.decode("utf-8", errors="replace"),
             stderr=result.stderr.decode("utf-8", errors="replace"),
             return_code=result.exit_code,
         )
 
-    async def _run_with_timeout(self, command: str, options: dict, timeout_sec: float) -> CommandResult:
+    async def _run_with_timeout(
+        self, sandbox: AsyncSandbox | AsyncService, command: str, options: dict, timeout_sec: float,
+    ) -> CommandResult:
         if timeout_sec <= 0:
             raise TimeoutError("dvm.run command timeout must be positive")
-        sandbox = self._running_sandbox()
         started = asyncio.create_task(sandbox.start(command, stdin=b"", **options))
         try:
             async with asyncio.timeout(timeout_sec):
@@ -188,8 +223,8 @@ class DvmEnvironment(BaseEnvironment):
                 await self.stop(delete=False)
             raise
 
-    async def _checked_run(self, command: list[str]) -> None:
-        result = await self._running_sandbox().run(command, user="root")
+    async def _checked_run(self, command: list[str], sandbox: AsyncSandbox | AsyncService | None = None) -> None:
+        result = await (sandbox or self._running_sandbox()).run(command, user="root")
         if result.exit_code != 0:
             reason = result.stderr.decode("utf-8", errors="replace")
             raise RuntimeError(f"dvm.run command failed (exit {result.exit_code}): {reason}")
@@ -202,18 +237,24 @@ class DvmEnvironment(BaseEnvironment):
         )
 
     async def download_file(self, source_path: str, target_path: Path | str) -> None:
-        data = await self._running_sandbox().read_file(source_path)
+        await self.service_download_file(source_path, target_path)
+
+    async def service_download_file(
+        self, source_path: str, target_path: Path | str, *, service: str | None = None,
+    ) -> None:
+        sandbox = await self._service(service)
+        data = await sandbox.read_file(source_path)
         target = Path(target_path)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
 
     @asynccontextmanager
-    async def _remote_archive(self):
+    async def _remote_archive(self, sandbox: AsyncSandbox | AsyncService | None = None):
         path = f"/tmp/dvm-harbor-{uuid4().hex}.tar"
         try:
             yield path
         finally:
-            await self._checked_run(["rm", "-f", "--", path])
+            await self._checked_run(["rm", "-f", "--", path], sandbox)
 
     async def upload_dir(self, source_dir: Path | str, target_dir: str) -> None:
         source = Path(source_dir)
@@ -229,9 +270,15 @@ class DvmEnvironment(BaseEnvironment):
             await self._checked_run(["tar", "--no-same-owner", "-xf", remote, "-C", target_dir])
 
     async def download_dir(self, source_dir: str, target_dir: Path | str) -> None:
-        async with self._remote_archive() as remote:
-            await self._checked_run(["tar", "-cf", remote, "-C", source_dir, "."])
-            data = await self._running_sandbox().read_file(remote)
+        await self.service_download_dir(source_dir, target_dir)
+
+    async def service_download_dir(
+        self, source_dir: str, target_dir: Path | str, *, service: str | None = None,
+    ) -> None:
+        sandbox = await self._service(service)
+        async with self._remote_archive(sandbox) as remote:
+            await self._checked_run(["tar", "-cf", remote, "-C", source_dir, "."], sandbox)
+            data = await sandbox.read_file(remote)
         target = Path(target_dir)
         target.mkdir(parents=True, exist_ok=True)
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as archive:

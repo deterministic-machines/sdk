@@ -43,19 +43,26 @@ pub enum FrameError {
 
 /// The frame of `header`, a struct or map, and `payload`.
 pub fn encode_frame<H: Serialize>(header: &H, payload: &[u8]) -> Vec<u8> {
-    let mut frame = serde_json::to_vec(header).expect("a frame's header serializes");
-    assert!(
-        frame.first() == Some(&b'{') && frame.last() == Some(&b'}'),
-        "a frame's header is a JSON object"
-    );
-    if !payload.is_empty() {
-        frame.pop();
-        let comma = if frame.len() > 1 { "," } else { "" };
-        write!(frame, "{comma}\"{BYTES}\":{}}}", payload.len()).unwrap();
-    }
-    frame.push(b'\n');
+    let mut frame = Vec::new();
+    append_frame_header(&mut frame, header, payload.len());
     frame.extend_from_slice(payload);
     frame
+}
+
+/// Append a header when the payload is already owned by the writer.
+pub fn append_frame_header<H: Serialize>(frame: &mut Vec<u8>, header: &H, length: usize) {
+    let start = frame.len();
+    serde_json::to_writer(&mut *frame, header).expect("a frame's header serializes");
+    assert!(
+        frame.get(start) == Some(&b'{') && frame.last() == Some(&b'}'),
+        "a frame's header is a JSON object"
+    );
+    if length != 0 {
+        frame.pop();
+        let comma = if frame.len() > start + 1 { "," } else { "" };
+        write!(frame, "{comma}\"{BYTES}\":{length}}}").unwrap();
+    }
+    frame.push(b'\n');
 }
 
 /// `bytes`, whole, as one frame.

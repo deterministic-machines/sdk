@@ -1,6 +1,7 @@
 mod frame;
 pub use frame::{
-    Frame, FrameDecoder, FrameError, MAX_HEADER, MAX_PAYLOAD, decode_frame, encode_frame,
+    Frame, FrameDecoder, FrameError, MAX_HEADER, MAX_PAYLOAD, append_frame_header, decode_frame,
+    encode_frame,
 };
 mod input;
 pub use input::{OutputAfter, SandboxInput, SandboxInputState};

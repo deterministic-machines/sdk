@@ -25,7 +25,7 @@ CLI logins, start checkout, or open the billing portal.
 | `.create_sandbox(image)` | `SandboxBuilder` | Await it for the `Sandbox`, once it runs, or has exited. |
 | `.connect_sandbox(id).await` | `Result<Sandbox>` | A handle to a sandbox made elsewhere. |
 
-`SandboxBuilder` configures `.command(argv)`, `.entrypoint(s)`, `.cpus(n)`,
+`SandboxBuilder` configures `.compose(project)`, `.command(argv)`, `.entrypoint(s)`, `.cpus(n)`,
 `.memory_mib(n)`, `.seed(n)`, `.env(name, value)`, `.name(s)`, and
 `.network(SandboxNetwork)`. Dropping the future before the sandbox starts
 stops the sandbox.
@@ -45,6 +45,8 @@ neither ends nor stops the sandbox.
 | `.stop().await` | `Result<()>` | Ends it, as `docker kill` does, and waits until it has ended; it stays inspectable. One that already ended stays as it is. |
 | `.wait().await` | `Result<i32>` | The exit code; a stopped or failed run returns its error. |
 | `.run(command)` | `RunBuilder` | A session's command, to its end: `.env(name, value)`, `.cwd(path)`, `.user(user)`, `.stdin(bytes)`, then await a `CommandResult`. |
+| `.service(name)` | `Result<Service>` | Target a [Compose service](/guides/sessions/#compose-services) for commands, files and stop. |
+| `.stop_service(name).await` | `Result<()>` | Kill only that service and wait for its processes to exit. |
 | `.start(command)` | `StartBuilder` | The same options; await a `Command` once started. Without `.stdin`, stdin stays open. |
 | `.write_file(path, data)` | `WriteFileBuilder` | `.mode(m)`, then await. |
 | `.read_file(path).await` | `Result<Vec<u8>>` | |

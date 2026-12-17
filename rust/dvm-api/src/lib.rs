@@ -2,6 +2,7 @@
 
 mod account;
 mod capacity;
+mod compose;
 mod file_changes;
 mod form;
 mod guest_files;
@@ -16,6 +17,9 @@ mod timestamp;
 
 pub use account::*;
 pub use capacity::Capacity;
+pub use compose::{
+    ComposeCondition, ComposeDependency, ComposeHealthCheck, ComposeService, SandboxCompose,
+};
 pub use file_changes::{FileChangesExport, FileChangesRequest, FileChangesState};
 pub use form::*;
 pub use guest_files::{FileName, FileStatus, FileTime, FileType, PathDirectoryEntry};

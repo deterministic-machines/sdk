@@ -52,6 +52,7 @@ enum Reply {
     Frame(String, Vec<u8>),
     Output(Option<i32>, Vec<u8>, Vec<u8>),
     Sandbox(Box<sdk::Sandbox>),
+    Service(sdk::Service),
     Command(sdk::Command),
     Point(Box<sdk::SandboxPoint>),
     Events(sdk::Events),
@@ -157,6 +158,8 @@ expose! { Client(sdk::Client) as c {
 
 expose! { SandboxHandle(sdk::Sandbox) as s {
     info() => json((s.id(),s.spec(),s.branched_from())),
+    service(name:String) => Ok(Reply::Service(s.service(&name)?)),
+    stop_service(name:String) => json(s.stop_service(&name).await?),
     state() => json(s.state().await?),
     pause() => json(s.pause().await?),
     resume() => json(s.resume().await?),
@@ -166,6 +169,17 @@ expose! { SandboxHandle(sdk::Sandbox) as s {
     branch(thread:u64,event:u64) => Ok(Reply::Sandbox(Box::new(s.branch(thread,event).await?))),
     seek(target:SeekTarget,watch:Vec<Value>) => Ok(Reply::Point(Box::new(s.seek(target).watches(watches(watch)?).await?))),
     output() => {let output=s.output().await?; Ok(Reply::Output(None,output.stdout.into_bytes(),output.stderr.into_bytes()))},
+    start(run:SandboxRun) [stdin] => Ok(Reply::Command(s.start_request(run,stdin).await?)),
+    read_file(path:String) => Ok(Reply::Bytes(s.read_file(path).await?)),
+    write_file(path:String,mode:Option<u32>) [bytes] => {
+        let write=s.write_bytes(path,bytes.unwrap_or_default());
+        match mode { Some(mode)=>write.mode(mode),None=>write }.await?;
+        json(())
+    },
+}}
+
+expose! { ServiceHandle(sdk::Service) as s {
+    stop() => json(s.stop().await?),
     start(run:SandboxRun) [stdin] => Ok(Reply::Command(s.start_request(run,stdin).await?)),
     read_file(path:String) => Ok(Reply::Bytes(s.read_file(path).await?)),
     write_file(path:String,mode:Option<u32>) [bytes] => {

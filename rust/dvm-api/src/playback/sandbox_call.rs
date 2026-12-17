@@ -7,6 +7,9 @@ use crate::{ByteChunk, SandboxProgram, Timestamp};
 #[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
 pub struct SandboxCall {
     pub id: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub service: Option<String>,
     pub request: CallRequest,
     pub input_offset: u64,
     pub requested_at: Timestamp,
@@ -39,6 +42,7 @@ pub enum CallRequest {
     Read {
         path: String,
     },
+    StopService,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,6 +53,7 @@ pub enum CallOutcome {
     Exited { code: i32 },
     Written,
     Read,
+    Stopped,
     Failed { message: String },
 }
 
@@ -81,6 +86,7 @@ mod tests {
     fn a_call_round_trips_tagged() {
         let call = SandboxCall {
             id: 3,
+            service: None,
             request: CallRequest::Run {
                 program: SandboxProgram::Script("ls -l".into()),
                 cwd: Some("/app".into()),

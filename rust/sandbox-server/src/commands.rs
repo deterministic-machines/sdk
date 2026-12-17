@@ -185,7 +185,7 @@ impl Commands {
         Ok(())
     }
 
-    pub fn reap(&mut self, answers: &mut Answers) -> io::Result<()> {
+    pub fn reap(&mut self, answers: &mut Answers, channel: bool) -> io::Result<()> {
         loop {
             let mut status = 0;
             let pid = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) };
@@ -240,8 +240,13 @@ impl Commands {
                 answers.push(Some(id), SandboxAnswerKind::Exited(SandboxExited { code }));
             }
         }
-        self.commands.retain(|_, command| {
-            !command.exited || command.stdout.is_some() || command.stderr.is_some()
+        self.commands.retain(|&id, command| {
+            let open = !command.exited || command.stdout.is_some() || command.stderr.is_some();
+            if channel && !open {
+                // A descendant can keep writing after the command's exit.
+                answers.push(Some(id), SandboxAnswerKind::End(true));
+            }
+            open
         });
         Ok(())
     }

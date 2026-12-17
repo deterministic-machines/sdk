@@ -3,8 +3,8 @@ use std::sync::{Arc, Mutex, Weak};
 
 use crate::input::Writer;
 use dvm_api::{
-    FrameDecoder, RunState, SandboxAnswer, SandboxAnswerKind, SandboxRead, SandboxRequestAction,
-    SandboxRun, SandboxStdin, SandboxWrite,
+    FrameDecoder, RunState, SandboxAnswer, SandboxAnswerKind, SandboxRead, SandboxRequest,
+    SandboxRequestAction, SandboxRun, SandboxStdin, SandboxWrite,
 };
 use futures_util::future::AbortHandle;
 use tokio::sync::{Mutex as AsyncMutex, watch};
@@ -79,10 +79,17 @@ impl Operations {
     }
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct Session {
+    channel: Arc<Channel>,
+    service: Option<Arc<str>>,
+    user: Option<Arc<str>>,
+}
+
 /// Offsets, frame encoding, and dispatch live only here. Cloned sandbox
 /// handles share this session, while a separately connected handle does not.
 #[derive(Debug)]
-pub(crate) struct Session {
+struct Channel {
     calls: SandboxCalls,
     /// The input's length, as last told; its holder writes the input.
     writer: AsyncMutex<Writer>,
@@ -93,30 +100,54 @@ pub(crate) struct Session {
 impl Session {
     const PIECE_SIZE: usize = 1024 * 1024;
 
-    pub(crate) fn new(calls: SandboxCalls, offset: Option<u64>) -> Arc<Self> {
-        Arc::new(Self {
-            calls,
-            writer: AsyncMutex::new(Writer::new(offset)),
-            operations: Mutex::new(Operations::default()),
-            reader: Mutex::new(None),
-        })
+    pub(crate) fn new(calls: SandboxCalls, offset: Option<u64>) -> Self {
+        Self {
+            channel: Arc::new(Channel {
+                calls,
+                writer: AsyncMutex::new(Writer::new(offset)),
+                operations: Mutex::new(Operations::default()),
+                reader: Mutex::new(None),
+            }),
+            service: None,
+            user: None,
+        }
     }
 
-    pub(crate) async fn start(self: &Arc<Self>, run: SandboxRun) -> Result<Operation> {
+    pub(crate) fn targeting(&self, name: &str, service: &dvm_api::ComposeService) -> Self {
+        Self {
+            channel: self.channel.clone(),
+            service: Some(name.into()),
+            user: service.user.as_deref().map(Arc::from),
+        }
+    }
+
+    pub(crate) async fn stop_service(&self) -> Result<()> {
+        self.begin(SandboxRequestAction::Stop {})
+            .await?
+            .wait(false)
+            .await
+    }
+
+    pub(crate) async fn start(&self, mut run: SandboxRun) -> Result<Operation> {
+        if run.user.is_none() {
+            run.user = self.user.as_deref().map(str::to_owned);
+        }
         let operation = self.begin(SandboxRequestAction::Run(run)).await?;
         operation.wait(true).await?;
         Ok(operation)
     }
 
     pub(crate) async fn write_file(
-        self: &Arc<Self>,
+        &self,
         path: String,
         bytes: &[u8],
         mode: Option<u32>,
     ) -> Result<()> {
         let operation = {
-            let mut writer = self.writer.lock().await;
-            let operation = self.register(self.ready(&mut writer).await?)?;
+            let mut writer = self.channel.writer.lock().await;
+            let operation = self
+                .channel
+                .register(self.channel.ready(&mut writer).await?)?;
             let result = async {
                 let size = Self::PIECE_SIZE;
                 let count = bytes.len().max(1).div_ceil(size);
@@ -137,7 +168,8 @@ impl Session {
             }
             .await;
             if let Err(error) = result {
-                self.operations
+                self.channel
+                    .operations
                     .lock()
                     .unwrap()
                     .pending
@@ -149,7 +181,7 @@ impl Session {
         operation.wait(false).await
     }
 
-    pub(crate) async fn read_file(self: &Arc<Self>, path: String) -> Result<Vec<u8>> {
+    pub(crate) async fn read_file(&self, path: String) -> Result<Vec<u8>> {
         let operation = self
             .begin(SandboxRequestAction::Read(SandboxRead { path }))
             .await?;
@@ -158,9 +190,9 @@ impl Session {
         Ok(bytes)
     }
 
-    pub(crate) async fn signal(self: &Arc<Self>, operation: &Operation, number: i32) -> Result<()> {
-        let mut writer = self.writer.lock().await;
-        self.ready(&mut writer).await?;
+    pub(crate) async fn signal(&self, operation: &Operation, number: i32) -> Result<()> {
+        let mut writer = self.channel.writer.lock().await;
+        self.channel.ready(&mut writer).await?;
         operation.check()?;
         self.post(
             &mut writer,
@@ -172,13 +204,13 @@ impl Session {
     }
 
     pub(crate) async fn stdin(
-        self: &Arc<Self>,
+        &self,
         operation: &Operation,
         bytes: &[u8],
         close: bool,
     ) -> Result<()> {
-        let mut writer = self.writer.lock().await;
-        self.ready(&mut writer).await?;
+        let mut writer = self.channel.writer.lock().await;
+        self.channel.ready(&mut writer).await?;
         operation.check()?;
         if close {
             return self
@@ -208,11 +240,14 @@ impl Session {
         Ok(())
     }
 
-    async fn begin(self: &Arc<Self>, action: SandboxRequestAction) -> Result<Operation> {
-        let mut writer = self.writer.lock().await;
-        let operation = self.register(self.ready(&mut writer).await?)?;
+    async fn begin(&self, action: SandboxRequestAction) -> Result<Operation> {
+        let mut writer = self.channel.writer.lock().await;
+        let operation = self
+            .channel
+            .register(self.channel.ready(&mut writer).await?)?;
         if let Err(error) = self.post(&mut writer, operation.id, action, &[]).await {
-            self.operations
+            self.channel
+                .operations
                 .lock()
                 .unwrap()
                 .pending
@@ -222,6 +257,29 @@ impl Session {
         Ok(operation)
     }
 
+    async fn post(
+        &self,
+        writer: &mut Writer,
+        id: u64,
+        action: SandboxRequestAction,
+        data: &[u8],
+    ) -> Result<()> {
+        let service = self.service.as_deref().map(str::to_owned);
+        writer
+            .post(
+                &self.channel.calls,
+                SandboxRequest {
+                    id,
+                    service,
+                    action,
+                },
+                data,
+            )
+            .await
+    }
+}
+
+impl Channel {
     fn register(&self, id: u64) -> Result<Operation> {
         let mut operations = self.operations.lock().unwrap();
         if let Some(error) = &operations.failure {
@@ -245,16 +303,6 @@ impl Session {
             ))));
         }
         Ok(offset)
-    }
-
-    async fn post(
-        &self,
-        writer: &mut Writer,
-        id: u64,
-        action: SandboxRequestAction,
-        data: &[u8],
-    ) -> Result<()> {
-        writer.post(&self.calls, id, action, data).await
     }
 
     async fn read_answers(calls: SandboxCalls, session: Weak<Self>) {
@@ -318,7 +366,7 @@ impl Session {
                     state.done = true;
                 }
                 SandboxAnswerKind::Written(_) | SandboxAnswerKind::End(_) => state.done = true,
-                SandboxAnswerKind::Error(reason) => {
+                SandboxAnswerKind::Error(reason) | SandboxAnswerKind::Aborted(reason) => {
                     state.error = Some(Error::SandboxRequest { reason })
                 }
             }
@@ -330,7 +378,7 @@ impl Session {
     }
 }
 
-impl Drop for Session {
+impl Drop for Channel {
     fn drop(&mut self) {
         if let Some(reader) = self.reader.get_mut().unwrap() {
             reader.abort();

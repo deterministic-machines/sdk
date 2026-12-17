@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
-use crate::{Client, Command, Events, Input, Point, Reply, SandboxHandle, client, failure};
+use crate::{
+    Client, Command, Events, Input, Point, Reply, SandboxHandle, ServiceHandle, client, failure,
+};
 use pyo3::{exceptions::PyRuntimeError, prelude::*, types::PyBytes};
 
 #[pymodule]
@@ -27,6 +29,7 @@ fn value(py: Python<'_>, reply: Reply) -> PyResult<Py<PyAny>> {
             .into_pyobject(py)?
             .into_any()
             .unbind(),
+        Reply::Service(s) => Py::new(py, ServiceHandle(Arc::new(s)))?.into_any(),
         Reply::Sandbox(s) => Py::new(py, SandboxHandle(Arc::from(s)))?.into_any(),
         Reply::Command(c) => Py::new(py, Command(Arc::new(c)))?.into_any(),
         Reply::Point(p) => Py::new(py, Point(Arc::from(p)))?.into_any(),

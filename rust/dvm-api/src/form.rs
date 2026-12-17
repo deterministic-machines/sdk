@@ -58,7 +58,7 @@ impl From<SpecField> for FormField {
     fn from(field: SpecField) -> Self {
         match field {
             SpecField::Name => Self::Name,
-            SpecField::Image => Self::Image,
+            SpecField::Image | SpecField::Compose => Self::Image,
             SpecField::Entrypoint => Self::Entrypoint,
             SpecField::Command => Self::Command,
             SpecField::Environment => Self::Environment,
@@ -96,6 +96,7 @@ impl SandboxForm {
         let draft = SandboxDraft {
             name: self.name.trim().to_owned(),
             image: self.image.trim().to_owned(),
+            compose: None,
             entrypoint,
             command,
             environment,

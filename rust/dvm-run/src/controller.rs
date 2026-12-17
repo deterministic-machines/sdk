@@ -121,8 +121,13 @@ impl Controller {
     }
     /// Queue a run without waiting for a runner.
     pub async fn enqueue(&self, draft: &SandboxDraft) -> Result<Sandbox> {
-        self.json(Method::POST, "/sandboxes", &[], Some(draft))
-            .await
+        // An older controller would silently ignore the additional services.
+        let route = if draft.compose.is_some() {
+            "/sandboxes/compose"
+        } else {
+            "/sandboxes"
+        };
+        self.json(Method::POST, route, &[], Some(draft)).await
     }
     pub async fn branch_sandbox(&self, id: SandboxId, at: &BranchSandbox) -> Result<Sandbox> {
         self.json(

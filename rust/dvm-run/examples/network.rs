@@ -30,8 +30,7 @@ async fn main() -> dvm_run::Result<()> {
                     "idna",
                 ])
                 .await?;
-            println!("{}", refused.exit_code);
-            println!("{:?}", sandbox.spec().network());
+            assert_ne!(refused.exit_code, 0);
             Ok(())
         })
         .await?;

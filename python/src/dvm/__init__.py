@@ -10,7 +10,7 @@
 """
 
 from dvm.client import AsyncClient
-from dvm.blocking import Command, Sandbox, SandboxPoint
+from dvm.blocking import Command, Sandbox, SandboxPoint, Service
 from dvm.errors import (
     ApiError,
     AuthenticationError,
@@ -31,7 +31,7 @@ from dvm.point import (
     StopEvent,
 )
 from dvm.run_state import RunState
-from dvm.sandbox import AsyncSandbox, BranchedFrom
+from dvm.sandbox import AsyncSandbox, AsyncService, BranchedFrom
 from dvm.sandbox_session import AsyncCommand, CommandResult
 
 __version__ = "0.4.0"
@@ -42,6 +42,7 @@ __all__ = [
     "AsyncCommand",
     "AsyncSandbox",
     "AsyncSandboxPoint",
+    "AsyncService",
     "AuthenticationError",
     "BranchedFrom",
     "Command",
@@ -60,5 +61,6 @@ __all__ = [
     "SandboxEndedError",
     "SandboxFailedError",
     "SandboxPoint",
+    "Service",
     "StopEvent",
 ]

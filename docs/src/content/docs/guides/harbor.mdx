@@ -21,7 +21,7 @@ harbor run -p <task dir> --agent oracle --env dvm.harbor:DvmEnvironment
 Harbor is not a dependency of `dvm-run`, and there is no Harbor extra.
 Credentials resolve as in the SDK: `DVM_API_URL`, `DVM_API_KEY`, or a key
 saved by `dvm-run login` ([Getting in](/start/access/)). Tested with Harbor
-0.26.0.
+0.28.0.
 
 ## What it supports
 
@@ -43,8 +43,46 @@ saved by `dvm-run login` ([Getting in](/start/access/)). Tested with Harbor
   artifacts between sandboxes for separate grading. Sandboxes are named
   `<task>-agent` and `<task>-grading`, truncated to fit dvm.run's rule for names.
 
-Rejects upfront: missing images, image builds (`force_build` included),
-Docker Compose, multiple containers, GPUs, TPUs, Windows, and host mounts.
+## Compose projects
+
+Put one `compose.yaml` or `docker-compose.yaml` in the environment directory.
+Both names also accept the `.yml` extension. Harbor applies any
+`--extra-docker-compose` files in order. Its task image supplies `main`
+unless the overlay specifies another image. Each other service needs a
+prebuilt image.
+
+```yaml
+services:
+  main:
+    depends_on:
+      api:
+        condition: service_healthy
+  api:
+    image: python:3.12-slim
+    command: ["python", "-m", "http.server", "8080"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/')"]
+      interval: 1s
+      retries: 10
+```
+
+Here `main` can reach `http://api:8080/` after the healthcheck succeeds.
+Use `network_mode: service:api` on `main` if the task needs them to share
+loopback. The sandbox's outbound policy applies to the whole project.
+
+All services run in [one recorded session](/guides/sessions/#compose-services)
+with a shared CPU and memory budget. Harbor can stop `main` and still run
+a collection command on a peer, or copy a peer's files to a separate grader.
+Declare `service_started`, `service_healthy` or
+`service_completed_successfully` for startup ordering. Every enabled
+healthcheck gates the session at startup. A failed check prevents the
+session from starting. Healthchecks do not run continuously.
+
+The provider accepts explicit environment values and `$$` for a literal
+dollar. It rejects host interpolation, image builds, host mounts, volumes,
+published ports, extra capabilities, custom networks and per-service CPU or
+memory limits. It also rejects missing images, `force_build`, GPU, TPU
+and Windows tasks.
 
 ## After a task
 

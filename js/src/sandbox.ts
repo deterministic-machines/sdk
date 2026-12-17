@@ -19,6 +19,7 @@ import {
  * variables beyond the image's, and named after the image. */
 export interface SandboxOptions extends ClientOptions, CallOptions {
   command?: string[];
+  compose?: ApiSpec["compose"];
   entrypoint?: string;
   cpus?: number;
   memoryMib?: number;
@@ -64,10 +65,50 @@ function branchedFromOf(sandbox: { branched_from?: ApiBranchedFrom | null }): Br
     : null;
 }
 
-export class Sandbox implements AsyncDisposable {
+class Commands<H extends core.SandboxHandle | core.ServiceHandle> {
+  protected readonly handle: H;
+
+  constructor(handle: H) {
+    this.handle = handle;
+  }
+
+  async run(command: string[] | string, options: CommandOptions = {}): Promise<CommandResult> {
+    const handle = await this.start(command, { ...options, stdin: options.stdin ?? new Uint8Array() });
+    return handle.wait(options);
+  }
+
+  async start(command: string[] | string, options: CommandOptions = {}): Promise<Command> {
+    const { signal, env, cwd, user, stdin } = options;
+    const run = {
+      ...(typeof command === "string" ? { script: command } : { argv: command }),
+      env,
+      cwd,
+      user,
+      stdin: true,
+    };
+    return new Command(await call(this.handle.start(JSON.stringify([run]), signal, stdin), signal));
+  }
+
+  writeFile(path: string, data: Uint8Array, { mode, signal }: WriteFileOptions = {}): Promise<void> {
+    return call(this.handle.write_file(JSON.stringify([path, mode]), signal, data), signal);
+  }
+
+  readFile(path: string, { signal }: CallOptions = {}): Promise<Uint8Array> {
+    return call(this.handle.read_file(JSON.stringify([path]), signal), signal);
+  }
+}
+
+/** Commands and files in one Compose service. */
+export class Service extends Commands<core.ServiceHandle> {
+  /** Send SIGKILL to this service and wait for its processes to exit. */
+  stop({ signal }: CallOptions = {}): Promise<void> {
+    return call(this.handle.stop("[]", signal), signal);
+  }
+}
+
+export class Sandbox extends Commands<core.SandboxHandle> implements AsyncDisposable {
   readonly id: number;
   readonly name: string;
-  readonly #handle: core.SandboxHandle;
   #spec: SandboxSpec;
   readonly branchedFrom: BranchedFrom | null;
 
@@ -75,7 +116,7 @@ export class Sandbox implements AsyncDisposable {
     handle: core.SandboxHandle,
     [id, spec, from]: [number, ApiSpec, ApiBranchedFrom | null],
   ) {
-    this.#handle = handle;
+    super(handle);
     this.id = id;
     this.name = spec.name;
     this.#spec = spec;
@@ -96,6 +137,7 @@ export class Sandbox implements AsyncDisposable {
    * own program. A `signal` that aborts while it starts stops it. */
   static async create(image: string, options: SandboxOptions = {}): Promise<Sandbox> {
     const draft: Record<string, unknown> = { image };
+    if (options.compose !== undefined) draft.compose = options.compose;
     if (options.command !== undefined) draft.command = options.command;
     if (options.entrypoint !== undefined) draft.entrypoint = options.entrypoint;
     if (options.cpus !== undefined) draft.cpus = options.cpus;
@@ -112,7 +154,7 @@ export class Sandbox implements AsyncDisposable {
   }
 
   async branch(thread: number, event: number, { signal }: CallOptions = {}): Promise<Sandbox> {
-    return Sandbox.wrap(await call(this.#handle.branch(JSON.stringify([thread, event]), signal), signal));
+    return Sandbox.wrap(await call(this.handle.branch(JSON.stringify([thread, event]), signal), signal));
   }
 
   static async connect(id: number, options: ClientOptions & CallOptions = {}): Promise<Sandbox> {
@@ -120,57 +162,41 @@ export class Sandbox implements AsyncDisposable {
     return Sandbox.wrap(await call(client.connect(JSON.stringify([id]), options.signal), options.signal));
   }
 
+  /** Route commands and file transfers to one service without owning the sandbox. */
+  async service(name: string, { signal }: CallOptions = {}): Promise<Service> {
+    return new Service(await call(this.handle.service(JSON.stringify([name]), signal), signal));
+  }
+
+  stopService(name: string, { signal }: CallOptions = {}): Promise<void> {
+    return call(this.handle.stop_service(JSON.stringify([name]), signal), signal);
+  }
+
   async state({ signal }: CallOptions = {}): Promise<RunState> {
-    return new RunState(await call(this.#handle.state("[]", signal), signal));
+    return new RunState(await call(this.handle.state("[]", signal), signal));
   }
 
   pause({ signal }: CallOptions = {}): Promise<void> {
-    return call(this.#handle.pause("[]", signal), signal);
+    return call(this.handle.pause("[]", signal), signal);
   }
   resume({ signal }: CallOptions = {}): Promise<void> {
-    return call(this.#handle.resume("[]", signal), signal);
+    return call(this.handle.resume("[]", signal), signal);
   }
   stop({ signal }: CallOptions = {}): Promise<void> {
-    return call(this.#handle.stop("[]", signal), signal);
+    return call(this.handle.stop("[]", signal), signal);
   }
   wait({ signal }: CallOptions = {}): Promise<number> {
-    return call(this.#handle.wait("[]", signal), signal);
+    return call(this.handle.wait("[]", signal), signal);
   }
 
   async setNetwork(network: NetworkMode, allow?: string[], { signal }: CallOptions = {}): Promise<void> {
     this.#spec = await call(
-      this.#handle.set_network(JSON.stringify([networkOf(network, allow)]), signal),
+      this.handle.set_network(JSON.stringify([networkOf(network, allow)]), signal),
       signal,
     );
   }
 
-  async run(command: string[] | string, options: CommandOptions = {}): Promise<CommandResult> {
-    const handle = await this.start(command, { ...options, stdin: options.stdin ?? new Uint8Array() });
-    return handle.wait(options);
-  }
-
-  async start(command: string[] | string, options: CommandOptions = {}): Promise<Command> {
-    const { signal, env, cwd, user, stdin } = options;
-    const run = {
-      ...(typeof command === "string" ? { script: command } : { argv: command }),
-      env,
-      cwd,
-      user,
-      stdin: true,
-    };
-    return new Command(await call(this.#handle.start(JSON.stringify([run]), signal, stdin), signal));
-  }
-
-  writeFile(path: string, data: Uint8Array, { mode, signal }: WriteFileOptions = {}): Promise<void> {
-    return call(this.#handle.write_file(JSON.stringify([path, mode]), signal, data), signal);
-  }
-
-  readFile(path: string, { signal }: CallOptions = {}): Promise<Uint8Array> {
-    return call(this.#handle.read_file(JSON.stringify([path]), signal), signal);
-  }
-
   async output({ signal }: CallOptions = {}): Promise<Output> {
-    const [, stdout, stderr] = await call(this.#handle.output("[]", signal), signal);
+    const [, stdout, stderr] = await call(this.handle.output("[]", signal), signal);
     return { stdout, stderr };
   }
 
@@ -187,7 +213,7 @@ export class Sandbox implements AsyncDisposable {
     else if (thread !== undefined && event !== undefined) target = { kind: "event", thread, event };
     else target = { kind: "end" };
     return SandboxPoint.wrap(
-      await call(this.#handle.seek(JSON.stringify([target, watch ?? []]), signal), signal),
+      await call(this.handle.seek(JSON.stringify([target, watch ?? []]), signal), signal),
     );
   }
 

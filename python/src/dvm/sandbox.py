@@ -38,98 +38,9 @@ class BranchedFrom:
         )
 
 
-class AsyncSandbox:
-    """A sandbox, from ``await AsyncSandbox.create(image)``, or another
-    process's, from ``await AsyncSandbox.connect(sandbox_id)``. With no
-    command or entrypoint it takes commands. Its context stops it if it
-    hasn't ended."""
-
-    def __init__(self, handle, info) -> None:
+class _Commands:
+    def __init__(self, handle) -> None:
         self._handle = handle
-        self.id, self.spec, origin = info
-        self.name: str = self.spec["name"]
-        self.branched_from = BranchedFrom.of({"branched_from": origin})
-
-    @classmethod
-    async def _wrap(cls, handle):
-        return cls(handle, await call(handle.info))
-
-    @classmethod
-    async def create(
-        cls,
-        image: str,
-        *,
-        command: Optional[list[str]] = None,
-        entrypoint: Optional[str] = None,
-        cpus: Optional[int] = None,
-        memory_mib: Optional[int] = None,
-        seed: Optional[int] = None,
-        env: Optional[Mapping[str, str]] = None,
-        name: Optional[str] = None,
-        network: Optional[str] = None,
-        allow: Optional[Sequence[str]] = None,
-        api_key: Optional[str] = None,
-        api_url: Optional[str] = None,
-    ) -> AsyncSandbox:
-        """A sandbox of ``image`` (as ``docker run`` takes it), once its
-        process started. Without command or entrypoint it runs the sandbox
-        server and takes commands; the image's own program does not run.
-        Defaults: 1 vCPU, 1024 MiB, seed 0, the image's environment, user
-        and directory, and a name from the image. ``network`` is where its
-        connections out may go (:meth:`set_network`): ``public`` unless
-        given."""
-        draft: dict[str, Any] = {"image": image}
-        given = {
-            "command": command,
-            "entrypoint": entrypoint,
-            "cpus": cpus,
-            "memory_mib": memory_mib,
-            "seed": seed,
-            "name": name,
-        }
-        draft.update(
-            {field: value for field, value in given.items() if value is not None}
-        )
-        if env:
-            draft["environment"] = [
-                {"name": key, "value": value} for key, value in env.items()
-            ]
-        if network is not None or allow is not None:
-            draft["network"] = _network(network, allow)
-        return await cls._wrap(await call(connect(api_key, api_url).create, draft))
-
-    @classmethod
-    async def connect(
-        cls,
-        sandbox_id: int,
-        *,
-        api_key: Optional[str] = None,
-        api_url: Optional[str] = None,
-    ) -> AsyncSandbox:
-        """A handle to a sandbox made elsewhere."""
-        return await cls._wrap(
-            await call(connect(api_key, api_url).connect, sandbox_id)
-        )
-
-    async def state(self) -> RunState:
-        return RunState.from_api(await call(self._handle.state))
-
-    async def pause(self) -> None:
-        await call(self._handle.pause)
-
-    async def resume(self) -> None:
-        await call(self._handle.resume)
-
-    async def set_network(
-        self, network: str, allow: Optional[Sequence[str]] = None
-    ) -> None:
-        self.spec = await call(self._handle.set_network, _network(network, allow))
-
-    async def stop(self) -> None:
-        await call(self._handle.stop)
-
-    async def wait(self) -> int:
-        return await call(self._handle.wait)
 
     async def run(
         self,
@@ -177,6 +88,119 @@ class AsyncSandbox:
 
     async def read_file(self, path: str) -> bytes:
         return await call(self._handle.read_file, path)
+
+
+class AsyncService(_Commands):
+    """The commands and files of one service in a Compose sandbox."""
+
+    async def stop(self) -> None:
+        """Send SIGKILL to this service and wait for its processes to exit."""
+        await call(self._handle.stop)
+
+
+class AsyncSandbox(_Commands):
+    """A sandbox, from ``await AsyncSandbox.create(image)``, or another
+    process's, from ``await AsyncSandbox.connect(sandbox_id)``. With no
+    command or entrypoint it takes commands. Its context stops it if it
+    hasn't ended."""
+
+    def __init__(self, handle, info) -> None:
+        super().__init__(handle)
+        self.id, self.spec, origin = info
+        self.name: str = self.spec["name"]
+        self.branched_from = BranchedFrom.of({"branched_from": origin})
+
+    @classmethod
+    async def _wrap(cls, handle):
+        return cls(handle, await call(handle.info))
+
+    @classmethod
+    async def create(
+        cls,
+        image: str,
+        *,
+        command: Optional[list[str]] = None,
+        compose: Optional[Mapping[str, Any]] = None,
+        entrypoint: Optional[str] = None,
+        cpus: Optional[int] = None,
+        memory_mib: Optional[int] = None,
+        seed: Optional[int] = None,
+        env: Optional[Mapping[str, str]] = None,
+        name: Optional[str] = None,
+        network: Optional[str] = None,
+        allow: Optional[Sequence[str]] = None,
+        api_key: Optional[str] = None,
+        api_url: Optional[str] = None,
+    ) -> AsyncSandbox:
+        """A sandbox of ``image`` (as ``docker run`` takes it), once its
+        process started. Without command or entrypoint it runs the sandbox
+        server and takes commands; the image's own program does not run.
+        Defaults: 1 vCPU, 1024 MiB, seed 0, the image's environment, user
+        and directory, and a name from the image. ``network`` is where its
+        connections out may go (:meth:`set_network`): ``public`` unless
+        given. For a prebuilt Compose project pass ``compose`` with ``main`` and
+        ``services``. The main service must use ``image``. Commands default to main."""
+        draft: dict[str, Any] = {"image": image}
+        given = {
+            "command": command,
+            "compose": compose,
+            "entrypoint": entrypoint,
+            "cpus": cpus,
+            "memory_mib": memory_mib,
+            "seed": seed,
+            "name": name,
+        }
+        draft.update(
+            {field: value for field, value in given.items() if value is not None}
+        )
+        if env:
+            draft["environment"] = [
+                {"name": key, "value": value} for key, value in env.items()
+            ]
+        if network is not None or allow is not None:
+            draft["network"] = _network(network, allow)
+        return await cls._wrap(await call(connect(api_key, api_url).create, draft))
+
+    @classmethod
+    async def connect(
+        cls,
+        sandbox_id: int,
+        *,
+        api_key: Optional[str] = None,
+        api_url: Optional[str] = None,
+    ) -> AsyncSandbox:
+        """A handle to a sandbox made elsewhere."""
+        return await cls._wrap(
+            await call(connect(api_key, api_url).connect, sandbox_id)
+        )
+
+    async def service(self, name: str) -> AsyncService:
+        """Route commands and file transfers to one Compose service."""
+        return AsyncService(await call(self._handle.service, name))
+
+    async def stop_service(self, name: str) -> None:
+        """Stop one Compose service and wait for its processes to exit."""
+        await call(self._handle.stop_service, name)
+
+    async def state(self) -> RunState:
+        return RunState.from_api(await call(self._handle.state))
+
+    async def pause(self) -> None:
+        await call(self._handle.pause)
+
+    async def resume(self) -> None:
+        await call(self._handle.resume)
+
+    async def set_network(
+        self, network: str, allow: Optional[Sequence[str]] = None
+    ) -> None:
+        self.spec = await call(self._handle.set_network, _network(network, allow))
+
+    async def stop(self) -> None:
+        await call(self._handle.stop)
+
+    async def wait(self) -> int:
+        return await call(self._handle.wait)
 
     async def output(self) -> Output:
         _, stdout, stderr = await call(self._handle.output)

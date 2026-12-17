@@ -349,10 +349,10 @@ def test_unsupported_tasks_are_refused_before_create(provider, config, message):
 
 
 @pytest.mark.parametrize("filename", ["docker-compose.yaml", "docker-compose.yml", "compose.yaml", "compose.yml"])
-def test_compose_is_refused_even_with_a_prebuilt_image(provider, tmp_path, filename):
+def test_empty_compose_is_refused(provider, tmp_path, filename):
     make, _, created = provider
     (tmp_path / "environment" / filename).write_text("services: {}")
-    with pytest.raises(ValueError, match="Compose or multiple containers"):
+    with pytest.raises(ValueError, match="Compose needs at least one service"):
         make()
     assert created == []
 
@@ -403,3 +403,95 @@ def test_setup_failure_stops_and_closes_the_sandbox(provider, monkeypatch):
     with pytest.raises(RuntimeError, match="could not upload"):
         asyncio.run(environment.start())
     assert sandbox.calls[-2:] == [("stop",), ("close",)]
+
+
+def test_prebuilt_services_keep_their_users_files_and_commands_separate(provider, tmp_path, monkeypatch):
+    make, main, created = provider
+    (tmp_path / "environment" / "docker-compose.yaml").write_text("""
+services:
+  main:
+    network_mode: service:peer
+    depends_on: [peer]
+    environment: [A=task, B=$$LOCAL]
+  peer:
+    command: [sh, -c, "echo $$$$ $$HOME"]
+    image: alpine:3.20
+    shm_size: 1gb
+    user: 41
+    expose: [80]
+    healthcheck:
+      test: test -f /tmp/ready
+      retries: 3
+""")
+    extra = tmp_path / "extra.yaml"
+    extra.write_text("services:\n  peer:\n    environment:\n      SIDE: value\n")
+    peer = FakeSandbox(tmp_path / "peer")
+    peer.local("/tmp/result").mkdir(parents=True)
+    peer.local("/tmp/result/file").write_bytes(b"sidecar")
+    stopped = []
+
+    async def service(name):
+        assert name == "peer"
+        return peer
+
+    async def stop_service(name):
+        stopped.append(name)
+
+    monkeypatch.setattr(main, "service", service, raising=False)
+    monkeypatch.setattr(main, "stop_service", stop_service, raising=False)
+    environment = make(
+        {"workdir": "/app", "user": "worker", "env": {"A": "override"}},
+        extra_docker_compose=[extra],
+        persistent_env={"SITE": "$$example"},
+    )
+    assert environment.capabilities.docker_compose
+
+    async def run():
+        await environment.start()
+        image, options = created[0]
+        assert image == "python:3.12-slim"
+        assert "env" not in options
+        project = options["compose"]
+        assert project["main"] == "main"
+        primary, side = project["services"]["main"], project["services"]["peer"]
+        assert primary["image"] == image
+        assert primary["environment"] == {"A": "override", "B": "$LOCAL", "SITE": "$$example"}
+        assert side["command"] == ["sh", "-c", "echo $$ $HOME"]
+        assert primary["command"] == ["sh", "-c", "sleep infinity"]
+        assert primary["depends_on"] == {"peer": {"condition": "service_started", "required": True}}
+        assert side["environment"] == {"SIDE": "value"}
+        assert side["user"] == "41"
+        assert side["shm_size"] == str(1024**3)
+        assert side["expose"] == ["80"]
+        assert side["healthcheck"]["test"] == ["CMD-SHELL", "test -f /tmp/ready"]
+        await environment.service_exec("main", service="main")
+        await environment.stop_service("main")
+        assert stopped == ["main"]
+        await environment.service_exec("side", service="peer")
+        assert peer.calls[-1] == ("run", "side", {"cwd": None, "env": None, "user": None})
+        await environment.service_exec("timed", service="peer", timeout_sec=2, user="41")
+        assert peer.calls[-1][0:2] == ("start", "timed")
+        await environment.service_download_file("/tmp/result/file", tmp_path / "file", service="peer")
+        await environment.service_download_dir("/tmp/result", tmp_path / "tree", service="peer")
+        assert (tmp_path / "file").read_bytes() == (tmp_path / "tree/file").read_bytes() == b"sidecar"
+        assert not list(peer.local("/tmp").glob("*.tar"))
+        with pytest.raises(ValueError, match="unknown Compose service"):
+            await environment.service_exec("false", service="typo")
+        await environment.stop()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("field", [
+    "volumes: [/home:/home]", "build: .", "privileged: true",
+    "cpus: 0.5", "cap_add: [SYS_PTRACE]", "env_file: .env",
+    "environment: [PATH]", "environment: [A=$HOME]", "shm_size: -1",
+    "depends_on: {db: {restart: true}}", "command: [foo, null]",
+    "image: first\n    image: second", "environment: {KEY: one, KEY: two}",
+])
+def test_unsupported_compose_fields_are_refused_before_create(provider, tmp_path, field):
+    make, _, created = provider
+    (tmp_path / "environment" / "compose.yaml").write_text(f"services:\n  main:\n    {field}\n")
+    with pytest.raises(ValueError, match="Compose"):
+        make()
+    assert created == []

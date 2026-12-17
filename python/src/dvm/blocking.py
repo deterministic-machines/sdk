@@ -17,7 +17,7 @@ from dvm.point import (
     StopEvent,
 )
 from dvm.run_state import RunState
-from dvm.sandbox import AsyncSandbox, BranchedFrom
+from dvm.sandbox import AsyncSandbox, AsyncService, BranchedFrom
 from dvm.sandbox_session import AsyncCommand, CommandResult
 
 T = TypeVar("T")
@@ -53,90 +53,8 @@ class _EventLoopThread:
 _run = _EventLoopThread().run
 
 
-class Sandbox:
-    """A sandbox, from ``Sandbox.create(image)``, or another process's,
-    from ``Sandbox.connect(sandbox_id)``. With no command or entrypoint it
-    takes commands. Its context stops it if it hasn't ended."""
-
-    def __init__(self, sandbox: AsyncSandbox) -> None:
-        self._sandbox = sandbox
-        self.id = sandbox.id
-        self.name = sandbox.name
-
-    @property
-    def spec(self) -> dict[str, Any]:
-        return self._sandbox.spec
-
-    @property
-    def branched_from(self) -> Optional[BranchedFrom]:
-        return self._sandbox.branched_from
-
-    @classmethod
-    def create(
-        cls,
-        image: str,
-        *,
-        command: Optional[list[str]] = None,
-        entrypoint: Optional[str] = None,
-        cpus: Optional[int] = None,
-        memory_mib: Optional[int] = None,
-        seed: Optional[int] = None,
-        env: Optional[Mapping[str, str]] = None,
-        name: Optional[str] = None,
-        network: Optional[str] = None,
-        allow: Optional[Sequence[str]] = None,
-        api_key: Optional[str] = None,
-        api_url: Optional[str] = None,
-    ) -> Sandbox:
-        """A sandbox of ``image``, once it's running (:meth:`AsyncSandbox.create`)."""
-        return cls(
-            _run(
-                AsyncSandbox.create(
-                    image,
-                    command=command,
-                    entrypoint=entrypoint,
-                    cpus=cpus,
-                    memory_mib=memory_mib,
-                    seed=seed,
-                    env=env,
-                    name=name,
-                    network=network,
-                    allow=allow,
-                    api_key=api_key,
-                    api_url=api_url,
-                )
-            )
-        )
-
-    @classmethod
-    def connect(
-        cls,
-        sandbox_id: int,
-        *,
-        api_key: Optional[str] = None,
-        api_url: Optional[str] = None,
-    ) -> Sandbox:
-        return cls(_run(AsyncSandbox.connect(sandbox_id, api_key=api_key, api_url=api_url)))
-
-    def state(self) -> RunState:
-        return _run(self._sandbox.state())
-
-    def pause(self) -> None:
-        _run(self._sandbox.pause())
-
-    def set_network(self, network: str, allow: Optional[Sequence[str]] = None) -> None:
-        """:meth:`AsyncSandbox.set_network`."""
-        _run(self._sandbox.set_network(network, allow))
-
-    def resume(self) -> None:
-        _run(self._sandbox.resume())
-
-    def stop(self) -> None:
-        """:meth:`AsyncSandbox.stop`."""
-        _run(self._sandbox.stop())
-
-    def wait(self) -> int:
-        return _run(self._sandbox.wait())
+class _Commands:
+    _sandbox: AsyncSandbox | AsyncService
 
     def run(
         self, command: list[str] | str, *, env: Optional[Mapping[str, str]] = None,
@@ -161,6 +79,113 @@ class Sandbox:
 
     def read_file(self, path: str) -> bytes:
         return _run(self._sandbox.read_file(path))
+
+
+class Service(_Commands):
+    """The commands and files of one service in a Compose sandbox."""
+
+    def __init__(self, service: AsyncService) -> None:
+        self._sandbox = service
+
+    def stop(self) -> None:
+        """Send SIGKILL to this service and wait for its processes to exit."""
+        _run(self._sandbox.stop())
+
+
+class Sandbox(_Commands):
+    """A sandbox, from ``Sandbox.create(image)``, or another process's,
+    from ``Sandbox.connect(sandbox_id)``. With no command or entrypoint it
+    takes commands. Its context stops it if it hasn't ended."""
+
+    def __init__(self, sandbox: AsyncSandbox) -> None:
+        self._sandbox = sandbox
+        self.id = sandbox.id
+        self.name = sandbox.name
+
+    @property
+    def spec(self) -> dict[str, Any]:
+        return self._sandbox.spec
+
+    @property
+    def branched_from(self) -> Optional[BranchedFrom]:
+        return self._sandbox.branched_from
+
+    @classmethod
+    def create(
+        cls,
+        image: str,
+        *,
+        command: Optional[list[str]] = None,
+        compose: Optional[Mapping[str, Any]] = None,
+        entrypoint: Optional[str] = None,
+        cpus: Optional[int] = None,
+        memory_mib: Optional[int] = None,
+        seed: Optional[int] = None,
+        env: Optional[Mapping[str, str]] = None,
+        name: Optional[str] = None,
+        network: Optional[str] = None,
+        allow: Optional[Sequence[str]] = None,
+        api_key: Optional[str] = None,
+        api_url: Optional[str] = None,
+    ) -> Sandbox:
+        """A sandbox of ``image``, once it's running (:meth:`AsyncSandbox.create`)."""
+        return cls(
+            _run(
+                AsyncSandbox.create(
+                    image,
+                    command=command,
+                    compose=compose,
+                    entrypoint=entrypoint,
+                    cpus=cpus,
+                    memory_mib=memory_mib,
+                    seed=seed,
+                    env=env,
+                    name=name,
+                    network=network,
+                    allow=allow,
+                    api_key=api_key,
+                    api_url=api_url,
+                )
+            )
+        )
+
+    @classmethod
+    def connect(
+        cls,
+        sandbox_id: int,
+        *,
+        api_key: Optional[str] = None,
+        api_url: Optional[str] = None,
+    ) -> Sandbox:
+        return cls(_run(AsyncSandbox.connect(sandbox_id, api_key=api_key, api_url=api_url)))
+
+    def service(self, name: str) -> Service:
+        """Route commands and file transfers to a Compose service in this sandbox."""
+        return Service(_run(self._sandbox.service(name)))
+
+    def stop_service(self, name: str) -> None:
+        """Stop one Compose service and wait for its processes to exit."""
+        _run(self._sandbox.stop_service(name))
+
+    def state(self) -> RunState:
+        return _run(self._sandbox.state())
+
+    def pause(self) -> None:
+        _run(self._sandbox.pause())
+
+    def set_network(self, network: str, allow: Optional[Sequence[str]] = None) -> None:
+        """:meth:`AsyncSandbox.set_network`."""
+        _run(self._sandbox.set_network(network, allow))
+
+    def resume(self) -> None:
+        _run(self._sandbox.resume())
+
+    def stop(self) -> None:
+        """:meth:`AsyncSandbox.stop`."""
+        _run(self._sandbox.stop())
+
+    def wait(self) -> int:
+        return _run(self._sandbox.wait())
 
     def output(self) -> Output:
         """Raw process output: server answer frames for a command sandbox."""

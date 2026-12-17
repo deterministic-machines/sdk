@@ -26,6 +26,7 @@ struct Input {
     output_offset: u64,
     state: RunState,
     program: bool,
+    compose: bool,
     refuse: bool,
 }
 #[derive(Clone)]
@@ -49,6 +50,10 @@ impl Drop for Fixture {
 
 impl Fixture {
     async fn new(length: u64, state: RunState, program: bool) -> Self {
+        Self::with_project(length, state, program, false).await
+    }
+
+    async fn with_project(length: u64, state: RunState, program: bool, compose: bool) -> Self {
         let (requests, receive_requests) = mpsc::unbounded_channel();
         let (send_output, output) = mpsc::unbounded_channel();
         let streams = Streams {
@@ -58,6 +63,7 @@ impl Fixture {
                 decoder: FrameDecoder::default(),
                 state,
                 program,
+                compose,
                 probes: 0,
                 posts: 0,
                 stops: 0,
@@ -149,6 +155,15 @@ async fn sandbox(State(streams): State<Streams>) -> Json<dvm_run::api::Sandbox> 
     let draft = SandboxDraft {
         image: "alpine:3.20".into(),
         name: "test".into(),
+        compose: input.compose.then(|| {
+            serde_json::from_value(json!({
+                "main":"main","services":{
+                    "main":{"image":"alpine:3.20"},
+                    "peer":{"image":"alpine:3.20", "user":"41"}
+                }
+            }))
+            .unwrap()
+        }),
         command: if input.program {
             vec!["cat".into()]
         } else {
@@ -431,4 +446,29 @@ async fn a_scope_or_stop_stops_it_once() {
             .unwrap();
         assert_eq!(fixture.streams.input.lock().unwrap().stops, 1);
     }
+}
+
+#[tokio::test]
+async fn services_use_one_ordered_input_and_keep_answer_ownership_after_a_stop() {
+    let fixture = Fixture::new(0, RunState::Exited { code: 0 }, false).await;
+    assert!(fixture.sandbox.service("main").is_err());
+    let mut fixture = Fixture::with_project(0, RunState::Exited { code: 0 }, false, true).await;
+    assert!(fixture.sandbox.service("no-such-service").is_err());
+    let peer = fixture.sandbox.service("peer").unwrap();
+    let reading = tokio::spawn(async move { peer.read_file("/tmp/peer").await });
+    let (read_id, request, _) = fixture.next().await;
+    assert_eq!(request.service.as_deref(), Some("peer"));
+    let sandbox = fixture.sandbox.clone();
+    let stopping = tokio::spawn(async move { sandbox.stop_service("main").await });
+    let (stop_id, stop, _) = fixture.next().await;
+    assert!(stop_id > read_id);
+    assert_eq!(stop.service.as_deref(), Some("main"));
+    assert_eq!(stop.action, SandboxRequestAction::Stop {});
+    fixture.emit(&[
+        json!({"id":stop_id,"end":true}),
+        json!({"id":read_id,"data":true,"payload":b"after"}),
+        json!({"id":read_id,"end":true}),
+    ]);
+    stopping.await.unwrap().unwrap();
+    assert_eq!(reading.await.unwrap().unwrap(), b"after");
 }

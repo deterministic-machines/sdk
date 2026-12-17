@@ -4,7 +4,9 @@ use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Capacity, ImageReference, Run, RunState, SandboxId, SandboxNetwork, Timestamp};
+use crate::{
+    Capacity, ImageReference, Run, RunState, SandboxCompose, SandboxId, SandboxNetwork, Timestamp,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
@@ -106,6 +108,9 @@ impl EnvironmentVariable {
 pub struct SandboxDraft {
     pub name: String,
     pub image: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub compose: Option<Box<SandboxCompose>>,
     pub entrypoint: Option<String>,
     pub command: Vec<String>,
     pub environment: Vec<EnvironmentVariable>,
@@ -120,6 +125,7 @@ impl Default for SandboxDraft {
         Self {
             name: String::new(),
             image: String::new(),
+            compose: None,
             entrypoint: None,
             command: Vec::new(),
             environment: Vec::new(),
@@ -139,6 +145,7 @@ impl Default for SandboxDraft {
 pub struct SandboxSpec {
     name: String,
     image: ImageReference,
+    compose: Option<Box<SandboxCompose>>,
     entrypoint: Option<String>,
     command: Vec<String>,
     environment: Vec<EnvironmentVariable>,
@@ -149,7 +156,7 @@ pub struct SandboxSpec {
 }
 
 impl SandboxSpec {
-    pub const CPUS: RangeInclusive<u32> = 1..=8;
+    pub const CPUS: RangeInclusive<u32> = 1..=16;
     pub const MEMORY_MIB: RangeInclusive<u32> = 128..=16384;
     /// Bounded below 2^53 so JSON numbers pass unmodified across JavaScript clients.
     pub const SEEDS: RangeInclusive<u64> = 0..=(1 << 53) - 1;
@@ -163,6 +170,20 @@ impl SandboxSpec {
 
     pub fn image(&self) -> &ImageReference {
         &self.image
+    }
+
+    pub fn compose(&self) -> Option<&SandboxCompose> {
+        self.compose.as_deref()
+    }
+
+    /// Resolve a command's target to its canonical name and configuration.
+    /// No name selects the main service. Single-image sessions have no named target.
+    pub fn command_service(&self, name: Option<&str>) -> Option<(&str, &crate::ComposeService)> {
+        let project = self.compose.as_ref()?;
+        let (name, service) = project
+            .services
+            .get_key_value(name.unwrap_or(&project.main))?;
+        Some((name.as_str(), service))
     }
 
     pub fn entrypoint(&self) -> Option<&str> {
@@ -285,6 +306,20 @@ impl TryFrom<SandboxDraft> for SandboxSpec {
         }
         let image = ImageReference::try_from(draft.image)
             .map_err(|error| SpecError::new(SpecField::Image, error.to_string()))?;
+        if let Some(project) = &draft.compose {
+            if draft.entrypoint.is_some()
+                || !draft.command.is_empty()
+                || !draft.environment.is_empty()
+            {
+                return Err(SpecError::new(
+                    SpecField::Compose,
+                    "set command, entrypoint and environment on the Compose services",
+                ));
+            }
+            project
+                .check(&image)
+                .map_err(|reason| SpecError::new(SpecField::Compose, reason))?;
+        }
         let name = match draft.name {
             name if name.is_empty() => image.sandbox_name(),
             name => name,
@@ -309,6 +344,7 @@ impl TryFrom<SandboxDraft> for SandboxSpec {
         Ok(Self {
             name,
             image,
+            compose: draft.compose,
             entrypoint: draft.entrypoint,
             command: draft.command,
             environment: draft.environment,
@@ -325,6 +361,7 @@ impl From<SandboxSpec> for SandboxDraft {
         Self {
             name: spec.name,
             image: spec.image.into(),
+            compose: spec.compose,
             entrypoint: spec.entrypoint,
             command: spec.command,
             environment: spec.environment,
@@ -364,6 +401,7 @@ impl SpecError {
 pub enum SpecField {
     Name,
     Image,
+    Compose,
     Entrypoint,
     Command,
     Environment,
@@ -378,6 +416,7 @@ impl fmt::Display for SpecField {
         f.write_str(match self {
             Self::Name => "name",
             Self::Image => "image",
+            Self::Compose => "compose",
             Self::Entrypoint => "entrypoint",
             Self::Command => "command",
             Self::Environment => "environment",
@@ -526,11 +565,15 @@ mod tests {
             run: run(1, RunState::Queued, 1),
             branched_from: None,
         };
+        assert_eq!(sandbox.run.clone().active_version(), Ok(1));
         assert!(sandbox.take(&run(1, RunState::Running, 2)));
+        assert_eq!(sandbox.run.clone().active_version(), Ok(2));
         assert_eq!(sandbox.run.state, RunState::Running);
         assert!(sandbox.take(&run(1, RunState::Queued, 0)));
         assert_eq!(sandbox.run.state, RunState::Running);
         assert!(!sandbox.take(&run(2, RunState::Running, 3)));
+        assert!(sandbox.take(&run(1, RunState::Stopped, 3)));
+        assert_eq!(sandbox.run.active_version(), Err(RunState::Stopped));
     }
 
     #[test]

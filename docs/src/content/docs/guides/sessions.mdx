@@ -6,11 +6,51 @@ description: Run commands, stream stdin, send signals, transfer files, and stop 
 import SdkTabs from "../../../components/SdkTabs.astro";
 import { Aside } from "@astrojs/starlight/components";
 
-A sandbox created without `command` or `entrypoint` is a session: an
+A single-image sandbox created without `command` or `entrypoint` is a session: an
 interactive sandbox that accepts commands and file operations until you stop
 it. Its first process is the session server instead of the image's default
 program. Pass a command or entrypoint to run a
 [one-program sandbox](/guides/programs/) instead.
+
+## Compose services
+
+Pass a prebuilt project as `compose`. The sandbox image must be the main
+service's image. Set commands, entrypoints and environment variables on the
+individual services. The service commands run as PID 1, each in its own
+process namespace and filesystem. A separate supervisor keeps the session
+open even when main ends. Once a service's program exits, including a setup
+job or the main service, it can no longer accept commands or file transfers.
+Give services you intend to use interactively a long-running command.
+
+Pass literal strings in the SDK. For example, the shell receives `echo $$`
+unchanged. In Compose YAML, write `echo $$$$` to get the same command.
+
+```python
+from dvm import Sandbox
+
+project = {
+    "main": "app",
+    "services": {
+        "app": {"image": "alpine:3.20", "command": ["sleep", "3600"]},
+        "worker": {"image": "python:3.12-slim", "command": ["sleep", "3600"]},
+    },
+}
+with Sandbox.create("alpine:3.20", compose=project) as sandbox:
+    worker = sandbox.service("worker")
+    worker.write_file("/tmp/result", b"ready")
+    sandbox.stop_service("app")
+    print(worker.read_file("/tmp/result"))
+```
+
+Commands and files default to the main service. A service handle runs
+commands, starts interactive commands, reads and writes files, and stops
+that service. Commands default to the service's explicit `user` or root.
+Image `USER` applies to the startup program. File transfers run as root.
+Service stop sends SIGKILL and waits for the processes to exit. Repeating
+it succeeds. Calls interrupted before their result arrives can return an
+error. Stop the sandbox to end all services.
+
+[Harbor](/guides/harbor/#compose-projects) also accepts Compose YAML.
 
 ## Run a command
 

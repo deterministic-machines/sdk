@@ -1,65 +1,44 @@
 use std::io;
-use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 
-use dvm_api::{FrameDecoder, FrameError, SandboxAnswerKind, SandboxRequest, SandboxRequestAction};
+use dvm_api::{SandboxAnswerKind, SandboxRequest, SandboxRequestAction};
 
 use crate::commands::Commands;
 use crate::files::Files;
 
-use crate::transport::{Answers, Poller, descriptor, nonblocking};
+use crate::transport::{Answers, Event, Poller};
 
 struct Requests {
-    decoder: FrameDecoder,
     last_id: Option<u64>,
     files: Files,
-    stdin: Stdin,
 }
 
-#[derive(PartialEq)]
-enum Stdin {
-    Watched,
-    Polled,
-    Ended,
-}
-
-pub fn serve() -> io::Result<()> {
-    let signals = signal_fd()?;
-    let poller = Poller::new()?;
-    nonblocking(0)?;
-    let stdin = if poller.watch(0, libc::EPOLLIN)? {
-        Stdin::Watched
-    } else {
-        Stdin::Polled
-    };
-    poller.watch(signals.as_raw_fd(), libc::EPOLLIN)?;
+pub fn serve(channel: bool) -> io::Result<()> {
+    let mut poller = Poller::new()?;
     let mut commands = Commands::new()?;
     let mut answers = Answers::default();
     let mut requests = Requests {
-        decoder: FrameDecoder::default(),
         last_id: None,
         files: Files::new(),
-        stdin,
     };
     let result = (|| {
         let mut reading_file = false;
         loop {
-            let block = !reading_file && requests.stdin != Stdin::Polled;
-            let mut terminated = false;
-            if let Some(fd) = poller.wait(block)? {
-                if fd == 0 {
-                    requests.read(&mut commands, &poller, &mut answers)?;
-                } else if fd == signals.as_raw_fd() {
-                    terminated = take_signals(fd)?;
-                } else {
-                    commands.ready(fd, &poller, &mut answers)?;
-                }
-            }
-            if requests.stdin == Stdin::Polled {
-                requests.read(&mut commands, &poller, &mut answers)?;
+            match poller.next(!reading_file)? {
+                Event::Request(Ok(frame)) => requests.dispatch(
+                    frame.header,
+                    &frame.payload,
+                    &mut commands,
+                    &poller,
+                    &mut answers,
+                ),
+                Event::Request(Err(error)) => requests.error(None, error, &mut answers),
+                Event::Ready(fd) => commands.ready(fd, &poller, &mut answers)?,
+                Event::Idle => {}
+                Event::Shutdown => return Ok(()),
             }
             reading_file = requests.files.advance_reads(&mut answers);
-            commands.reap(&mut answers)?;
-            if !answers.flush()? || terminated {
+            commands.reap(&mut answers, channel)?;
+            if !answers.flush()? {
                 return Ok(());
             }
         }
@@ -69,47 +48,6 @@ pub fn serve() -> io::Result<()> {
 }
 
 impl Requests {
-    fn read(
-        &mut self,
-        commands: &mut Commands,
-        poller: &Poller,
-        answers: &mut Answers,
-    ) -> io::Result<()> {
-        let mut bytes = [0; 8192];
-        let count = unsafe { libc::read(0, bytes.as_mut_ptr().cast(), bytes.len()) };
-        if count < 0 {
-            return match io::Error::last_os_error().kind() {
-                io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted => Ok(()),
-                _ => Err(io::Error::last_os_error()),
-            };
-        }
-        if count == 0 {
-            if self.decoder.buffered() != 0 {
-                self.error(None, FrameError::Cut, answers);
-            }
-            return self.end(poller);
-        }
-        self.decoder.push(&bytes[..count as usize]);
-        while let Some(frame) = self.decoder.next_frame::<serde_json::Value>() {
-            match frame {
-                Ok(frame) => self.dispatch(frame.header, &frame.payload, commands, poller, answers),
-                Err(error) => self.error(None, error, answers),
-            }
-        }
-        if self.decoder.is_ended() {
-            self.end(poller)?;
-        }
-        Ok(())
-    }
-
-    fn end(&mut self, poller: &Poller) -> io::Result<()> {
-        if self.stdin == Stdin::Watched {
-            poller.forget(0)?;
-        }
-        self.stdin = Stdin::Ended;
-        Ok(())
-    }
-
     fn dispatch(
         &mut self,
         value: serde_json::Value,
@@ -132,6 +70,10 @@ impl Requests {
             }
         };
         let id = request.id;
+        if request.service.is_some() {
+            answers.error(Some(id), "a named service requires a Compose sandbox");
+            return;
+        }
         match &request.action {
             SandboxRequestAction::Signal(signal) if !(1..=64).contains(signal) => {
                 answers.error(Some(id), "signal must be between 1 and 64");
@@ -155,6 +97,9 @@ impl Requests {
             }
         }
         let result = match request.action {
+            SandboxRequestAction::Stop {} => {
+                Err("stopping a service requires a Compose sandbox".into())
+            }
             SandboxRequestAction::Run(run) => commands.run(id, run, poller, answers),
             SandboxRequestAction::Stdin(input) => commands.stdin(id, input, payload, poller),
             SandboxRequestAction::Signal(signal) => commands.signal(id, signal),
@@ -181,69 +126,6 @@ impl Requests {
         answers.error(id, error);
         if id.is_none() {
             self.files.abort_writes(answers);
-        }
-    }
-}
-
-extern "C" fn termination_handler(_: i32) {}
-
-fn signal_fd() -> io::Result<OwnedFd> {
-    unsafe {
-        let mut action: libc::sigaction = std::mem::zeroed();
-        libc::sigemptyset(&mut action.sa_mask);
-        action.sa_sigaction = termination_handler as *const () as usize;
-        for signal in [libc::SIGTERM, libc::SIGINT] {
-            // PID 1 needs a handler for the host to forward these signals.
-            if libc::sigaction(signal, &action, std::ptr::null_mut()) < 0 {
-                return Err(io::Error::last_os_error());
-            }
-        }
-        action.sa_sigaction = libc::SIG_DFL;
-        libc::sigaction(libc::SIGCHLD, &action, std::ptr::null_mut());
-        let mut mask = std::mem::zeroed();
-        libc::sigemptyset(&mut mask);
-        for signal in [libc::SIGCHLD, libc::SIGTERM, libc::SIGINT, libc::SIGPIPE] {
-            libc::sigaddset(&mut mask, signal);
-        }
-        if libc::sigprocmask(libc::SIG_BLOCK, &mask, std::ptr::null_mut()) < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        descriptor(libc::signalfd(
-            -1,
-            &mask,
-            libc::SFD_CLOEXEC | libc::SFD_NONBLOCK,
-        ))
-    }
-}
-
-fn take_signals(fd: RawFd) -> io::Result<bool> {
-    loop {
-        let mut signal = std::mem::MaybeUninit::<libc::signalfd_siginfo>::uninit();
-        let count = unsafe {
-            libc::read(
-                fd,
-                signal.as_mut_ptr().cast(),
-                size_of::<libc::signalfd_siginfo>(),
-            )
-        };
-        if count < 0 {
-            return match io::Error::last_os_error().kind() {
-                io::ErrorKind::WouldBlock => Ok(false),
-                io::ErrorKind::Interrupted => continue,
-                _ => Err(io::Error::last_os_error()),
-            };
-        }
-        if count as usize != size_of::<libc::signalfd_siginfo>() {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "short signalfd read",
-            ));
-        }
-        if matches!(
-            unsafe { signal.assume_init() }.ssi_signo as i32,
-            libc::SIGTERM | libc::SIGINT
-        ) {
-            return Ok(true);
         }
     }
 }
