@@ -288,11 +288,18 @@ class DvmEnvironment(BaseEnvironment):
     ) -> None:
         target = Path(target_dir)
         target.mkdir(parents=True, exist_ok=True)
+
+        def guest_modes(member: tarfile.TarInfo, path: str) -> tarfile.TarInfo | None:
+            # The data filter, but a directory keeps its guest mode, masked as it masks a file's.
+            try:
+                filtered = tarfile.data_filter(member, path)
+            except tarfile.FilterError as error:
+                self.logger.debug("Skipping unsafe archive member %r: %s", member.name, error)
+                return None
+            if filtered.isdir():
+                return filtered.replace(mode=member.mode & 0o755, deep=False)
+            return filtered
+
         with await self._guest_archive(service, "-C", source_dir, ".") as archive:
-            for member in archive:
-                if member.isdev():
-                    continue
-                try:
-                    archive.extract(member, target, filter="data")
-                except tarfile.FilterError as error:
-                    self.logger.debug("Skipping unsafe archive member %r: %s", member.name, error)
+            # Sets directory modes last, deepest first, so a read-only directory still gets its children.
+            archive.extractall(target, filter=guest_modes)

@@ -297,6 +297,49 @@ def test_a_file_moved_between_sandboxes_keeps_its_guest_mode_under_any_umask(pro
     assert not list(sandbox.local("/tmp").iterdir())
 
 
+def download_under_umask(make, umask, source, target):
+    async def run():
+        environment = make()
+        await environment.start()
+        await environment.download_dir(source, target)
+
+    previous = os.umask(umask)
+    try:
+        asyncio.run(run())
+    finally:
+        os.umask(previous)
+
+
+def test_a_downloaded_directory_keeps_its_guest_modes_under_any_umask(provider, tmp_path):
+    make, sandbox, _ = provider
+    modes = {"tree": 0o755, "tree/shared": 0o755, "tree/private": 0o750, "tree/open": 0o3777}
+    for path in modes:
+        sandbox.local(path).mkdir()
+        (sandbox.local(path) / "file").write_text(path)
+    for path, mode in modes.items():
+        sandbox.local(path).chmod(mode)
+
+    download_under_umask(make, 0o077, "/tree", tmp_path / "tree")
+    for path, mode in modes.items():
+        assert (tmp_path / path).stat().st_mode & 0o7777 == mode & 0o755
+        assert (tmp_path / path / "file").read_text() == path
+
+
+def test_a_read_only_directory_downloads_with_its_children(provider, tmp_path):
+    make, sandbox, _ = provider
+    sandbox.local("/tree/read-only/nested").mkdir(parents=True)
+    (sandbox.local("/tree/read-only") / "file").write_text("top")
+    (sandbox.local("/tree/read-only/nested") / "file").write_text("nested")
+    sandbox.local("/tree/read-only/nested").chmod(0o555)
+    sandbox.local("/tree/read-only").chmod(0o555)
+
+    download_under_umask(make, 0o077, "/tree", tmp_path / "tree")
+    downloaded = tmp_path / "tree" / "read-only"
+    assert (downloaded / "file").read_text() == "top"
+    assert (downloaded / "nested" / "file").read_text() == "nested"
+    assert downloaded.stat().st_mode & 0o7777 == (downloaded / "nested").stat().st_mode & 0o7777 == 0o555
+
+
 def test_downloading_a_directory_as_a_file_is_refused(provider, tmp_path):
     make, sandbox, _ = provider
     sandbox.local("/dump").mkdir()
