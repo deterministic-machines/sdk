@@ -7,6 +7,7 @@ import re
 import signal
 import subprocess
 import tarfile
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -113,6 +114,24 @@ def provider(tmp_path, monkeypatch):
         )
 
     return make, sandbox, created
+
+
+def run_started(make, steps):
+    async def run():
+        environment = make()
+        await environment.start()
+        await steps(environment)
+
+    asyncio.run(run())
+
+
+@contextmanager
+def umask(mask):
+    previous = os.umask(mask)
+    try:
+        yield
+    finally:
+        os.umask(previous)
 
 
 def test_harbor_loads_the_provider_by_import_path():
@@ -238,13 +257,11 @@ def test_directories_round_trip_with_modes_links_empty_dirs_and_binary_files(pro
     (source / "link").symlink_to("nested/binary")
     target = tmp_path / "download"
 
-    async def run():
-        environment = make()
-        await environment.start()
+    async def steps(environment):
         await environment.upload_dir(source, "/a directory with 'quotes'")
         await environment.download_dir("/a directory with 'quotes'", target)
 
-    asyncio.run(run())
+    run_started(make, steps)
     assert (target / "nested" / "binary").read_bytes() == bytes(range(256))
     assert (target / "link").readlink() == Path("nested/binary")
     assert (target / "empty").is_dir()
@@ -252,131 +269,80 @@ def test_directories_round_trip_with_modes_links_empty_dirs_and_binary_files(pro
     assert not list((sandbox.root / "tmp").iterdir())
 
 
-def test_files_round_trip_and_create_parents(provider, tmp_path):
-    make, sandbox, _ = provider
-    source = tmp_path / "solve.sh"
-    source.write_bytes(b"hello\x00\xff")
-    source.chmod(0o755)
-    target = tmp_path / "nested" / "download"
-
-    async def run():
-        environment = make()
-        await environment.start()
-        await environment.upload_file(source, "/new/solve.sh")
-        await environment.download_file("/new/solve.sh", target)
-
-    asyncio.run(run())
-    assert target.read_bytes() == source.read_bytes()
-    assert sandbox.local("/new/solve.sh").stat().st_mode & 0o777 == 0o755
-
-
-@pytest.mark.parametrize("umask", [0o077, 0o022])
+@pytest.mark.parametrize("mask", [0o077, 0o022])
 @pytest.mark.parametrize("mode", [0o644, 0o600, 0o755])
-def test_a_file_moved_between_sandboxes_keeps_its_guest_mode_under_any_umask(provider, tmp_path, umask, mode):
+def test_a_file_moved_between_sandboxes_keeps_its_bytes_and_guest_mode_under_any_umask(
+    provider, tmp_path, mask, mode,
+):
     make, sandbox, _ = provider
+    data = b"COPY t FROM stdin;\n\x00\xff"
     sandbox.local("/dump").mkdir()
-    sandbox.local("/dump/db.sql").write_bytes(b"COPY t FROM stdin;\n")
+    sandbox.local("/dump/db.sql").write_bytes(data)
     sandbox.local("/dump/db.sql").chmod(mode)
     staged = tmp_path / "staging" / "db.sql"
 
-    async def run():
-        environment = make()
-        await environment.start()
+    async def steps(environment):
         await environment.download_file("/dump/db.sql", staged)
         await environment.download_dir("/dump", tmp_path / "tree")
         await environment.upload_file(staged, "/grader/db.sql")
 
-    previous = os.umask(umask)
-    try:
-        asyncio.run(run())
-    finally:
-        os.umask(previous)
-    assert staged.read_bytes() == b"COPY t FROM stdin;\n"
-    assert staged.stat().st_mode & 0o777 == (tmp_path / "tree" / "db.sql").stat().st_mode & 0o777 == mode
-    assert sandbox.local("/grader/db.sql").stat().st_mode & 0o777 == mode
+    with umask(mask):
+        run_started(make, steps)
+    uploaded = sandbox.local("/grader/db.sql")
+    assert staged.read_bytes() == uploaded.read_bytes() == data
+    modes = [path.stat().st_mode & 0o777 for path in (staged, tmp_path / "tree" / "db.sql", uploaded)]
+    assert modes == [mode] * 3
     assert not list(sandbox.local("/tmp").iterdir())
 
 
-def download_under_umask(make, umask, source, target):
-    async def run():
-        environment = make()
-        await environment.start()
-        await environment.download_dir(source, target)
-
-    previous = os.umask(umask)
-    try:
-        asyncio.run(run())
-    finally:
-        os.umask(previous)
-
-
-def test_a_downloaded_directory_keeps_its_guest_modes_under_any_umask(provider, tmp_path):
+def test_a_downloaded_directory_keeps_its_guest_modes_and_children_under_any_umask(provider, tmp_path):
     make, sandbox, _ = provider
-    modes = {"tree": 0o755, "tree/shared": 0o755, "tree/private": 0o750, "tree/open": 0o3777}
+    modes = {
+        "tree": 0o755, "tree/shared": 0o755, "tree/private": 0o750, "tree/open": 0o3777,
+        "tree/read-only": 0o555, "tree/read-only/nested": 0o555,
+    }
     for path in modes:
         sandbox.local(path).mkdir()
         (sandbox.local(path) / "file").write_text(path)
     for path, mode in modes.items():
         sandbox.local(path).chmod(mode)
 
-    download_under_umask(make, 0o077, "/tree", tmp_path / "tree")
+    with umask(0o077):
+        run_started(make, lambda environment: environment.download_dir("/tree", tmp_path / "tree"))
     for path, mode in modes.items():
         assert (tmp_path / path).stat().st_mode & 0o7777 == mode & 0o755
         assert (tmp_path / path / "file").read_text() == path
 
 
-def test_a_read_only_directory_downloads_with_its_children(provider, tmp_path):
-    make, sandbox, _ = provider
-    sandbox.local("/tree/read-only/nested").mkdir(parents=True)
-    (sandbox.local("/tree/read-only") / "file").write_text("top")
-    (sandbox.local("/tree/read-only/nested") / "file").write_text("nested")
-    sandbox.local("/tree/read-only/nested").chmod(0o555)
-    sandbox.local("/tree/read-only").chmod(0o555)
-
-    download_under_umask(make, 0o077, "/tree", tmp_path / "tree")
-    downloaded = tmp_path / "tree" / "read-only"
-    assert (downloaded / "file").read_text() == "top"
-    assert (downloaded / "nested" / "file").read_text() == "nested"
-    assert downloaded.stat().st_mode & 0o7777 == (downloaded / "nested").stat().st_mode & 0o7777 == 0o555
-
-
 def test_downloading_a_directory_as_a_file_is_refused(provider, tmp_path):
     make, sandbox, _ = provider
     sandbox.local("/dump").mkdir()
-
-    async def run():
-        environment = make()
-        await environment.start()
-        await environment.download_file("/dump", tmp_path / "dump")
-
     with pytest.raises(IsADirectoryError):
-        asyncio.run(run())
+        run_started(make, lambda environment: environment.download_file("/dump", tmp_path / "dump"))
     assert not (tmp_path / "dump").exists()
 
 
-def test_download_skips_unsafe_paths_and_keeps_the_rest(provider, tmp_path, monkeypatch):
+def test_download_skips_unsafe_paths_and_special_files_and_keeps_the_rest(provider, tmp_path, monkeypatch):
     make, sandbox, _ = provider
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w") as archive:
-        member = tarfile.TarInfo("../escape")
-        member.size = 1
-        archive.addfile(member, io.BytesIO(b"x"))
-        member = tarfile.TarInfo("safe")
-        member.size = 1
-        archive.addfile(member, io.BytesIO(b"y"))
+        for name, kind, data in [("../escape", tarfile.REGTYPE, b"x"), ("fifo", tarfile.FIFOTYPE, b""),
+                                 ("safe", tarfile.REGTYPE, b"y")]:
+            member = tarfile.TarInfo(name)
+            member.type, member.size = kind, len(data)
+            archive.addfile(member, io.BytesIO(data))
 
     async def read_file(path):
         return buffer.getvalue()
 
-    async def run():
-        environment = make()
-        await environment.start()
+    async def steps(environment):
         sandbox.local("/source").mkdir()
         monkeypatch.setattr(sandbox, "read_file", read_file)
         await environment.download_dir("/source", tmp_path / "download")
 
-    asyncio.run(run())
+    run_started(make, steps)
     assert not (tmp_path / "escape").exists()
+    assert sorted(path.name for path in (tmp_path / "download").iterdir()) == ["safe"]
     assert (tmp_path / "download" / "safe").read_bytes() == b"y"
 
 
