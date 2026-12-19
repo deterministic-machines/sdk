@@ -12,6 +12,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     dvm_api::export_typescript(&config)?;
     let generated = fs::read_to_string(&file)?;
     let lines = generated.lines().map(str::trim_end).collect::<Vec<_>>();
-    fs::write(file, lines.join("\n") + "\n")?;
+    let desktop_script = serde_json::to_string(dvm_api::DESKTOP_SCRIPT)?;
+    fs::write(
+        file,
+        format!(
+            "{}\nexport const DESKTOP_SCRIPT = {desktop_script};\n",
+            lines.join("\n")
+        ),
+    )?;
     Ok(())
 }

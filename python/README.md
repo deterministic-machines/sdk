@@ -110,13 +110,44 @@ scope end a sandbox that hasn't ended is stopped.
   `"resize"` or `"map_shared"` — `offset`, `size`, and a write's `data`).
   Resources are released automatically when idle and
   restored transparently if queried again.
-- `branch(thread, event)` on an ended sandbox, or `branch()` on a point,
+- `branch(thread, event)` on a sandbox, or `branch()` on a point,
   makes a new sandbox with its spec that replays it to the first quiet
-  moment at or after that point, then runs live, recorded. It returns
+  moment at or after that point, then runs live, recorded. The parent may
+  have ended, or on a release that records live it may still be running.
+  Its run's `branchable` says whether it can be branched now. It returns
   once the branch runs live, which can take as long as the parent took
   to get there. Its
   `branched_from` says where the switch landed. A refusal raises
   `ApiError` with dvm.run's reason.
+- `branch_many(thread, event, count)` on a sandbox, or
+  `branch_many(count)` on a point, makes `count` such sandboxes in one
+  request, all or none. A batch holds at most 64, and no more than the
+  account's plan and credit admit at once. It returns at once a `Branch`
+  each (`AsyncBranch` for asyncio), in the order dvm.run admitted them.
+  Each runs live as soon as a runner has room for it, so there can be
+  fewer runners than branches. `branch.ready()` returns its `Sandbox`
+  once it runs live, whether or not its siblings started, or raises why
+  it never will. Cancelling `ready()`, or garbage collecting a branch
+  `ready()` never took, sends that branch a stop, which is only a best
+  effort. `branch.stop()` waits until it has ended, so call it to be
+  certain. The request isn't retried once it may have reached dvm.run.
+  When it fails without an answer, the parent's `history()` shows whether
+  it made the batch.
+- `history()` returns the tree of branches a sandbox is in, as dvm.run
+  gives it: its `root`, and its `nodes`, each with its `id`, its `run`
+  (`None` for an ancestor that can't be selected), `branched_from`, the
+  point `requested`, and `length_us`, each `None` when unknown.
+- `set_evaluation(label, passed, *, detail=None)` records the owner's
+  verdict on an ended sandbox's task and returns its run as dvm.run gives
+  it, with the verdict as `evaluation`. `AsyncClient.set_evaluation(id,
+  {"label": ..., "passed": ...})` does the same by id. A new verdict
+  replaces the one before. The label is one visible line of at most 64
+  characters, and the optional detail at most 512 characters, tabs and
+  line breaks allowed. The verdict stands apart from how the sandbox
+  ended, so a run that exited 1 may pass and a stopped one may too.
+  dvm.run never gives one itself, and a branch starts without its
+  parent's. Whatever reads the owner's runs sees it, `history()` and
+  `AsyncClient.events()` included.
 - `AsyncSandbox` and `AsyncSandboxPoint` have the same methods for
   asyncio; blocking classes use those implementations.
 - The address is `DVM_API_URL`, the key is `DVM_API_KEY`, else the key
@@ -126,6 +157,34 @@ scope end a sandbox that hasn't ended is stopped.
 point = sandbox.seek(at_ns=2_000_000_000)
 with point.branch() as branch:
     print(branch.branched_from, branch.run("ls /tmp").stdout)
+
+for branch in point.branch_many(8):
+    with branch.ready() as rollout:
+        print(rollout.run("python act.py").exit_code)
+```
+
+With asyncio, the branches run side by side:
+
+```python
+async def act(branch):
+    async with await branch.ready() as rollout:
+        return (await rollout.run("python act.py")).exit_code
+
+point = await sandbox.seek(at_ns=2_000_000_000)
+codes = await asyncio.gather(*map(act, await point.branch_many(8)))
+```
+
+An evaluated retry branches again from the same point until the tests pass.
+
+```python
+for attempt in range(1, 4):
+    with point.branch() as rollout:
+        rollout.run("python act.py")
+        passed = rollout.run("pytest -q").exit_code == 0
+        rollout.stop()
+        rollout.set_evaluation(f"attempt {attempt}", passed)
+    if passed:
+        break
 ```
 
 ## Compose sessions

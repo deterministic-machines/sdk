@@ -38,7 +38,7 @@ pub use input::Input;
 #[cfg(not(target_arch = "wasm32"))]
 pub use login::{LoggedIn, login};
 pub use sandbox::{
-    Sandbox, SandboxBuilder, SandboxPoint, SeekBuilder, Service, StatBuilder, StepBuilder,
+    Branch, Sandbox, SandboxBuilder, SandboxPoint, SeekBuilder, Service, StatBuilder, StepBuilder,
 };
 
 pub use command::{

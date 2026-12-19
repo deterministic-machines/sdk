@@ -66,6 +66,35 @@ pub struct SandboxTimeline {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional))]
     pub cores: Option<CoreTimeline>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub desktop_presses: Vec<DesktopPress>,
+}
+
+/// The script of a sandbox's desktop, run with stdin: the image's
+/// `dvm-desktop` starts it and returns once it can be used, then
+/// `desktop-input` takes its pointer and keys, lines on its stdin, for as
+/// long as the sandbox goes.
+pub const DESKTOP_SCRIPT: &str = "dvm-desktop </dev/null && exec /.dvm/desktop-input";
+
+/// A press of a button of the sandbox's desktop, a `press` line of a
+/// [`DESKTOP_SCRIPT`]'s stdin, at the first input mark by which the
+/// sandbox was written it; at most one of each button a mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+pub struct DesktopPress {
+    pub at_us: u64,
+    pub button: DesktopButton,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+#[serde(rename_all = "snake_case")]
+pub enum DesktopButton {
+    Left,
+    Middle,
+    Right,
 }
 
 /// What each vCPU ran, from dvm's samples about every millisecond: a
@@ -243,6 +272,7 @@ mod tests {
             log_bytes: Some(123),
             log_parts: Some(LogParts::default()),
             cores: None,
+            desktop_presses: Vec::new(),
         };
         assert_eq!(timeline.bucket_us, 1_000);
         assert_eq!(SandboxTimeline::bucket_length(60_000_000), 60_000);
@@ -265,6 +295,38 @@ mod tests {
         assert_eq!(timeline.log_bytes, None);
         assert_eq!(timeline.log_parts, None);
         assert_eq!(timeline.cores, None);
+        assert!(timeline.desktop_presses.is_empty());
+    }
+
+    #[test]
+    fn desktop_presses_are_on_the_wire_only_when_there_are_some() {
+        let kept = r#"{"length_us":5,"bucket_us":1000,"threads":[],"output":[]}"#;
+        let mut timeline: SandboxTimeline = serde_json::from_str(kept).unwrap();
+        assert!(
+            !serde_json::to_string(&timeline)
+                .unwrap()
+                .contains("desktop_presses")
+        );
+        timeline.desktop_presses = vec![
+            DesktopPress {
+                at_us: 3,
+                button: DesktopButton::Left,
+            },
+            DesktopPress {
+                at_us: 3,
+                button: DesktopButton::Right,
+            },
+        ];
+        let json = serde_json::to_value(&timeline).unwrap();
+        assert_eq!(
+            json["desktop_presses"],
+            serde_json::json!([
+                {"at_us": 3, "button": "left"},
+                {"at_us": 3, "button": "right"},
+            ])
+        );
+        let read: SandboxTimeline = serde_json::from_value(json).unwrap();
+        assert_eq!(read, timeline);
     }
 
     #[test]

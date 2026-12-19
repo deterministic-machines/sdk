@@ -45,6 +45,54 @@ pub struct BranchSandbox {
     pub event: u64,
 }
 
+/// `POST /api/sandboxes/{id}/branches`: `count` new sandboxes, each a
+/// branch at `at`, made together or not at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+pub struct BranchMany {
+    pub at: BranchSandbox,
+    pub count: u32,
+}
+
+impl BranchMany {
+    /// The most sandboxes one request makes; it makes at least one.
+    pub const MAX_COUNT: u32 = 64;
+}
+
+/// What `POST /api/sandboxes/{id}/branches` made: its sandboxes, in the
+/// order they were admitted.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+pub struct BranchBatch {
+    pub sandboxes: Vec<SandboxId>,
+}
+
+/// `GET /api/sandboxes/{id}/history`: the tree of branches it is in, from
+/// `root`, the sandbox none of them was branched from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+pub struct SandboxHistory {
+    pub root: SandboxId,
+    pub nodes: Vec<HistoryNode>,
+}
+
+/// A sandbox of a [`SandboxHistory`]. Without a run, it's an ancestor that
+/// can't be selected. Where it was branched from, the point that was asked
+/// for, and its recording's length are null when unknown.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+pub struct HistoryNode {
+    pub id: SandboxId,
+    pub run: Option<Run>,
+    pub branched_from: Option<BranchedFrom>,
+    pub requested: Option<BranchSandbox>,
+    pub length_us: Option<u64>,
+}
+
 impl Sandbox {
     /// The process started and a branch, if any, switched to live.
     pub fn is_live(&self) -> bool {
@@ -432,6 +480,7 @@ impl fmt::Display for SpecField {
 mod tests {
     use super::*;
     use crate::RunId;
+    use serde_json::json;
 
     #[test]
     fn only_a_spec_without_a_program_takes_commands() {
@@ -557,6 +606,7 @@ mod tests {
             branchable: false,
             outdated: false,
             version,
+            evaluation: None,
         };
         let mut sandbox = Sandbox {
             id: SandboxId::new(1),
@@ -594,6 +644,7 @@ mod tests {
                 branchable: false,
                 outdated,
                 version: 0,
+                evaluation: None,
             },
             branched_from: None,
         };
@@ -612,6 +663,47 @@ mod tests {
         assert_eq!(
             sandbox(RunState::Exited { code: 3 }, true, false).check_inspectable(),
             Ok(())
+        );
+    }
+
+    #[test]
+    fn many_branches_are_asked_for_as_one_point_and_a_count() {
+        let asked = BranchMany {
+            at: BranchSandbox {
+                thread: 7,
+                event: 10,
+            },
+            count: BranchMany::MAX_COUNT,
+        };
+        assert_eq!(
+            serde_json::to_value(asked).unwrap(),
+            json!({"at": {"thread": 7, "event": 10}, "count": 64})
+        );
+    }
+
+    #[test]
+    fn an_ancestor_without_a_run_has_only_its_id() {
+        let history: SandboxHistory = serde_json::from_value(json!({
+            "root": 1,
+            "nodes": [
+                {"id": 1, "run": null, "branched_from": null, "requested": null, "length_us": null},
+                {"id": 2},
+            ],
+        }))
+        .unwrap();
+        let ancestor = |id| HistoryNode {
+            id: SandboxId::new(id),
+            run: None,
+            branched_from: None,
+            requested: None,
+            length_us: None,
+        };
+        assert_eq!(
+            history,
+            SandboxHistory {
+                root: SandboxId::new(1),
+                nodes: vec![ancestor(1), ancestor(2)],
+            }
         );
     }
 }

@@ -9,7 +9,7 @@ import type {
 import type * as core from "./wasm/core.js";
 import { call, type CallOptions } from "./connection.ts";
 import { DvmError } from "./errors.ts";
-import { Sandbox } from "./sandbox.ts";
+import { Branch, Sandbox } from "./sandbox.ts";
 
 /** What the process wrote: raw bytes on stdout and stderr. */
 export interface Output {
@@ -110,6 +110,11 @@ export class SandboxPoint {
 
   async branch({ signal }: CallOptions = {}): Promise<Sandbox> {
     return Sandbox.wrap(await call(this.#handle.branch("[]", signal), signal));
+  }
+
+  /** `Sandbox.branchMany` at this point. */
+  async branchMany(count: number, { signal }: CallOptions = {}): Promise<Branch[]> {
+    return Branch.wrapAll(await call(this.#handle.branch_many(JSON.stringify([count]), signal), signal));
   }
 
   readFile(path: string, { signal }: CallOptions = {}): Promise<Uint8Array> {

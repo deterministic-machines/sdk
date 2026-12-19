@@ -53,6 +53,18 @@ export type Billing = { enabled: boolean, subscription: Subscription | null, pro
 export type BillingRedirect = { url: string, };
 
 /**
+ * What `POST /api/sandboxes/{id}/branches` made: its sandboxes, in the
+ * order they were admitted.
+ */
+export type BranchBatch = { sandboxes: Array<SandboxId>, };
+
+/**
+ * `POST /api/sandboxes/{id}/branches`: `count` new sandboxes, each a
+ * branch at `at`, made together or not at all.
+ */
+export type BranchMany = { at: BranchSandbox, count: number, };
+
+/**
  * `POST /api/sandboxes/{id}/branch`: the point of its recording a new
  * sandbox replays to, then runs live from.
  */
@@ -142,6 +154,15 @@ export type DecodedArgument = { arg: number, truncated?: boolean, } & ({ "path":
 
 export type DecodedValue = { "path": string } | { "strings": Array<string> } | { "address": string } | { "bytes": string };
 
+export type DesktopButton = "left" | "middle" | "right";
+
+/**
+ * A press of a button of the sandbox's desktop, a `press` line of a
+ * [`DESKTOP_SCRIPT`]'s stdin, at the first input mark by which the
+ * sandbox was written it; at most one of each button a mark.
+ */
+export type DesktopPress = { at_us: number, button: DesktopButton, };
+
 export type DirectoryEntry = { name: FileName, file: number, type: FileType, };
 
 export type DirectoryPage = { entries: Array<DirectoryEntry>, next: number | null, };
@@ -149,6 +170,14 @@ export type DirectoryPage = { entries: Array<DirectoryEntry>, next: number | nul
 export type DvmStop = { thread: number, process: number, operations: number, event: number, recording_ns: number | null, at: StopEvent, stats: { [key in string]: number }, };
 
 export type EnvironmentVariable = { name: string, value: string, };
+
+/**
+ * `PUT /api/sandboxes/{id}/evaluation`: its owner's verdict on an ended
+ * sandbox's task, by `label`, and why, if `detail` says. It's apart from
+ * how the sandbox ended: one that exited 1 may pass, one that exited 0
+ * may fail, and a stopped one may do either.
+ */
+export type Evaluation = { label: string, passed: boolean, detail?: string, };
 
 export type ExecEvent = { since_start_ns: number, thread: number, process: number, operations: number, event: number, argv: Array<string>, truncated?: boolean, };
 
@@ -202,6 +231,13 @@ export type FileType = "regular" | "directory" | "symlink" | "fifo" | "socket" |
 export type FilmPart = { film: SandboxFilm, offset: number, };
 
 /**
+ * A film's first `length` bytes, which are the film run `run`'s first
+ * too: what a reader has of that film it need not read again. A film
+ * run's bytes, once kept, are never others.
+ */
+export type FilmPrefix = { run: RunId, length: number, };
+
+/**
  * A film's record (`FILM_FORMAT`), its header; its bytes are its pages',
  * one zstd frame, as dvm gave them. The screen's file at the point `event`
  * of its thread, at `recording_ns`, is `size` bytes long (none: no file
@@ -221,6 +257,13 @@ export type FormCheck = { "kind": "valid", draft: SandboxDraft, command_line: st
  * A field of the new-sandbox form.
  */
 export type FormField = "name" | "image" | "entrypoint" | "command" | "environment" | "cpus" | "memory" | "seed" | "network";
+
+/**
+ * A sandbox of a [`SandboxHistory`]. Without a run, it's an ancestor that
+ * can't be selected. Where it was branched from, the point that was asked
+ * for, and its recording's length are null when unknown.
+ */
+export type HistoryNode = { id: SandboxId, run: Run | null, branched_from: BranchedFrom | null, requested: BranchSandbox | null, length_us: number | null, };
 
 /**
  * A Docker image reference, as `docker run` takes it: `alpine`,
@@ -339,7 +382,11 @@ export type PythonFrame = { function: string, file: string, line?: number, };
  */
 export type QueueReason = "no_runners" | "busy" | "too_big" | "refused";
 
-export type Run = { id: RunId, state: RunState, runner: string | null, created_at: Timestamp, started_at: Timestamp | null, ended_at: Timestamp | null, has_timeline: boolean, inspectable: boolean, branchable: boolean, outdated: boolean, version: number, };
+export type Run = { id: RunId, state: RunState, runner: string | null, created_at: Timestamp, started_at: Timestamp | null, ended_at: Timestamp | null, has_timeline: boolean, inspectable: boolean, branchable: boolean, outdated: boolean, version: number,
+/**
+ * Its owner's verdict on its task, if they gave one once it ended.
+ */
+evaluation?: Evaluation, };
 
 export type RunAction = "pause" | "resume" | "stop";
 
@@ -374,10 +421,10 @@ export type SandboxExited = { code: number, };
 /**
  * A sandbox's film, made once by replaying its recording while following
  * its screen's file, and kept: where it is, in its `format`, and how long
- * it is so far. A branch's starts with its parent's up to its cut. Made
- * again, it's another `run`'s, and starts anew.
+ * it is so far. A branch's may start with its parent's up to its cut, its
+ * `prefix`. Made again, it's another `run`'s, and starts anew.
  */
-export type SandboxFilm = { replayed_ns?: number, run: RunId | null, screen: SandboxScreen | null, state: FilmState, format: number, length: number, };
+export type SandboxFilm = { replayed_ns?: number, run: RunId | null, screen: SandboxScreen | null, state: FilmState, format: number, length: number, prefix?: FilmPrefix, };
 
 /**
  * The new-sandbox form as a person types it: the text a draft is read
@@ -401,6 +448,12 @@ environment: Array<EnvironmentVariable>, cpus: number, memory_mib: number,
  * A whole number, as typed.
  */
 seed: string, };
+
+/**
+ * `GET /api/sandboxes/{id}/history`: the tree of branches it is in, from
+ * `root`, the sandbox none of them was branched from.
+ */
+export type SandboxHistory = { root: SandboxId, nodes: Array<HistoryNode>, };
 
 export type SandboxId = number;
 
@@ -453,7 +506,7 @@ export type SandboxStarted = { pid: number, argv: Array<string>, };
 
 export type SandboxStdin = { close?: boolean, };
 
-export type SandboxTimeline = { length_us: number, bucket_us: number, threads: Array<ThreadLane>, left_out: LeftOutThreads, output: Array<OutputMark>, input: Array<InputMark>, execs: Array<ExecEvent>, log_bytes?: number, log_parts?: LogParts, cores?: CoreTimeline, };
+export type SandboxTimeline = { length_us: number, bucket_us: number, threads: Array<ThreadLane>, left_out: LeftOutThreads, output: Array<OutputMark>, input: Array<InputMark>, execs: Array<ExecEvent>, log_bytes?: number, log_parts?: LogParts, cores?: CoreTimeline, desktop_presses?: Array<DesktopPress>, };
 
 export type SandboxWrite = { path: string, mode?: number | null, last?: boolean, };
 
@@ -569,3 +622,4 @@ export type WatchPoints = Array<WatchPoint>;
 export type WatchedEvent = { sequence: number, thread: number, process: number, operations: number, event: number, recording_ns: number | null, at: StopEvent, };
 
 export type WatchedEvents = { events: Array<WatchedEvent>, truncated: boolean, total: number, };
+export const DESKTOP_SCRIPT = "dvm-desktop </dev/null && exec /.dvm/desktop-input";

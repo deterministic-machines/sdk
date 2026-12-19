@@ -52,6 +52,7 @@ enum Reply {
     Frame(String, Vec<u8>),
     Output(Option<i32>, Vec<u8>, Vec<u8>),
     Sandbox(Box<sdk::Sandbox>),
+    Branches(Vec<sdk::Branch>),
     Service(sdk::Service),
     Command(sdk::Command),
     Point(Box<sdk::SandboxPoint>),
@@ -88,6 +89,33 @@ fn watches(items: Vec<Value>) -> Result<Vec<WatchPoint>> {
             })
         })
         .collect()
+}
+
+/// A branch, until `ready` or `stop` takes it.
+pub struct PendingBranch {
+    id: SandboxId,
+    branch: std::sync::Mutex<Option<sdk::Branch>>,
+}
+
+impl From<sdk::Branch> for PendingBranch {
+    fn from(branch: sdk::Branch) -> Self {
+        Self {
+            id: branch.id(),
+            branch: std::sync::Mutex::new(Some(branch)),
+        }
+    }
+}
+
+impl PendingBranch {
+    fn take(&self) -> Option<sdk::Branch> {
+        self.branch.lock().unwrap().take()
+    }
+
+    fn taken(&self) -> Error {
+        Error::Conflict {
+            reason: format!("ready() or stop() already took branch {}", self.id),
+        }
+    }
 }
 
 fn client(url: String, key: Option<String>) -> sdk::Client {
@@ -127,8 +155,11 @@ expose! { Client(sdk::Client) as c {
     check_form(form:SandboxForm) => json(c.check_form(&form).await?),
     enqueue(draft:SandboxDraft) => json(c.enqueue(&draft).await?),
     branch_sandbox(id:SandboxId,at:BranchSandbox) => json(c.branch_sandbox(id,&at).await?),
+    branch_many(id:SandboxId,request:BranchMany) => json(c.branch_many(id,&request).await?),
+    sandbox_history(id:SandboxId) => json(c.sandbox_history(id).await?),
     delete_sandbox(id:SandboxId) => json(c.delete_sandbox(id).await?),
     set_network(id:SandboxId,network:SandboxNetwork) => json(c.set_network(id,&network).await?),
+    set_evaluation(id:SandboxId,evaluation:Evaluation) => json(c.set_evaluation(id,&evaluation).await?),
     act(id:SandboxId,action:RunAction) => json(c.act(id,action).await?),
     stats(id:SandboxId) => json(c.stats(id).await?),
     timeline(id:SandboxId) => json(c.timeline(id).await?),
@@ -152,6 +183,7 @@ expose! { Client(sdk::Client) as c {
     download_changes(id:SandboxId,export:RunId) => Ok(Reply::Bytes(c.download_changes(id,export).await?)),
     make_film(id:SandboxId) => json(c.make_film(id).await?),
     film(id:SandboxId,offset:Option<u64>) => frame(c.film(id,offset).await?),
+    film_header(id:SandboxId) => frame(c.film_header(id).await?),
     stop_screen(id:SandboxId,stop:u64) => match c.stop_screen(id,stop).await? { Some(f)=>frame(f),None=>json(()) },
     live_screen(id:SandboxId,after:Option<u64>) => frame(c.live_screen(id,after).await?),
 }}
@@ -167,6 +199,9 @@ expose! { SandboxHandle(sdk::Sandbox) as s {
     wait() => json(s.wait().await?),
     set_network(network:SandboxNetwork) => { s.set_network(&network).await?; json(s.spec()) },
     branch(thread:u64,event:u64) => Ok(Reply::Sandbox(Box::new(s.branch(thread,event).await?))),
+    branch_many(thread:u64,event:u64,count:u32) => Ok(Reply::Branches(s.branch_many(thread,event,count).await?)),
+    history() => json(s.history().await?),
+    set_evaluation(evaluation:Evaluation) => json(s.set_evaluation(&evaluation).await?),
     seek(target:SeekTarget,watch:Vec<Value>) => Ok(Reply::Point(Box::new(s.seek(target).watches(watches(watch)?).await?))),
     output() => {let output=s.output().await?; Ok(Reply::Output(None,output.stdout.into_bytes(),output.stderr.into_bytes()))},
     start(run:SandboxRun) [stdin] => Ok(Reply::Command(s.start_request(run,stdin).await?)),
@@ -193,10 +228,17 @@ expose! { Point(sdk::SandboxPoint) as p {
     info() => json(p.snapshot()),
     step(watch:Vec<Value>) => match p.step().watches(watches(watch)?).await? { Some(point)=>Ok(Reply::Point(Box::new(point))), None=>json(()) },
     branch() => Ok(Reply::Sandbox(Box::new(p.branch().await?))),
+    branch_many(count:u32) => Ok(Reply::Branches(p.branch_many(count).await?)),
     read_file(path:String) => Ok(Reply::Bytes(p.read_file(path).await?)),
     file_changes(path:String) => Ok(Reply::Bytes(p.file_changes(path).await?)),
     list_dir(path:String) => json(p.list_dir(path).await?),
     stat(path:String,follow:bool) => json(p.stat(path).follow_symlinks(follow).await?),
+}}
+
+expose! { BranchHandle(PendingBranch) as b {
+    info() => json(b.id),
+    ready() => Ok(Reply::Sandbox(Box::new(b.take().ok_or_else(|| b.taken())?.ready().await?))),
+    stop() => match b.take() { Some(branch)=>json(branch.stop().await?), None=>json(()) },
 }}
 
 expose! { Command(sdk::Command) as cmd {

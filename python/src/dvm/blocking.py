@@ -17,7 +17,7 @@ from dvm.point import (
     StopEvent,
 )
 from dvm.run_state import RunState
-from dvm.sandbox import AsyncSandbox, AsyncService, BranchedFrom
+from dvm.sandbox import AsyncBranch, AsyncSandbox, AsyncService, BranchedFrom
 from dvm.sandbox_session import AsyncCommand, CommandResult
 
 T = TypeVar("T")
@@ -211,6 +211,20 @@ class Sandbox(_Commands):
         """:meth:`AsyncSandbox.branch`."""
         return Sandbox(_run(self._sandbox.branch(thread, event)))
 
+    def branch_many(self, thread: int, event: int, count: int) -> list[Branch]:
+        """:meth:`AsyncSandbox.branch_many`."""
+        return [Branch(branch) for branch in _run(self._sandbox.branch_many(thread, event, count))]
+
+    def history(self) -> dict[str, Any]:
+        """:meth:`AsyncSandbox.history`."""
+        return _run(self._sandbox.history())
+
+    def set_evaluation(
+        self, label: str, passed: bool, *, detail: Optional[str] = None
+    ) -> dict[str, Any]:
+        """:meth:`AsyncSandbox.set_evaluation`."""
+        return _run(self._sandbox.set_evaluation(label, passed, detail=detail))
+
     def close(self) -> None:
         _run(self._sandbox.close())
 
@@ -264,6 +278,10 @@ class SandboxPoint:
         """:meth:`Sandbox.branch` at this point."""
         return Sandbox(_run(self._point.branch()))
 
+    def branch_many(self, count: int) -> list[Branch]:
+        """:meth:`Sandbox.branch_many` at this point."""
+        return [Branch(branch) for branch in _run(self._point.branch_many(count))]
+
     def read_file(self, path: str) -> bytes:
         return _run(self._point.read_file(path))
 
@@ -276,6 +294,23 @@ class SandboxPoint:
 
     def stat(self, path: str, *, follow_symlinks: bool = True) -> FileStat:
         return _run(self._point.stat(path, follow_symlinks=follow_symlinks))
+
+
+class Branch:
+    """One of :meth:`Sandbox.branch_many`'s sandboxes, until it runs live
+    (:class:`AsyncBranch`)."""
+
+    def __init__(self, branch: AsyncBranch) -> None:
+        self._branch = branch
+        self.id = branch.id
+
+    def ready(self) -> Sandbox:
+        """:meth:`AsyncBranch.ready`."""
+        return Sandbox(_run(self._branch.ready()))
+
+    def stop(self) -> None:
+        """:meth:`AsyncBranch.stop`."""
+        _run(self._branch.stop())
 
 
 class Command:

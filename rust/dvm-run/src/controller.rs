@@ -3,6 +3,7 @@ use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use reqwest::Method;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
+use crate::client::Query;
 use crate::{Controller, Error, Result};
 
 #[derive(Serialize, Deserialize)]
@@ -138,6 +139,20 @@ impl Controller {
         )
         .await
     }
+    /// Not retried once it may have reached dvm.run: a lost answer can
+    /// hide a batch it made.
+    pub async fn branch_many(&self, id: SandboxId, request: &BranchMany) -> Result<BranchBatch> {
+        self.json(
+            Method::POST,
+            &format!("/sandboxes/{id}/branches"),
+            &[],
+            Some(request),
+        )
+        .await
+    }
+    pub async fn sandbox_history(&self, id: SandboxId) -> Result<SandboxHistory> {
+        self.get(&format!("/sandboxes/{id}/history")).await
+    }
     pub async fn delete_sandbox(&self, id: SandboxId) -> Result<()> {
         self.json(
             Method::DELETE,
@@ -153,6 +168,16 @@ impl Controller {
             &format!("/sandboxes/{id}/network"),
             &[],
             Some(network),
+        )
+        .await
+    }
+    /// Replaces its owner's evaluation of the ended sandbox `id`.
+    pub async fn set_evaluation(&self, id: SandboxId, evaluation: &Evaluation) -> Result<Run> {
+        self.json(
+            Method::PUT,
+            &format!("/sandboxes/{id}/evaluation"),
+            &[],
+            Some(evaluation),
         )
         .await
     }
@@ -345,12 +370,17 @@ impl Controller {
         self.post(&format!("/sandboxes/{id}/film")).await
     }
     pub async fn film(&self, id: SandboxId, offset: Option<u64>) -> Result<Frame<FilmPart>> {
+        self.film_frame(id, &optional("offset", offset)).await
+    }
+    /// What `film(id, None)` says of the film, without its bytes: a
+    /// controller that predates the ask answers as `film(id, None)` does.
+    pub async fn film_header(&self, id: SandboxId) -> Result<Frame<FilmPart>> {
+        self.film_frame(id, &[("header", "true".to_owned())]).await
+    }
+    async fn film_frame(&self, id: SandboxId, query: Query<'_>) -> Result<Frame<FilmPart>> {
         frame(
             &self
-                .get_bytes(
-                    &format!("/sandboxes/{id}/film"),
-                    &optional("offset", offset),
-                )
+                .get_bytes(&format!("/sandboxes/{id}/film"), query)
                 .await?,
         )
     }

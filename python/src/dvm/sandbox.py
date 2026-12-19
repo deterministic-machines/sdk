@@ -230,11 +230,37 @@ class AsyncSandbox(_Commands):
         )
 
     async def branch(self, thread: int, event: int) -> AsyncSandbox:
-        """A new sandbox, once it runs live, that replays this ended one to
-        the first quiet moment at or after ``thread``'s ``event``, then runs
+        """A new sandbox, once it runs live, that replays this one to the
+        first quiet moment at or after ``thread``'s ``event``, then runs
         live, recorded, with the same spec. Its :attr:`branched_from` says
-        where the switch landed."""
+        where the switch landed. This one may have ended, or, on a release
+        that records live, still be running: its run says if it's
+        ``branchable``."""
         return await self._wrap(await call(self._handle.branch, thread, event))
+
+    async def branch_many(self, thread: int, event: int, count: int) -> list[AsyncBranch]:
+        """``count`` new sandboxes, each as :meth:`branch` makes one, made
+        together or not at all: an :class:`AsyncBranch` each, in the order
+        dvm.run admitted them, once it has. Each runs live as soon as a
+        runner has room for it, so one can be used before the others start."""
+        return await AsyncBranch._wrap_all(
+            await call(self._handle.branch_many, thread, event, count)
+        )
+
+    async def history(self) -> dict[str, Any]:
+        """The tree of branches it is in, as dvm.run gives it: its ``root``
+        and ``nodes``."""
+        return await call(self._handle.history)
+
+    async def set_evaluation(
+        self, label: str, passed: bool, *, detail: Optional[str] = None
+    ) -> dict[str, Any]:
+        """Its run, with its owner's verdict on its task in place of any
+        before: whether it ``passed``, by ``label``, and why, if ``detail``
+        says. It must have ended. dvm.run never evaluates one itself, and a
+        branch starts without its parent's evaluation."""
+        evaluation = {"label": label, "passed": passed, "detail": detail}
+        return await call(self._handle.set_evaluation, evaluation)
 
     async def close(self) -> None:
         """Release the handle without stopping the sandbox."""
@@ -249,6 +275,31 @@ class AsyncSandbox(_Commands):
                 await self.stop()
         finally:
             await self.close()
+
+
+class AsyncBranch:
+    """One of :meth:`AsyncSandbox.branch_many`'s sandboxes, until it runs
+    live. One that :meth:`ready` never takes is stopped by :meth:`stop`, or
+    once it's garbage collected."""
+
+    def __init__(self, handle, sandbox_id: int) -> None:
+        self._handle = handle
+        self.id = sandbox_id
+
+    @classmethod
+    async def _wrap_all(cls, handles) -> list[AsyncBranch]:
+        return [cls(handle, await call(handle.info)) for handle in handles]
+
+    async def ready(self) -> AsyncSandbox:
+        """The sandbox once it runs live, as :meth:`AsyncSandbox.branch`
+        returns one, or why it never will. It takes the branch: cancelling
+        it, or a failure, stops it."""
+        return await AsyncSandbox._wrap(await call(self._handle.ready))
+
+    async def stop(self) -> None:
+        """Stops it, unless :meth:`ready` took it, and waits until it has
+        ended."""
+        await call(self._handle.stop)
 
 
 def _network(network: Optional[str], allow: Optional[Sequence[str]]) -> dict[str, Any]:

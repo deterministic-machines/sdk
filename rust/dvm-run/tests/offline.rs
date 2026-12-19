@@ -37,6 +37,7 @@ fn run(state: RunState) -> Run {
         branchable: false,
         outdated: false,
         version: 1,
+        evaluation: None,
     }
 }
 
@@ -528,6 +529,261 @@ async fn a_branch_is_answered_once_it_switched_to_live_and_a_refusal_keeps_its_r
     );
 }
 
+#[tokio::test]
+async fn many_branches_are_one_request_never_retried_and_a_history_reads_as_sent() {
+    use dvm_run::api::{BranchBatch, BranchMany};
+    use serde_json::{Value, json};
+    use std::sync::Mutex;
+
+    let bodies = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let recorded = bodies.clone();
+    let history = json!({
+        "root": 1,
+        "nodes": [
+            {"id": 1, "run": null, "branched_from": null, "requested": null, "length_us": null},
+            {
+                "id": 3,
+                "run": run(RunState::Exited { code: 0 }),
+                "branched_from": from(12, Some(900)),
+                "requested": {"thread": 7, "event": 10},
+                "length_us": 1500,
+            },
+        ],
+    });
+    let served = history.clone();
+    let router = Router::new()
+        .route(
+            "/api/sandboxes/1",
+            get(|| async { sandbox(RunState::Exited { code: 0 }) }),
+        )
+        .route(
+            "/api/sandboxes/1/points/seek",
+            post(|| async { Json(sample_stop(7, 11, 500, "openat")) }),
+        )
+        .route(
+            "/api/sandboxes/1/branches",
+            post(move |Json(body): Json<Value>| {
+                let mut bodies = recorded.lock().unwrap();
+                bodies.push(body);
+                let answer = match bodies.len() {
+                    1 => Err(StatusCode::BAD_GATEWAY),
+                    _ => Ok((StatusCode::CREATED, Json(json!({"sandboxes": [6, 5]})))),
+                };
+                async move { answer }
+            }),
+        )
+        .route(
+            "/api/sandboxes/1/history",
+            get(move || {
+                let served = served.clone();
+                async move { Json(served) }
+            }),
+        )
+        .route(
+            "/api/sandboxes/{id}/stop",
+            post(|| async { Json(run(RunState::Stopped)) }),
+        );
+    let client = controller(router).await;
+    let parent = SandboxId::new(1);
+    let at = BranchSandbox {
+        thread: 7,
+        event: 10,
+    };
+    assert!(matches!(
+        client
+            .branch_many(parent, &BranchMany { at, count: 2 })
+            .await,
+        Err(Error::Refused { status: 502, .. })
+    ));
+    assert_eq!(bodies.lock().unwrap().len(), 1);
+    assert_eq!(
+        client
+            .branch_many(parent, &BranchMany { at, count: 2 })
+            .await
+            .unwrap(),
+        BranchBatch {
+            sandboxes: vec![SandboxId::new(6), SandboxId::new(5)]
+        }
+    );
+
+    let ids = |branches: Vec<dvm_run::Branch>| {
+        branches
+            .iter()
+            .map(|branch| branch.id().get())
+            .collect::<Vec<_>>()
+    };
+    let parent = client.connect_sandbox(parent).await.unwrap();
+    assert_eq!(ids(parent.branch_many(7, 10, 2).await.unwrap()), [6, 5]);
+    let point = parent.seek_event(7, 11).await.unwrap();
+    assert_eq!(ids(point.branch_many(2).await.unwrap()), [6, 5]);
+    let asked = |event: u64| json!({"at": {"thread": 7, "event": event}, "count": 2});
+    assert_eq!(
+        *bodies.lock().unwrap(),
+        [asked(10), asked(10), asked(10), asked(11)]
+    );
+
+    let read = parent.history().await.unwrap();
+    assert_eq!(
+        read,
+        client.sandbox_history(SandboxId::new(1)).await.unwrap()
+    );
+    assert_eq!(read.root, SandboxId::new(1));
+    assert!(read.nodes[0].run.is_none());
+    assert_eq!(serde_json::to_value(&read).unwrap(), history);
+}
+
+/// A parent, 1, branched into 5, live and taking commands, its inherited
+/// input 123 bytes long; 7, failing as it replays; 8, whose answer isn't a
+/// sandbox; and any other, queued for good, each wait for it on `waiting`.
+/// The id of each stop asked for goes on `stops`, and the offset and
+/// request id of each command sent to 5 on `commands`.
+fn branching(
+    children: &'static [i64],
+    stops: tokio::sync::mpsc::UnboundedSender<i64>,
+    waiting: tokio::sync::mpsc::UnboundedSender<i64>,
+    commands: tokio::sync::mpsc::UnboundedSender<(u64, u64)>,
+) -> Router {
+    use axum::body::Bytes;
+    use axum::extract::{Path, Query};
+    use axum::response::IntoResponse;
+    use dvm_run::api::{FrameDecoder, SandboxInput, SandboxInputState, SandboxRequest};
+
+    let child = |id: i64, state: RunState, version: u64, recording_ns: Option<u64>| {
+        let mut child = branch(id, state, version, from(10, recording_ns));
+        if id == 5 {
+            let draft = SandboxDraft {
+                image: "alpine:3.20".to_owned(),
+                ..SandboxDraft::default()
+            };
+            child.0.spec = SandboxSpec::try_from(draft).unwrap();
+        }
+        child.into_response()
+    };
+    Router::new()
+        .route(
+            "/api/sandboxes/1/branches",
+            post(move || async move {
+                (
+                    StatusCode::CREATED,
+                    Json(serde_json::json!({ "sandboxes": children })),
+                )
+            }),
+        )
+        .route(
+            "/api/sandboxes/{id}",
+            get(
+                move |Path(id): Path<i64>, Query(query): Query<HashMap<String, String>>| {
+                    let waiting = waiting.clone();
+                    async move {
+                        let polled = query.contains_key("newer_than");
+                        let failed = RunState::Failed {
+                            reason: "the replay diverged".to_owned(),
+                        };
+                        match (id, polled) {
+                            (1, _) => sandbox(RunState::Exited { code: 0 }).into_response(),
+                            (5, _) => child(5, RunState::Running, 2, Some(900)),
+                            (7, false) => child(7, RunState::Running, 1, None),
+                            (7, true) => child(7, failed, 2, None),
+                            (8, _) => "not a sandbox".into_response(),
+                            (id, false) => child(id, RunState::Queued, 1, None),
+                            (id, true) => {
+                                waiting.send(id).unwrap();
+                                std::future::pending().await
+                            }
+                        }
+                    }
+                },
+            ),
+        )
+        .route(
+            "/api/sandboxes/{id}/stop",
+            post(move |Path(id): Path<i64>| {
+                stops.send(id).unwrap();
+                async { Json(run(RunState::Stopped)) }
+            }),
+        )
+        .route(
+            "/api/sandboxes/5/input",
+            post(move |Query(input): Query<SandboxInput>, body: Bytes| {
+                if !body.is_empty() {
+                    let mut decoder = FrameDecoder::default();
+                    decoder.push(&body);
+                    let request = decoder.next_frame::<SandboxRequest>().unwrap().unwrap();
+                    commands.send((input.offset, request.header.id)).unwrap();
+                }
+                let length = 123 + body.len() as u64;
+                async move { Json(SandboxInputState { length }) }
+            }),
+        )
+        .route(
+            "/api/sandboxes/5/output",
+            get(std::future::pending::<Vec<u8>>),
+        )
+}
+
+#[tokio::test]
+async fn each_of_many_branches_runs_live_on_its_own_or_says_why_not() {
+    use tokio::sync::mpsc::unbounded_channel;
+
+    let (stops, mut stopped) = unbounded_channel();
+    let (waiting, mut waits) = unbounded_channel();
+    let (commands, mut sent) = unbounded_channel();
+    let client = controller(branching(&[5, 6, 7, 8], stops, waiting, commands)).await;
+    let parent = client.connect_sandbox(SandboxId::new(1)).await.unwrap();
+    let [five, six, seven, eight]: [dvm_run::Branch; 4] = parent
+        .branch_many(7, 10, 4)
+        .await
+        .unwrap()
+        .try_into()
+        .unwrap();
+
+    let six = tokio::spawn(six.ready());
+    assert_eq!(waits.recv().await, Some(6));
+    let five = five.ready().await.unwrap();
+    assert_eq!(five.branched_from(), Some(from(10, Some(900))));
+    let command = tokio::spawn(five.start("echo").into_future());
+    assert_eq!(sent.recv().await, Some((123, 123)));
+    command.abort();
+    drop(five);
+
+    assert!(matches!(
+        seven.ready().await,
+        Err(Error::SandboxFailed { sandbox, reason })
+            if sandbox == SandboxId::new(7) && reason == "the replay diverged"
+    ));
+    assert!(matches!(eight.ready().await, Err(Error::Unexpected(_))));
+    assert!(!six.is_finished());
+    six.abort();
+
+    let mut given_up = Vec::new();
+    for _ in 0..3 {
+        given_up.extend(stopped.recv().await);
+    }
+    given_up.sort();
+    assert_eq!(given_up, [6, 7, 8]);
+}
+
+#[tokio::test]
+async fn a_branch_stopped_or_dropped_before_its_ready_is_stopped_once() {
+    use tokio::sync::mpsc::unbounded_channel;
+
+    let (stops, mut stopped) = unbounded_channel();
+    let (waiting, _waits) = unbounded_channel();
+    let (commands, _sent) = unbounded_channel();
+    let client = controller(branching(&[6, 9], stops, waiting, commands)).await;
+    let parent = client.connect_sandbox(SandboxId::new(1)).await.unwrap();
+    let [six, nine]: [dvm_run::Branch; 2] = parent
+        .branch_many(7, 10, 2)
+        .await
+        .unwrap()
+        .try_into()
+        .unwrap();
+    nine.stop().await.unwrap();
+    assert_eq!(stopped.try_recv(), Ok(9));
+    drop(six);
+    assert_eq!(stopped.recv().await, Some(6));
+}
+
 #[tokio::test(start_paused = true)]
 async fn idempotent_calls_retry_transient_transport_body_and_gateway_errors() {
     use axum::body::Body;
@@ -904,4 +1160,104 @@ async fn a_files_changes_are_asked_for_followed_as_theyre_made_then_downloaded()
         }
         other => panic!("{other:?}"),
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_evaluation_is_put_as_given_retried_and_kept_apart_from_the_exit_code() {
+    use axum::routing::put;
+    use dvm_run::api::Evaluation;
+    use serde_json::{Value, json};
+    use std::sync::Mutex;
+
+    let passed = Evaluation {
+        label: "tests".to_owned(),
+        passed: true,
+        detail: None,
+    };
+    let failed = Evaluation {
+        passed: false,
+        detail: Some("2 failed\n\ttest_io".to_owned()),
+        ..passed.clone()
+    };
+    let exited = || RunState::Exited { code: 1 };
+    let shown = passed.clone();
+    let bodies = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let recorded = bodies.clone();
+    let router = Router::new()
+        .route(
+            "/api/sandboxes/1",
+            get(move || {
+                let mut sandbox = sandbox(exited());
+                sandbox.0.run.evaluation = Some(shown.clone());
+                async move { sandbox }
+            }),
+        )
+        .route(
+            "/api/sandboxes/1/evaluation",
+            put(move |Json(body): Json<Value>| {
+                let mut bodies = recorded.lock().unwrap();
+                bodies.push(body.clone());
+                let answer = match bodies.len() {
+                    1 => Err(StatusCode::BAD_GATEWAY),
+                    _ => Ok(Json(Run {
+                        evaluation: Some(serde_json::from_value(body).unwrap()),
+                        ..run(exited())
+                    })),
+                };
+                async move { answer }
+            }),
+        );
+    let client = controller(router).await;
+
+    let set = client
+        .set_evaluation(SandboxId::new(1), &passed)
+        .await
+        .unwrap();
+    assert_eq!((set.state, set.evaluation), (exited(), Some(passed)));
+
+    let sandbox = client.connect_sandbox(SandboxId::new(1)).await.unwrap();
+    assert_eq!(sandbox.wait().await.unwrap(), 1);
+    let set = sandbox.set_evaluation(&failed).await.unwrap();
+    assert_eq!((set.state, set.evaluation), (exited(), Some(failed)));
+
+    let given = json!({"label": "tests", "passed": true});
+    let detailed = json!({"label": "tests", "passed": false, "detail": "2 failed\n\ttest_io"});
+    assert_eq!(*bodies.lock().unwrap(), [given.clone(), given, detailed]);
+}
+
+#[tokio::test]
+async fn a_films_header_is_asked_alone_and_its_frame_kept_as_answered() {
+    use axum::extract::Query;
+    use dvm_run::api::{FilmPart, FilmState, SandboxFilm, encode_frame};
+    use std::sync::Mutex;
+
+    let part = FilmPart {
+        film: SandboxFilm {
+            replayed_ns: None,
+            run: Some(RunId::new(9)),
+            screen: None,
+            state: FilmState::Complete,
+            format: 1,
+            length: 3,
+            prefix: None,
+        },
+        offset: 0,
+    };
+    let frame = encode_frame(&part, b"old");
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    let router = Router::new().route(
+        "/api/sandboxes/1/film",
+        get(move |Query(query): Query<Vec<(String, String)>>| {
+            seen.lock().unwrap().push(query);
+            let frame = frame.clone();
+            async move { frame }
+        }),
+    );
+    let client = controller(router).await;
+
+    let answer = client.film_header(SandboxId::new(1)).await.unwrap();
+    assert_eq!((answer.header, answer.payload), (part, b"old".to_vec()));
+    let header = vec![("header".to_owned(), "true".to_owned())];
+    assert_eq!(*asked.lock().unwrap(), [header]);
 }

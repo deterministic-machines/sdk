@@ -148,6 +148,7 @@ fn api_run(state: RunState) -> Run {
         branchable: false,
         outdated: false,
         version: 1,
+        evaluation: None,
     }
 }
 async fn sandbox(State(streams): State<Streams>) -> Json<dvm_run::api::Sandbox> {

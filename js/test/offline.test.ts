@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { test } from "node:test";
-import { Client, ConflictError } from "../src/index.ts";
+import { Client, ConflictError, encodeFrame } from "../src/index.ts";
 
 test("the Wasm client preserves bytes, refusal details and the live event stream", async (t) => {
   const server = createServer((request, response) => {
@@ -44,4 +44,27 @@ test("the Wasm client preserves bytes, refusal details and the live event stream
   const cancelled = AbortSignal.abort(new Error("closed"));
   assert.equal((await client.events(7, cancelled).next()).done, true);
   await assert.rejects(client.fileContents(7, undefined, 1, cancelled), cancelled.reason);
+});
+
+test("a film's header is asked alone and its frame kept as answered", async (t) => {
+  const part = {
+    film: { run: 9, screen: null, state: { kind: "complete" }, format: 1, length: 3 },
+    offset: 0,
+  };
+  const asked: (string | undefined)[] = [];
+  const server = createServer((request, response) => {
+    asked.push(request.url);
+    response.end(encodeFrame(part, Uint8Array.of(1, 2, 3)));
+  });
+  server.listen(0, "127.0.0.1");
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const client = await Client.open({ apiUrl: `http://127.0.0.1:${address.port}`, apiKey: "dvm_test" });
+  assert.deepEqual(await client.filmHeader(7), { part, bytes: Uint8Array.of(1, 2, 3) });
+  assert.deepEqual(asked, ["/api/sandboxes/7/film?header=true"]);
 });

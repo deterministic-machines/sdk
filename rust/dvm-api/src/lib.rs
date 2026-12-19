@@ -31,12 +31,12 @@ pub use inspection::{
 pub use playback::*;
 pub use protocol::*;
 pub use run::{
-    ByteChunk, InvalidRunAction, OutputStream, Run, RunAction, RunId, RunOutput, RunState,
-    SandboxId,
+    ByteChunk, Evaluation, InvalidRunAction, OutputStream, Run, RunAction, RunId, RunOutput,
+    RunState, SandboxId,
 };
 pub use sandbox::{
-    BranchSandbox, BranchedFrom, EnvironmentVariable, Sandbox, SandboxDraft, SandboxSpec,
-    SandboxesPage, SpecError, SpecField,
+    BranchBatch, BranchMany, BranchSandbox, BranchedFrom, EnvironmentVariable, HistoryNode,
+    Sandbox, SandboxDraft, SandboxHistory, SandboxSpec, SandboxesPage, SpecError, SpecField,
 };
 pub use sandbox_network::SandboxNetwork;
 pub use timestamp::Timestamp;
@@ -75,6 +75,7 @@ pub fn export_typescript(config: &ts_rs::Config) -> Result<(), ts_rs::ExportErro
     FilmState::export_all(config)?;
     FormCheck::export_all(config)?;
     FormField::export_all(config)?;
+    HistoryNode::export_all(config)?;
     InputMark::export_all(config)?;
     InspectionSnapshot::export_all(config)?;
     InspectionSnapshots::export_all(config)?;
@@ -95,6 +96,7 @@ pub fn export_typescript(config: &ts_rs::Config) -> Result<(), ts_rs::ExportErro
     SandboxCall::export_all(config)?;
     SandboxFilm::export_all(config)?;
     SandboxForm::export_all(config)?;
+    SandboxHistory::export_all(config)?;
     SandboxInspection::export_all(config)?;
     SandboxScreen::export_all(config)?;
     SandboxTimeline::export_all(config)?;
@@ -117,6 +119,8 @@ pub fn export_typescript(config: &ts_rs::Config) -> Result<(), ts_rs::ExportErro
     WatchedEvents::export_all(config)?;
     ApiError::export_all(config)?;
     ApiKey::export_all(config)?;
+    BranchBatch::export_all(config)?;
+    BranchMany::export_all(config)?;
     BranchSandbox::export_all(config)?;
     ByteChunk::export_all(config)?;
     Capacity::export_all(config)?;
@@ -126,6 +130,7 @@ pub fn export_typescript(config: &ts_rs::Config) -> Result<(), ts_rs::ExportErro
     DecodedValue::export_all(config)?;
     DvmStop::export_all(config)?;
     EnvironmentVariable::export_all(config)?;
+    Evaluation::export_all(config)?;
     FileChangesExport::export_all(config)?;
     FileChangesRequest::export_all(config)?;
     FileName::export_all(config)?;
@@ -178,6 +183,11 @@ mod typescript_tests {
             "export type DvmStop = ",
             "export type FileStatus = ",
             "export type ApiError = ",
+            "export type BranchMany = { at: BranchSandbox, count: number, };",
+            "export type BranchBatch = { sandboxes: Array<SandboxId>, };",
+            "export type SandboxHistory = { root: SandboxId, nodes: Array<HistoryNode>, };",
+            "export type HistoryNode = { id: SandboxId, run: Run | null, branched_from: BranchedFrom | null, requested: BranchSandbox | null, length_us: number | null, };",
+            "export type Evaluation = { label: string, passed: boolean, detail?: string, };",
             "export type Me = ",
             "export type SandboxRequest = ",
             "export type SandboxAnswer = ",
@@ -191,6 +201,7 @@ mod typescript_tests {
             ("SandboxStdin", &["close"][..]),
             ("SandboxWrite", &["mode", "last"][..]),
             ("SandboxAnswer", &["id"][..]),
+            ("Run", &["evaluation"][..]),
         ] {
             let declaration = written
                 .split_once(&format!("export type {name} = "))

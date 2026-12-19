@@ -121,13 +121,42 @@ cleanup to finish.
   `size`, and a write's `data`). Idle backend
   resources are released automatically and restored transparently on the
   next query. API types are in `dvm_run::api`.
-- `branch(thread, event)` on an ended sandbox, or `branch()` on a point,
+- `branch(thread, event)` on a sandbox, or `branch()` on a point,
   makes a new sandbox with its spec that replays it to the first quiet
-  moment at or after that point, then runs live, recorded. It returns
+  moment at or after that point, then runs live, recorded. The parent may
+  have ended, or on a release that records live it may still be running.
+  Its run's `branchable` says whether it can be branched now. It returns
   once the branch runs live, which can take as long as the parent took
   to get there. Its
   `branched_from()` says where the switch landed. A refusal returns the
   status's error with dvm.run's reason.
+- `branch_many(thread, event, count)` on a sandbox, or
+  `branch_many(count)` on a point, makes `count` such sandboxes in one
+  request, all or none. A batch holds at most `BranchMany::MAX_COUNT`
+  (64), and no more than the account's plan and credit admit at once. It
+  returns at once a `Branch` each, in the order dvm.run admitted them.
+  Each runs live as soon as a runner has room for it, so there can be
+  fewer runners than branches. `branch.ready().await` returns its
+  `Sandbox` once it runs live, whether or not its siblings started, or
+  why it never will. Dropping a `Branch`, or its `ready()` before it returns, sends a
+  stop from a task on the runtime, which is only a best effort.
+  `branch.stop().await` waits until the sandbox has ended, so call it to
+  be certain. The request isn't retried once it may have reached dvm.run.
+  When it fails without an answer, the parent's `history()` shows whether
+  it made the batch.
+- `history()` returns the tree of branches a sandbox is in: its `root`,
+  and its `nodes`, each with its `id`, its `run` (none for an ancestor
+  that can't be selected), `branched_from`, the point `requested`, and
+  `length_us`, each `None` when unknown.
+- `set_evaluation(&Evaluation { label, passed, detail })` records the
+  owner's verdict on an ended sandbox's task and returns its `Run`, with
+  the verdict as `evaluation`. A new verdict replaces the one before. The
+  label is one visible line of at most 64 characters, and the optional
+  detail at most 512 characters, tabs and line breaks allowed. The verdict
+  stands apart from how the sandbox ended, so a run that exited 1 may pass
+  and a stopped one may too. dvm.run never gives one itself, and a branch
+  starts without its parent's. Whatever reads the owner's runs sees it,
+  `history()` and `client.events(None)` included.
 - The address is `DVM_API_URL`, the key is `DVM_API_KEY`, else the key
   `dvm-run login` saved for that address; both can be given in code.
 
@@ -138,6 +167,35 @@ branch.scope(async |branch| {
     println!("{:?} {:?}", branch.branched_from(), branch.run("ls /tmp").await?.stdout);
     Ok(())
 }).await?;
+
+let rollouts = point.branch_many(8).await?.into_iter().map(|branch| async move {
+    let rollout = branch.ready().await?;
+    rollout.scope(async |rollout| rollout.run("python act.py").await).await
+});
+for result in futures::future::join_all(rollouts).await {
+    println!("{}", result?.exit_code);
+}
+```
+
+An evaluated retry branches again from the same point until the tests pass.
+
+```rust
+use dvm_run::api::Evaluation;
+
+for attempt in 1..=3 {
+    let rollout = point.branch().await?;
+    let passed = rollout
+        .scope(async |rollout| {
+            rollout.run("python act.py").await?;
+            Ok(rollout.run("pytest -q").await?.exit_code == 0)
+        })
+        .await?;
+    let label = format!("attempt {attempt}");
+    rollout.set_evaluation(&Evaluation { label, passed, detail: None }).await?;
+    if passed {
+        break;
+    }
+}
 ```
 
 ## Wire format

@@ -59,9 +59,17 @@ export class Client {
     call(this.#core.enqueue(JSON.stringify([draft])));
   branchSandbox = (id: number, at: api.BranchSandbox): Promise<api.Sandbox> =>
     call(this.#core.branch_sandbox(JSON.stringify([id, at])));
+  /** Not retried once it may have reached dvm.run: a lost answer can hide a batch it made. */
+  branchMany = (id: number, request: api.BranchMany): Promise<api.BranchBatch> =>
+    call(this.#core.branch_many(JSON.stringify([id, request])));
+  sandboxHistory = (id: number): Promise<api.SandboxHistory> =>
+    call(this.#core.sandbox_history(JSON.stringify([id])));
   deleteSandbox = (id: number): Promise<void> => call(this.#core.delete_sandbox(JSON.stringify([id])));
   setNetwork = (id: number, network: api.SandboxNetwork): Promise<api.Sandbox> =>
     call(this.#core.set_network(JSON.stringify([id, network])));
+  /** Replaces its owner's evaluation of the ended sandbox `id`. */
+  setEvaluation = (id: number, evaluation: api.Evaluation): Promise<api.Run> =>
+    call(this.#core.set_evaluation(JSON.stringify([id, evaluation])));
   act = (id: number, action: api.RunAction): Promise<api.Run> =>
     call(this.#core.act(JSON.stringify([id, action])));
   stats = (id: number): Promise<api.StatsSample[]> => call(this.#core.stats(JSON.stringify([id])));
@@ -143,6 +151,12 @@ export class Client {
     signal?: AbortSignal,
   ): Promise<{ part: api.FilmPart; bytes: Bytes }> => {
     const [part, bytes] = await call(this.#core.film(JSON.stringify([id, offset]), signal), signal);
+    return { part, bytes };
+  };
+  /** What `film(id)` says of the film, without its bytes: a controller that
+   * predates the ask answers as `film(id)` does. */
+  filmHeader = async (id: number, signal?: AbortSignal): Promise<{ part: api.FilmPart; bytes: Bytes }> => {
+    const [part, bytes] = await call(this.#core.film_header(JSON.stringify([id]), signal), signal);
     return { part, bytes };
   };
   stopScreen = async (

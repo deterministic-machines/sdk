@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Optional
 from dvm.connection import call
 
 if TYPE_CHECKING:
-    from dvm.sandbox import AsyncSandbox
+    from dvm.sandbox import AsyncBranch, AsyncSandbox
 
 
 @dataclass(frozen=True)
@@ -159,6 +159,12 @@ class AsyncSandboxPoint:
         from dvm.sandbox import AsyncSandbox
 
         return await AsyncSandbox._wrap(await call(self._handle.branch))
+
+    async def branch_many(self, count: int) -> list[AsyncBranch]:
+        """:meth:`AsyncSandbox.branch_many` at this point."""
+        from dvm.sandbox import AsyncBranch
+
+        return await AsyncBranch._wrap_all(await call(self._handle.branch_many, count))
 
     async def read_file(self, path: str) -> bytes:
         return await call(self._handle.read_file, path)

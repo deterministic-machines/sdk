@@ -70,11 +70,24 @@ class AsyncClient:
     async def branch_sandbox(self, sandbox: int, at: dict):
         return await call(self._client.branch_sandbox, sandbox, at)
 
+    async def branch_many(self, sandbox: int, request: dict):
+        """Not retried once it may have reached dvm.run: a lost answer can
+        hide a batch it made."""
+        return await call(self._client.branch_many, sandbox, request)
+
+    async def sandbox_history(self, sandbox: int):
+        return await call(self._client.sandbox_history, sandbox)
+
     async def delete_sandbox(self, sandbox: int):
         return await call(self._client.delete_sandbox, sandbox)
 
     async def set_network(self, sandbox: int, network: dict):
         return await call(self._client.set_network, sandbox, network)
+
+    async def set_evaluation(self, sandbox: int, evaluation: dict):
+        """Replaces its owner's evaluation of the ended ``sandbox``: a
+        ``label``, whether it ``passed``, and an optional ``detail``."""
+        return await call(self._client.set_evaluation, sandbox, evaluation)
 
     async def act(self, sandbox: int, action: str):
         return await call(self._client.act, sandbox, action)
@@ -146,6 +159,11 @@ class AsyncClient:
 
     async def film(self, sandbox: int, offset: int | None = None):
         return await call(self._client.film, sandbox, offset)
+
+    async def film_header(self, sandbox: int):
+        """What `film(sandbox)` says of the film, without its bytes: a
+        controller that predates the ask answers as `film(sandbox)` does."""
+        return await call(self._client.film_header, sandbox)
 
     async def stop_screen(self, sandbox: int, stop: int):
         return await call(self._client.stop_screen, sandbox, stop)
