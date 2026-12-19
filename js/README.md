@@ -112,28 +112,44 @@ or compile the TypeScript example.
   `"write"`, `"resize"` or `"map_shared"` — `offset`, `size`, and a
   write's `data`). Idle backend resources are
   released automatically and restored transparently on the next query.
-- `branch(thread, event)` on an ended sandbox, or `branch()` on a point,
+- `branch(thread, event)` on a sandbox, or `branch()` on a point,
   makes a new sandbox with its spec that replays it to the first quiet
-  moment at or after that point, then runs live, recorded. It returns
+  moment at or after that point, then runs live, recorded. The parent may
+  have ended, or on a release that records live it may still be running.
+  Its run's `branchable` says whether it can be branched now. It returns
   once the branch runs live, which can take as long as the parent took
   to get there. Its
   `branchedFrom` says where the switch landed. A refusal throws
   `ApiError` with dvm.run's reason.
-- `branchMany(thread, event, count)` on an ended sandbox, or
-  `branchMany(count)` on a point, makes `count` such sandboxes, at most
-  64, in one request, all or none. It resolves at once to a `Branch`
-  each, in the order dvm.run admitted them. Each runs live as soon as a
-  runner has room for it, so there can be fewer runners than branches:
-  `branch.ready()` resolves to its `Sandbox` then, whether or not its
-  siblings started, or rejects with why it never will. Aborting
-  `ready()`'s signal, or its failure, stops the branch; `branch.stop()`
-  stops one `ready()` never took. The request isn't retried once it may
-  have reached dvm.run.
+- `branchMany(thread, event, count)` on a sandbox, or
+  `branchMany(count)` on a point, makes `count` such sandboxes in one
+  request, all or none. A batch holds at most 64, and no more than the
+  account's plan and credit admit at once. It resolves at once to a
+  `Branch` each, in the order dvm.run admitted them. Each runs live as
+  soon as a runner has room for it, so there can be fewer runners than
+  branches. `branch.ready()` resolves to its `Sandbox` once it runs live,
+  whether or not its siblings started, or rejects with why it never will.
+  Aborting `ready()`'s signal, or its failure, sends the branch a stop,
+  which is only a best effort. `branch.stop()` stops one `ready()` never
+  took and waits until it has ended, so call it to be certain. The
+  request isn't retried once it may have reached dvm.run. When it fails
+  without an answer, the parent's `history()` shows whether it made the
+  batch.
 - `history()` resolves to the tree of branches a sandbox is in
   (`api.SandboxHistory`): its `root`, and its `nodes`, each with its
   `id`, its `run` (`null` for an ancestor that can't be selected),
   `branched_from`, the point `requested`, and `length_us`, each `null`
   when unknown.
+- `setEvaluation({ label, passed, detail? })` records the owner's verdict
+  on an ended sandbox's task and resolves to its `api.Run`, with the
+  verdict as `evaluation`. `client.setEvaluation(id, evaluation)` does the
+  same by id. A new verdict replaces the one before. The label is one
+  visible line of at most 64 characters, and the optional detail at most
+  512 characters, tabs and line breaks allowed. The verdict stands apart
+  from how the sandbox ended, so a run that exited 1 may pass and a
+  stopped one may too. dvm.run never gives one itself, and a branch starts
+  without its parent's. Whatever reads the owner's runs sees it,
+  `history()` and `client.events()` included.
 - Calls and command waits take `{ signal }` for an `AbortSignal`. Aborting
   a wait leaves the command running.
 - The address is `DVM_API_URL`, the key is `DVM_API_KEY`, else the key
@@ -150,6 +166,19 @@ const codes = await Promise.all(
     return (await rollout.run("python act.py")).exitCode;
   }),
 );
+```
+
+An evaluated retry branches again from the same point until the tests pass.
+
+```ts
+for (let attempt = 1; attempt <= 3; attempt++) {
+  await using rollout = await point.branch();
+  await rollout.run("python act.py");
+  const passed = (await rollout.run("pytest -q")).exitCode === 0;
+  await rollout.stop();
+  await rollout.setEvaluation({ label: `attempt ${attempt}`, passed });
+  if (passed) break;
+}
 ```
 
 ## Wire format

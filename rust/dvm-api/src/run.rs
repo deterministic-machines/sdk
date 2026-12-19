@@ -5,6 +5,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::Timestamp;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
@@ -69,6 +70,10 @@ pub struct Run {
     pub branchable: bool,
     pub outdated: bool,
     pub version: u64,
+    /// Its owner's verdict on its task, if they gave one once it ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub evaluation: Option<Evaluation>,
 }
 
 impl Run {
@@ -115,6 +120,60 @@ impl Run {
 
     pub fn sandbox(&self) -> SandboxId {
         SandboxId::new(self.id.get())
+    }
+}
+
+/// `PUT /api/sandboxes/{id}/evaluation`: its owner's verdict on an ended
+/// sandbox's task, by `label`, and why, if `detail` says. It's apart from
+/// how the sandbox ended: one that exited 1 may pass, one that exited 0
+/// may fail, and a stopped one may do either.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+pub struct Evaluation {
+    pub label: String,
+    pub passed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub detail: Option<String>,
+}
+
+impl Evaluation {
+    pub const MOST_LABEL_CHARS: usize = 64;
+    pub const MOST_DETAIL_CHARS: usize = 512;
+
+    /// Its label is one line with something to see, of at most 64
+    /// characters, none a control character. Its detail, if any, is at
+    /// most 512 characters, whose only control characters are tabs and
+    /// line breaks.
+    pub fn check(&self) -> Result<(), String> {
+        if self.label.trim().is_empty() {
+            return Err("the label is blank".to_owned());
+        }
+        check_text("label", &self.label, Self::MOST_LABEL_CHARS, |c| {
+            !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}')
+        })?;
+        match &self.detail {
+            Some(detail) => check_text("detail", detail, Self::MOST_DETAIL_CHARS, |c| {
+                !c.is_control() || matches!(c, '\t' | '\n' | '\r')
+            }),
+            None => Ok(()),
+        }
+    }
+}
+
+fn check_text(
+    field: &str,
+    text: &str,
+    most: usize,
+    allowed: fn(char) -> bool,
+) -> Result<(), String> {
+    if text.chars().nth(most).is_some() {
+        return Err(format!("the {field} is longer than {most} characters"));
+    }
+    match text.chars().find(|&c| !allowed(c)) {
+        Some(refused) => Err(format!("the {field} can't contain {refused:?}")),
+        None => Ok(()),
     }
 }
 
@@ -259,6 +318,86 @@ pub struct InvalidRunAction {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    fn labelled(label: &str) -> Evaluation {
+        Evaluation {
+            label: label.to_owned(),
+            passed: true,
+            detail: None,
+        }
+    }
+
+    fn detailed(detail: &str) -> Evaluation {
+        Evaluation {
+            detail: Some(detail.to_owned()),
+            ..labelled("tests")
+        }
+    }
+
+    #[test]
+    fn a_label_is_one_visible_line_of_at_most_64_characters() {
+        let longest = "é".repeat(Evaluation::MOST_LABEL_CHARS);
+        for good in ["x", " tests passed ", "テスト 🎯", longest.as_str()] {
+            assert_eq!(labelled(good).check(), Ok(()), "{good:?}");
+        }
+        let longer = "é".repeat(Evaluation::MOST_LABEL_CHARS + 1);
+        for (bad, why) in [
+            ("", "the label is blank"),
+            (" \t\u{3000}", "the label is blank"),
+            (longer.as_str(), "the label is longer than 64 characters"),
+            ("two\nlines", r"the label can't contain '\n'"),
+            ("a\ttab", r"the label can't contain '\t'"),
+            ("nul\0", r"the label can't contain '\0'"),
+            ("\u{1b}[31mred", r"the label can't contain '\u{1b}'"),
+            ("del\u{7f}", r"the label can't contain '\u{7f}'"),
+            ("next\u{85}line", r"the label can't contain '\u{85}'"),
+            (
+                "line\u{2028}separated",
+                r"the label can't contain '\u{2028}'",
+            ),
+        ] {
+            assert_eq!(labelled(bad).check(), Err(why.to_owned()), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_detail_is_at_most_512_characters_with_tabs_and_line_breaks() {
+        let longest = "ß".repeat(Evaluation::MOST_DETAIL_CHARS);
+        for good in ["", "1 failed:\r\n\ttest_io\n", "\u{2028}", longest.as_str()] {
+            assert_eq!(detailed(good).check(), Ok(()), "{good:?}");
+        }
+        let longer = "ß".repeat(Evaluation::MOST_DETAIL_CHARS + 1);
+        for (bad, why) in [
+            (longer.as_str(), "the detail is longer than 512 characters"),
+            ("nul\0", r"the detail can't contain '\0'"),
+            ("bell\u{7}", r"the detail can't contain '\u{7}'"),
+        ] {
+            assert_eq!(detailed(bad).check(), Err(why.to_owned()), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_detail_left_out_is_absent_on_the_wire() {
+        let plain = labelled("tests");
+        assert_eq!(
+            serde_json::to_value(&plain).unwrap(),
+            json!({"label": "tests", "passed": true})
+        );
+        for wire in [
+            json!({"label": "tests", "passed": true}),
+            json!({"label": "tests", "passed": true, "detail": null}),
+        ] {
+            assert_eq!(serde_json::from_value::<Evaluation>(wire).unwrap(), plain);
+        }
+        let failed = Evaluation {
+            passed: false,
+            ..detailed("1 failed")
+        };
+        let wire = json!({"label": "tests", "passed": false, "detail": "1 failed"});
+        assert_eq!(serde_json::to_value(&failed).unwrap(), wire);
+        assert_eq!(serde_json::from_value::<Evaluation>(wire).unwrap(), failed);
+    }
 
     #[test]
     fn actions_follow_the_state_machine() {
@@ -291,6 +430,52 @@ mod tests {
     fn a_refusal_says_why() {
         let error = RunState::Queued.after(RunAction::Pause).unwrap_err();
         assert_eq!(error.to_string(), "can't pause a run that is queued");
+    }
+
+    fn ended(state: RunState, evaluation: Option<Evaluation>) -> Run {
+        Run {
+            id: RunId::new(4),
+            state,
+            runner: Some("runner".to_owned()),
+            created_at: Timestamp::from_unix_millis(1),
+            started_at: Some(Timestamp::from_unix_millis(2)),
+            ended_at: Some(Timestamp::from_unix_millis(3)),
+            has_timeline: true,
+            inspectable: true,
+            branchable: true,
+            outdated: false,
+            version: 5,
+            evaluation,
+        }
+    }
+
+    #[test]
+    fn a_run_without_an_evaluation_reads_and_writes_as_before_evaluations() {
+        let run = ended(RunState::Exited { code: 0 }, None);
+        let before = r#"{"id":4,"state":{"kind":"exited","code":0},"runner":"runner","created_at":1,"started_at":2,"ended_at":3,"has_timeline":true,"inspectable":true,"branchable":true,"outdated":false,"version":5}"#;
+        assert_eq!(serde_json::to_string(&run).unwrap(), before);
+        assert_eq!(serde_json::from_str::<Run>(before).unwrap(), run);
+    }
+
+    #[test]
+    fn an_evaluation_is_apart_from_how_the_run_ended() {
+        let failed = Evaluation {
+            passed: false,
+            ..detailed("2 failed")
+        };
+        for run in [
+            ended(RunState::Exited { code: 1 }, Some(labelled("tests"))),
+            ended(RunState::Exited { code: 0 }, Some(failed)),
+            ended(RunState::Stopped, Some(detailed("stopped once green"))),
+        ] {
+            let written = serde_json::to_value(&run).unwrap();
+            assert_eq!(
+                written["evaluation"],
+                serde_json::to_value(&run.evaluation).unwrap()
+            );
+            assert_eq!(serde_json::from_value::<Run>(written).unwrap(), run);
+            assert_eq!(run.clone().active_version(), Err(run.state.clone()));
+        }
     }
 
     #[test]

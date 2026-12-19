@@ -51,8 +51,8 @@ impl SandboxScreen {
 
 /// A sandbox's film, made once by replaying its recording while following
 /// its screen's file, and kept: where it is, in its `format`, and how long
-/// it is so far. A branch's starts with its parent's up to its cut. Made
-/// again, it's another `run`'s, and starts anew.
+/// it is so far. A branch's may start with its parent's up to its cut, its
+/// `prefix`. Made again, it's another `run`'s, and starts anew.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
@@ -64,6 +64,20 @@ pub struct SandboxFilm {
     pub screen: Option<SandboxScreen>,
     pub state: FilmState,
     pub format: u32,
+    pub length: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub prefix: Option<FilmPrefix>,
+}
+
+/// A film's first `length` bytes, which are the film run `run`'s first
+/// too: what a reader has of that film it need not read again. A film
+/// run's bytes, once kept, are never others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+pub struct FilmPrefix {
+    pub run: RunId,
     pub length: u64,
 }
 
@@ -137,38 +151,60 @@ impl FilmRecord {
     }
 }
 
+/// A film's last complete update at or before the point `through`, read
+/// from its start, or on from `known`, a cut of the same film, if it's no
+/// later.
 #[derive(Debug)]
 pub struct FilmCutScan {
     frames: FrameDecoder,
     through: u64,
+    start: u64,
     last: Option<FilmCut>,
+    done: bool,
 }
 
 impl FilmCutScan {
-    pub fn new(through: u64) -> Self {
+    pub fn new(through: u64, known: Option<FilmCut>) -> Self {
+        let last = known.filter(|cut| cut.event <= through);
         Self {
             frames: FrameDecoder::default(),
             through,
-            last: None,
+            start: last.map_or(0, |cut| cut.length),
+            last,
+            done: last.is_some_and(|cut| cut.event == through),
         }
     }
 
-    /// Returns true once no later record can belong to the prefix.
-    pub fn push(&mut self, bytes: &[u8]) -> Result<bool, FrameError> {
+    /// Where in the film the bytes it's given start.
+    pub fn start(&self) -> u64 {
+        self.start
+    }
+
+    /// Whether no later record can belong to the prefix.
+    pub fn is_done(&self) -> bool {
+        self.done
+    }
+
+    pub fn push(&mut self, bytes: &[u8]) -> Result<(), FrameError> {
+        if self.done {
+            return Ok(());
+        }
         self.frames.push(bytes);
         while let Some(frame) = self.frames.next_frame::<FilmRecord>() {
             let frame = frame?;
             if frame.header.event > self.through {
-                return Ok(true);
+                self.done = true;
+                return Ok(());
             }
-            if let Some(cut) = frame.header.cut(frame.span.end) {
+            if let Some(cut) = frame.header.cut(self.start + frame.span.end) {
                 self.last = Some(cut);
                 if cut.event == self.through {
-                    return Ok(true);
+                    self.done = true;
+                    return Ok(());
                 }
             }
         }
-        Ok(false)
+        Ok(())
     }
 
     pub fn last_complete(self) -> Option<FilmCut> {
@@ -259,11 +295,21 @@ mod tests {
     }
 
     fn cut_of(film: &[u8], event: u64, piece: usize) -> Option<FilmCut> {
-        let mut scan = FilmCutScan::new(event);
-        for bytes in film.chunks(piece) {
-            if scan.push(bytes).unwrap() {
-                break;
-            }
+        cut_on_from(film, event, piece, None)
+    }
+
+    fn cut_on_from(
+        film: &[u8],
+        event: u64,
+        piece: usize,
+        known: Option<FilmCut>,
+    ) -> Option<FilmCut> {
+        let mut scan = FilmCutScan::new(event, known);
+        let mut pieces = film[scan.start() as usize..].chunks(piece);
+        while !scan.is_done()
+            && let Some(bytes) = pieces.next()
+        {
+            scan.push(bytes).unwrap();
         }
         scan.last_complete()
     }
@@ -325,8 +371,65 @@ mod tests {
     }
 
     #[test]
+    fn a_film_is_cut_alike_read_on_from_any_cut_of_it_no_later_than_the_point() {
+        let records = [
+            record(3, 100, false),
+            record(9, 200, true),
+            record(9, 200, false),
+            record(14, 300, false),
+        ];
+        let film = film(&records);
+        let cuts: Vec<FilmCut> = (0..=20)
+            .filter_map(|event| cut_of(&film, event, film.len()))
+            .collect();
+        for known in cuts {
+            for event in 0..=20 {
+                for piece in [1, 7, film.len()] {
+                    assert_eq!(
+                        cut_on_from(&film, event, piece, Some(known)),
+                        cut_of(&film, event, piece),
+                        "{known:?} through {event}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_film_of_another_shape_has_no_cut() {
-        let mut scan = FilmCutScan::new(20);
+        let mut scan = FilmCutScan::new(20, None);
         assert!(scan.push(b"{\"event\":\"one\"}\n").is_err());
+    }
+
+    #[test]
+    fn a_film_without_a_prefix_reads_and_writes_as_before_prefixes() {
+        let film = SandboxFilm {
+            replayed_ns: None,
+            run: Some(RunId::new(7)),
+            screen: None,
+            state: FilmState::Making,
+            format: 1,
+            length: 30,
+            prefix: None,
+        };
+        let earlier = r#"{"run":7,"screen":null,"state":{"kind":"making"},"format":1,"length":30}"#;
+        assert_eq!(serde_json::to_string(&film).unwrap(), earlier);
+        assert_eq!(serde_json::from_str::<SandboxFilm>(earlier).unwrap(), film);
+        let branchs = SandboxFilm {
+            prefix: Some(FilmPrefix {
+                run: RunId::new(5),
+                length: 12,
+            }),
+            ..film
+        };
+        let written = serde_json::to_string(&branchs).unwrap();
+        assert!(
+            written.ends_with(r#","prefix":{"run":5,"length":12}}"#),
+            "{written}"
+        );
+        assert_eq!(
+            serde_json::from_str::<SandboxFilm>(&written).unwrap(),
+            branchs
+        );
     }
 }

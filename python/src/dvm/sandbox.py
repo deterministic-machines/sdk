@@ -230,10 +230,12 @@ class AsyncSandbox(_Commands):
         )
 
     async def branch(self, thread: int, event: int) -> AsyncSandbox:
-        """A new sandbox, once it runs live, that replays this ended one to
-        the first quiet moment at or after ``thread``'s ``event``, then runs
+        """A new sandbox, once it runs live, that replays this one to the
+        first quiet moment at or after ``thread``'s ``event``, then runs
         live, recorded, with the same spec. Its :attr:`branched_from` says
-        where the switch landed."""
+        where the switch landed. This one may have ended, or, on a release
+        that records live, still be running: its run says if it's
+        ``branchable``."""
         return await self._wrap(await call(self._handle.branch, thread, event))
 
     async def branch_many(self, thread: int, event: int, count: int) -> list[AsyncBranch]:
@@ -249,6 +251,16 @@ class AsyncSandbox(_Commands):
         """The tree of branches it is in, as dvm.run gives it: its ``root``
         and ``nodes``."""
         return await call(self._handle.history)
+
+    async def set_evaluation(
+        self, label: str, passed: bool, *, detail: Optional[str] = None
+    ) -> dict[str, Any]:
+        """Its run, with its owner's verdict on its task in place of any
+        before: whether it ``passed``, by ``label``, and why, if ``detail``
+        says. It must have ended. dvm.run never evaluates one itself, and a
+        branch starts without its parent's evaluation."""
+        evaluation = {"label": label, "passed": passed, "detail": detail}
+        return await call(self._handle.set_evaluation, evaluation)
 
     async def close(self) -> None:
         """Release the handle without stopping the sandbox."""

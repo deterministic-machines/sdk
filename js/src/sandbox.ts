@@ -1,6 +1,8 @@
 import type * as core from "./wasm/core.js";
 import type {
   BranchedFrom as ApiBranchedFrom,
+  Evaluation,
+  Run,
   SandboxHistory,
   SeekTarget,
   SandboxSpec as ApiSpec,
@@ -171,6 +173,13 @@ export class Sandbox extends Commands<core.SandboxHandle> implements AsyncDispos
   /** The tree of branches it is in. */
   history({ signal }: CallOptions = {}): Promise<SandboxHistory> {
     return call(this.handle.history("[]", signal), signal);
+  }
+
+  /** Its run, with `evaluation` as its owner's verdict on its task in place
+   * of any before. It must have ended. dvm.run never evaluates one itself,
+   * and a branch starts without its parent's evaluation. */
+  setEvaluation(evaluation: Evaluation, { signal }: CallOptions = {}): Promise<Run> {
+    return call(this.handle.set_evaluation(JSON.stringify([evaluation]), signal), signal);
   }
 
   static async connect(id: number, options: ClientOptions & CallOptions = {}): Promise<Sandbox> {

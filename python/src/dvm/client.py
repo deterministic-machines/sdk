@@ -84,6 +84,11 @@ class AsyncClient:
     async def set_network(self, sandbox: int, network: dict):
         return await call(self._client.set_network, sandbox, network)
 
+    async def set_evaluation(self, sandbox: int, evaluation: dict):
+        """Replaces its owner's evaluation of the ended ``sandbox``: a
+        ``label``, whether it ``passed``, and an optional ``detail``."""
+        return await call(self._client.set_evaluation, sandbox, evaluation)
+
     async def act(self, sandbox: int, action: str):
         return await call(self._client.act, sandbox, action)
 

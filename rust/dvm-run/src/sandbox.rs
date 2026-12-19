@@ -4,8 +4,9 @@ use std::future::IntoFuture;
 use std::sync::{Arc, Mutex};
 
 use dvm_api::{
-    BranchMany, BranchSandbox, BranchedFrom, EnvironmentVariable, RunAction, RunOutput, RunState,
-    SandboxDraft, SandboxHistory, SandboxId, SandboxNetwork, SandboxSpec, SeekTarget,
+    BranchMany, BranchSandbox, BranchedFrom, EnvironmentVariable, Evaluation, Run, RunAction,
+    RunOutput, RunState, SandboxDraft, SandboxHistory, SandboxId, SandboxNetwork, SandboxSpec,
+    SeekTarget,
 };
 
 use crate::command::{CommandLine, RunBuilder, StartBuilder, WriteFileBuilder, no_commands};
@@ -240,10 +241,11 @@ impl Sandbox {
         self.branched_from
     }
 
-    /// A new sandbox, once it runs live, that replays this ended one to the
-    /// first quiet moment at or after `thread`'s `event`, then runs live,
-    /// recorded, with the same spec. Its [`Sandbox::branched_from`] says
-    /// where the switch landed.
+    /// A new sandbox, once it runs live, that replays this one to the first
+    /// quiet moment at or after `thread`'s `event`, then runs live, recorded,
+    /// with the same spec. Its [`Sandbox::branched_from`] says where the
+    /// switch landed. This one may have ended, or, on a release that
+    /// records live, still be running: its run says if it's `branchable`.
     pub async fn branch(&self, thread: u64, event: u64) -> Result<Sandbox> {
         Self::branch_from(&self.calls, BranchSandbox { thread, event }).await
     }
@@ -259,6 +261,16 @@ impl Sandbox {
     /// The tree of branches it is in.
     pub async fn history(&self) -> Result<SandboxHistory> {
         self.calls.client.sandbox_history(self.calls.id).await
+    }
+
+    /// Its run, with `evaluation` as its owner's verdict on its task in
+    /// place of any before. It must have ended. dvm.run never evaluates one
+    /// itself, and a branch starts without its parent's evaluation.
+    pub async fn set_evaluation(&self, evaluation: &Evaluation) -> Result<Run> {
+        self.calls
+            .client
+            .set_evaluation(self.calls.id, evaluation)
+            .await
     }
 
     /// Where it is: queued, running, paused, exited, stopped, failed.
@@ -431,7 +443,9 @@ impl Starting {
 }
 
 /// One of [`Sandbox::branch_many`]'s sandboxes, until it runs live. Dropped
-/// before [`Branch::ready`] returns, it's stopped, as no one holds it.
+/// before [`Branch::ready`] returns, it's stopped, as no one holds it, if
+/// the stop a task sends then gets through: [`Branch::stop`] waits until
+/// it has ended.
 #[derive(Debug)]
 #[must_use = "a branch dropped before it's ready is stopped"]
 pub struct Branch(Starting);

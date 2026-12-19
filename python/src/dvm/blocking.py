@@ -219,6 +219,12 @@ class Sandbox(_Commands):
         """:meth:`AsyncSandbox.history`."""
         return _run(self._sandbox.history())
 
+    def set_evaluation(
+        self, label: str, passed: bool, *, detail: Optional[str] = None
+    ) -> dict[str, Any]:
+        """:meth:`AsyncSandbox.set_evaluation`."""
+        return _run(self._sandbox.set_evaluation(label, passed, detail=detail))
+
     def close(self) -> None:
         _run(self._sandbox.close())
 

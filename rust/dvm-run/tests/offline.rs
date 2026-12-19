@@ -37,6 +37,7 @@ fn run(state: RunState) -> Run {
         branchable: false,
         outdated: false,
         version: 1,
+        evaluation: None,
     }
 }
 
@@ -1159,4 +1160,67 @@ async fn a_files_changes_are_asked_for_followed_as_theyre_made_then_downloaded()
         }
         other => panic!("{other:?}"),
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_evaluation_is_put_as_given_retried_and_kept_apart_from_the_exit_code() {
+    use axum::routing::put;
+    use dvm_run::api::Evaluation;
+    use serde_json::{Value, json};
+    use std::sync::Mutex;
+
+    let passed = Evaluation {
+        label: "tests".to_owned(),
+        passed: true,
+        detail: None,
+    };
+    let failed = Evaluation {
+        passed: false,
+        detail: Some("2 failed\n\ttest_io".to_owned()),
+        ..passed.clone()
+    };
+    let exited = || RunState::Exited { code: 1 };
+    let shown = passed.clone();
+    let bodies = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let recorded = bodies.clone();
+    let router = Router::new()
+        .route(
+            "/api/sandboxes/1",
+            get(move || {
+                let mut sandbox = sandbox(exited());
+                sandbox.0.run.evaluation = Some(shown.clone());
+                async move { sandbox }
+            }),
+        )
+        .route(
+            "/api/sandboxes/1/evaluation",
+            put(move |Json(body): Json<Value>| {
+                let mut bodies = recorded.lock().unwrap();
+                bodies.push(body.clone());
+                let answer = match bodies.len() {
+                    1 => Err(StatusCode::BAD_GATEWAY),
+                    _ => Ok(Json(Run {
+                        evaluation: Some(serde_json::from_value(body).unwrap()),
+                        ..run(exited())
+                    })),
+                };
+                async move { answer }
+            }),
+        );
+    let client = controller(router).await;
+
+    let set = client
+        .set_evaluation(SandboxId::new(1), &passed)
+        .await
+        .unwrap();
+    assert_eq!((set.state, set.evaluation), (exited(), Some(passed)));
+
+    let sandbox = client.connect_sandbox(SandboxId::new(1)).await.unwrap();
+    assert_eq!(sandbox.wait().await.unwrap(), 1);
+    let set = sandbox.set_evaluation(&failed).await.unwrap();
+    assert_eq!((set.state, set.evaluation), (exited(), Some(failed)));
+
+    let given = json!({"label": "tests", "passed": true});
+    let detailed = json!({"label": "tests", "passed": false, "detail": "2 failed\n\ttest_io"});
+    assert_eq!(*bodies.lock().unwrap(), [given.clone(), given, detailed]);
 }

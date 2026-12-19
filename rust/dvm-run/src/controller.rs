@@ -170,6 +170,16 @@ impl Controller {
         )
         .await
     }
+    /// Replaces its owner's evaluation of the ended sandbox `id`.
+    pub async fn set_evaluation(&self, id: SandboxId, evaluation: &Evaluation) -> Result<Run> {
+        self.json(
+            Method::PUT,
+            &format!("/sandboxes/{id}/evaluation"),
+            &[],
+            Some(evaluation),
+        )
+        .await
+    }
     pub async fn act(&self, id: SandboxId, action: RunAction) -> Result<Run> {
         let path = format!("/sandboxes/{id}/{action}");
         if action == RunAction::Stop {

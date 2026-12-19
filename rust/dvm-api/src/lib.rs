@@ -31,8 +31,8 @@ pub use inspection::{
 pub use playback::*;
 pub use protocol::*;
 pub use run::{
-    ByteChunk, InvalidRunAction, OutputStream, Run, RunAction, RunId, RunOutput, RunState,
-    SandboxId,
+    ByteChunk, Evaluation, InvalidRunAction, OutputStream, Run, RunAction, RunId, RunOutput,
+    RunState, SandboxId,
 };
 pub use sandbox::{
     BranchBatch, BranchMany, BranchSandbox, BranchedFrom, EnvironmentVariable, HistoryNode,
@@ -130,6 +130,7 @@ pub fn export_typescript(config: &ts_rs::Config) -> Result<(), ts_rs::ExportErro
     DecodedValue::export_all(config)?;
     DvmStop::export_all(config)?;
     EnvironmentVariable::export_all(config)?;
+    Evaluation::export_all(config)?;
     FileChangesExport::export_all(config)?;
     FileChangesRequest::export_all(config)?;
     FileName::export_all(config)?;
@@ -186,6 +187,7 @@ mod typescript_tests {
             "export type BranchBatch = { sandboxes: Array<SandboxId>, };",
             "export type SandboxHistory = { root: SandboxId, nodes: Array<HistoryNode>, };",
             "export type HistoryNode = { id: SandboxId, run: Run | null, branched_from: BranchedFrom | null, requested: BranchSandbox | null, length_us: number | null, };",
+            "export type Evaluation = { label: string, passed: boolean, detail?: string, };",
             "export type Me = ",
             "export type SandboxRequest = ",
             "export type SandboxAnswer = ",
@@ -199,6 +201,7 @@ mod typescript_tests {
             ("SandboxStdin", &["close"][..]),
             ("SandboxWrite", &["mode", "last"][..]),
             ("SandboxAnswer", &["id"][..]),
+            ("Run", &["evaluation"][..]),
         ] {
             let declaration = written
                 .split_once(&format!("export type {name} = "))

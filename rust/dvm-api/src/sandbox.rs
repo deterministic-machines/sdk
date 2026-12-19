@@ -606,6 +606,7 @@ mod tests {
             branchable: false,
             outdated: false,
             version,
+            evaluation: None,
         };
         let mut sandbox = Sandbox {
             id: SandboxId::new(1),
@@ -643,6 +644,7 @@ mod tests {
                 branchable: false,
                 outdated,
                 version: 0,
+                evaluation: None,
             },
             branched_from: None,
         };

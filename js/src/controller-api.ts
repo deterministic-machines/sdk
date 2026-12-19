@@ -162,6 +162,14 @@ export type DvmStop = { thread: number, process: number, operations: number, eve
 
 export type EnvironmentVariable = { name: string, value: string, };
 
+/**
+ * `PUT /api/sandboxes/{id}/evaluation`: its owner's verdict on an ended
+ * sandbox's task, by `label`, and why, if `detail` says. It's apart from
+ * how the sandbox ended: one that exited 1 may pass, one that exited 0
+ * may fail, and a stopped one may do either.
+ */
+export type Evaluation = { label: string, passed: boolean, detail?: string, };
+
 export type ExecEvent = { since_start_ns: number, thread: number, process: number, operations: number, event: number, argv: Array<string>, truncated?: boolean, };
 
 export type FileBytes = { bytes: ByteChunk, end: boolean, };
@@ -212,6 +220,13 @@ export type FileType = "regular" | "directory" | "symlink" | "fifo" | "socket" |
  * in it the bytes that follow start.
  */
 export type FilmPart = { film: SandboxFilm, offset: number, };
+
+/**
+ * A film's first `length` bytes, which are the film run `run`'s first
+ * too: what a reader has of that film it need not read again. A film
+ * run's bytes, once kept, are never others.
+ */
+export type FilmPrefix = { run: RunId, length: number, };
 
 /**
  * A film's record (`FILM_FORMAT`), its header; its bytes are its pages',
@@ -358,7 +373,11 @@ export type PythonFrame = { function: string, file: string, line?: number, };
  */
 export type QueueReason = "no_runners" | "busy" | "too_big" | "refused";
 
-export type Run = { id: RunId, state: RunState, runner: string | null, created_at: Timestamp, started_at: Timestamp | null, ended_at: Timestamp | null, has_timeline: boolean, inspectable: boolean, branchable: boolean, outdated: boolean, version: number, };
+export type Run = { id: RunId, state: RunState, runner: string | null, created_at: Timestamp, started_at: Timestamp | null, ended_at: Timestamp | null, has_timeline: boolean, inspectable: boolean, branchable: boolean, outdated: boolean, version: number,
+/**
+ * Its owner's verdict on its task, if they gave one once it ended.
+ */
+evaluation?: Evaluation, };
 
 export type RunAction = "pause" | "resume" | "stop";
 
@@ -393,10 +412,10 @@ export type SandboxExited = { code: number, };
 /**
  * A sandbox's film, made once by replaying its recording while following
  * its screen's file, and kept: where it is, in its `format`, and how long
- * it is so far. A branch's starts with its parent's up to its cut. Made
- * again, it's another `run`'s, and starts anew.
+ * it is so far. A branch's may start with its parent's up to its cut, its
+ * `prefix`. Made again, it's another `run`'s, and starts anew.
  */
-export type SandboxFilm = { replayed_ns?: number, run: RunId | null, screen: SandboxScreen | null, state: FilmState, format: number, length: number, };
+export type SandboxFilm = { replayed_ns?: number, run: RunId | null, screen: SandboxScreen | null, state: FilmState, format: number, length: number, prefix?: FilmPrefix, };
 
 /**
  * The new-sandbox form as a person types it: the text a draft is read

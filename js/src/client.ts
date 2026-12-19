@@ -67,6 +67,9 @@ export class Client {
   deleteSandbox = (id: number): Promise<void> => call(this.#core.delete_sandbox(JSON.stringify([id])));
   setNetwork = (id: number, network: api.SandboxNetwork): Promise<api.Sandbox> =>
     call(this.#core.set_network(JSON.stringify([id, network])));
+  /** Replaces its owner's evaluation of the ended sandbox `id`. */
+  setEvaluation = (id: number, evaluation: api.Evaluation): Promise<api.Run> =>
+    call(this.#core.set_evaluation(JSON.stringify([id, evaluation])));
   act = (id: number, action: api.RunAction): Promise<api.Run> =>
     call(this.#core.act(JSON.stringify([id, action])));
   stats = (id: number): Promise<api.StatsSample[]> => call(this.#core.stats(JSON.stringify([id])));
