@@ -117,6 +117,20 @@ scope end a sandbox that hasn't ended is stopped.
   to get there. Its
   `branched_from` says where the switch landed. A refusal raises
   `ApiError` with dvm.run's reason.
+- `branch_many(thread, event, count)` on an ended sandbox, or
+  `branch_many(count)` on a point, makes `count` such sandboxes, at most
+  64, in one request, all or none. It returns at once a `Branch` each
+  (`AsyncBranch` for asyncio), in the order dvm.run admitted them. Each
+  runs live as soon as a runner has room for it, so there can be fewer
+  runners than branches: `branch.ready()` returns its `Sandbox` then,
+  whether or not its siblings started, or raises why it never will.
+  Cancelling `ready()` stops the branch; one `ready()` never takes is
+  stopped by `branch.stop()`, or once it's garbage collected. The request
+  isn't retried once it may have reached dvm.run.
+- `history()` returns the tree of branches a sandbox is in, as dvm.run
+  gives it: its `root`, and its `nodes`, each with its `id`, its `run`
+  (`None` for an ancestor that can't be selected), `branched_from`, the
+  point `requested`, and `length_us`, each `None` when unknown.
 - `AsyncSandbox` and `AsyncSandboxPoint` have the same methods for
   asyncio; blocking classes use those implementations.
 - The address is `DVM_API_URL`, the key is `DVM_API_KEY`, else the key
@@ -126,6 +140,21 @@ scope end a sandbox that hasn't ended is stopped.
 point = sandbox.seek(at_ns=2_000_000_000)
 with point.branch() as branch:
     print(branch.branched_from, branch.run("ls /tmp").stdout)
+
+for branch in point.branch_many(8):
+    with branch.ready() as rollout:
+        print(rollout.run("python act.py").exit_code)
+```
+
+With asyncio, the branches run side by side:
+
+```python
+async def act(branch):
+    async with await branch.ready() as rollout:
+        return (await rollout.run("python act.py")).exit_code
+
+point = await sandbox.seek(at_ns=2_000_000_000)
+codes = await asyncio.gather(*map(act, await point.branch_many(8)))
 ```
 
 ## Compose sessions

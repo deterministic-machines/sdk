@@ -236,6 +236,20 @@ class AsyncSandbox(_Commands):
         where the switch landed."""
         return await self._wrap(await call(self._handle.branch, thread, event))
 
+    async def branch_many(self, thread: int, event: int, count: int) -> list[AsyncBranch]:
+        """``count`` new sandboxes, each as :meth:`branch` makes one, made
+        together or not at all: an :class:`AsyncBranch` each, in the order
+        dvm.run admitted them, once it has. Each runs live as soon as a
+        runner has room for it, so one can be used before the others start."""
+        return await AsyncBranch._wrap_all(
+            await call(self._handle.branch_many, thread, event, count)
+        )
+
+    async def history(self) -> dict[str, Any]:
+        """The tree of branches it is in, as dvm.run gives it: its ``root``
+        and ``nodes``."""
+        return await call(self._handle.history)
+
     async def close(self) -> None:
         """Release the handle without stopping the sandbox."""
         self._handle = None
@@ -249,6 +263,31 @@ class AsyncSandbox(_Commands):
                 await self.stop()
         finally:
             await self.close()
+
+
+class AsyncBranch:
+    """One of :meth:`AsyncSandbox.branch_many`'s sandboxes, until it runs
+    live. One that :meth:`ready` never takes is stopped by :meth:`stop`, or
+    once it's garbage collected."""
+
+    def __init__(self, handle, sandbox_id: int) -> None:
+        self._handle = handle
+        self.id = sandbox_id
+
+    @classmethod
+    async def _wrap_all(cls, handles) -> list[AsyncBranch]:
+        return [cls(handle, await call(handle.info)) for handle in handles]
+
+    async def ready(self) -> AsyncSandbox:
+        """The sandbox once it runs live, as :meth:`AsyncSandbox.branch`
+        returns one, or why it never will. It takes the branch: cancelling
+        it, or a failure, stops it."""
+        return await AsyncSandbox._wrap(await call(self._handle.ready))
+
+    async def stop(self) -> None:
+        """Stops it, unless :meth:`ready` took it, and waits until it has
+        ended."""
+        await call(self._handle.stop)
 
 
 def _network(network: Optional[str], allow: Optional[Sequence[str]]) -> dict[str, Any]:

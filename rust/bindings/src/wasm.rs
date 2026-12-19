@@ -7,8 +7,8 @@ use wasm_bindgen_futures::future_to_promise;
 use web_sys::AbortSignal;
 
 use crate::{
-    Client, Command, Events, Input, Point, Reply, SandboxHandle, ServiceHandle, client, decode,
-    failure,
+    BranchHandle, Client, Command, Events, Input, Point, Reply, SandboxHandle, ServiceHandle,
+    client, decode, failure,
 };
 
 #[wasm_bindgen]
@@ -42,6 +42,11 @@ fn value(reply: Reply) -> Result<JsValue, JsValue> {
         }
         Reply::Service(s) => ServiceHandle(Arc::new(s)).into(),
         Reply::Sandbox(s) => SandboxHandle(Arc::from(s)).into(),
+        Reply::Branches(branches) => branches
+            .into_iter()
+            .map(|branch| JsValue::from(BranchHandle(Arc::new(branch.into()))))
+            .collect::<Array>()
+            .into(),
         Reply::Command(c) => Command(Arc::new(c)).into(),
         Reply::Point(p) => Point(Arc::from(p)).into(),
         Reply::Input(input) => Input(Arc::new(input)).into(),

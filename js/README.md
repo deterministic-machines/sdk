@@ -119,6 +119,21 @@ or compile the TypeScript example.
   to get there. Its
   `branchedFrom` says where the switch landed. A refusal throws
   `ApiError` with dvm.run's reason.
+- `branchMany(thread, event, count)` on an ended sandbox, or
+  `branchMany(count)` on a point, makes `count` such sandboxes, at most
+  64, in one request, all or none. It resolves at once to a `Branch`
+  each, in the order dvm.run admitted them. Each runs live as soon as a
+  runner has room for it, so there can be fewer runners than branches:
+  `branch.ready()` resolves to its `Sandbox` then, whether or not its
+  siblings started, or rejects with why it never will. Aborting
+  `ready()`'s signal, or its failure, stops the branch; `branch.stop()`
+  stops one `ready()` never took. The request isn't retried once it may
+  have reached dvm.run.
+- `history()` resolves to the tree of branches a sandbox is in
+  (`api.SandboxHistory`): its `root`, and its `nodes`, each with its
+  `id`, its `run` (`null` for an ancestor that can't be selected),
+  `branched_from`, the point `requested`, and `length_us`, each `null`
+  when unknown.
 - Calls and command waits take `{ signal }` for an `AbortSignal`. Aborting
   a wait leaves the command running.
 - The address is `DVM_API_URL`, the key is `DVM_API_KEY`, else the key
@@ -128,6 +143,13 @@ or compile the TypeScript example.
 const point = await sandbox.seek({ atNs: 2_000_000_000 });
 await using branch = await point.branch();
 console.log(branch.branchedFrom, (await branch.run("ls /tmp")).stdout);
+
+const codes = await Promise.all(
+  (await point.branchMany(8)).map(async (branch) => {
+    await using rollout = await branch.ready();
+    return (await rollout.run("python act.py")).exitCode;
+  }),
+);
 ```
 
 ## Wire format

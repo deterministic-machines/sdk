@@ -53,6 +53,18 @@ export type Billing = { enabled: boolean, subscription: Subscription | null, pro
 export type BillingRedirect = { url: string, };
 
 /**
+ * What `POST /api/sandboxes/{id}/branches` made: its sandboxes, in the
+ * order they were admitted.
+ */
+export type BranchBatch = { sandboxes: Array<SandboxId>, };
+
+/**
+ * `POST /api/sandboxes/{id}/branches`: `count` new sandboxes, each a
+ * branch at `at`, made together or not at all.
+ */
+export type BranchMany = { at: BranchSandbox, count: number, };
+
+/**
  * `POST /api/sandboxes/{id}/branch`: the point of its recording a new
  * sandbox replays to, then runs live from.
  */
@@ -221,6 +233,13 @@ export type FormCheck = { "kind": "valid", draft: SandboxDraft, command_line: st
  * A field of the new-sandbox form.
  */
 export type FormField = "name" | "image" | "entrypoint" | "command" | "environment" | "cpus" | "memory" | "seed" | "network";
+
+/**
+ * A sandbox of a [`SandboxHistory`]. Without a run, it's an ancestor that
+ * can't be selected. Where it was branched from, the point that was asked
+ * for, and its recording's length are null when unknown.
+ */
+export type HistoryNode = { id: SandboxId, run: Run | null, branched_from: BranchedFrom | null, requested: BranchSandbox | null, length_us: number | null, };
 
 /**
  * A Docker image reference, as `docker run` takes it: `alpine`,
@@ -401,6 +420,12 @@ environment: Array<EnvironmentVariable>, cpus: number, memory_mib: number,
  * A whole number, as typed.
  */
 seed: string, };
+
+/**
+ * `GET /api/sandboxes/{id}/history`: the tree of branches it is in, from
+ * `root`, the sandbox none of them was branched from.
+ */
+export type SandboxHistory = { root: SandboxId, nodes: Array<HistoryNode>, };
 
 export type SandboxId = number;
 

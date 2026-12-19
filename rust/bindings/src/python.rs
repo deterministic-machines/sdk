@@ -1,9 +1,14 @@
 use std::sync::Arc;
 
 use crate::{
-    Client, Command, Events, Input, Point, Reply, SandboxHandle, ServiceHandle, client, failure,
+    BranchHandle, Client, Command, Events, Input, Point, Reply, SandboxHandle, ServiceHandle,
+    client, failure,
 };
-use pyo3::{exceptions::PyRuntimeError, prelude::*, types::PyBytes};
+use pyo3::{
+    exceptions::PyRuntimeError,
+    prelude::*,
+    types::{PyBytes, PyList},
+};
 
 #[pymodule]
 fn _dvm(module: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -31,6 +36,13 @@ fn value(py: Python<'_>, reply: Reply) -> PyResult<Py<PyAny>> {
             .unbind(),
         Reply::Service(s) => Py::new(py, ServiceHandle(Arc::new(s)))?.into_any(),
         Reply::Sandbox(s) => Py::new(py, SandboxHandle(Arc::from(s)))?.into_any(),
+        Reply::Branches(branches) => {
+            let handles = branches
+                .into_iter()
+                .map(|branch| Py::new(py, BranchHandle(Arc::new(branch.into()))))
+                .collect::<PyResult<Vec<_>>>()?;
+            PyList::new(py, handles)?.into_any().unbind()
+        }
         Reply::Command(c) => Py::new(py, Command(Arc::new(c)))?.into_any(),
         Reply::Point(p) => Py::new(py, Point(Arc::from(p)))?.into_any(),
         Reply::Input(input) => Py::new(py, Input(Arc::new(input)))?.into_any(),
@@ -38,6 +50,15 @@ fn value(py: Python<'_>, reply: Reply) -> PyResult<Py<PyAny>> {
             Py::new(py, Events(Arc::new(tokio::sync::Mutex::new(events))))?.into_any()
         }
     })
+}
+
+impl Drop for BranchHandle {
+    fn drop(&mut self) {
+        // Python frees it on its own thread, where a branch no one took
+        // couldn't spawn its stop.
+        let _runtime = pyo3_async_runtimes::tokio::get_runtime().enter();
+        drop(self.0.take());
+    }
 }
 
 pub(super) fn schedule(

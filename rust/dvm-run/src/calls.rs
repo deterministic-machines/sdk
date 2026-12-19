@@ -1,5 +1,5 @@
 use crate::{Controller, Error, Result};
-use dvm_api::{Run, RunState, SandboxId};
+use dvm_api::{Run, RunAction, RunState, SandboxId};
 use reqwest::Method;
 use std::sync::Arc;
 /// A sandbox's calls: its client,
@@ -32,6 +32,21 @@ impl SandboxCalls {
 
     pub(crate) async fn state(&self) -> Result<RunState> {
         Ok(self.sandbox().await?.run.state)
+    }
+
+    /// Ends it, as `docker kill` does, and waits until it has ended. One
+    /// that already ended stays as it is.
+    pub(crate) async fn stop(&self) -> Result<()> {
+        match self.client.act(self.id, RunAction::Stop).await {
+            Ok(_) => {}
+            Err(refused @ Error::Conflict { .. }) => {
+                if self.state().await?.is_active() {
+                    return Err(refused);
+                }
+            }
+            Err(error) => return Err(error),
+        };
+        Ok(())
     }
 
     /// What `call` answers; if it's refused because the sandbox ended, that

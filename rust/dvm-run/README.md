@@ -128,6 +128,20 @@ cleanup to finish.
   to get there. Its
   `branched_from()` says where the switch landed. A refusal returns the
   status's error with dvm.run's reason.
+- `branch_many(thread, event, count)` on an ended sandbox, or
+  `branch_many(count)` on a point, makes `count` such sandboxes, at most
+  `BranchMany::MAX_COUNT` (64), in one request, all or none. It returns
+  at once a `Branch` each, in the order dvm.run admitted them. Each runs
+  live as soon as a runner has room for it, so there can be fewer runners
+  than branches: `branch.ready().await` returns its `Sandbox` then,
+  whether or not its siblings started, or why it never will. A `Branch`
+  dropped before `ready()` returns, `ready()` included, stops its sandbox;
+  `branch.stop().await` stops it and waits. The request isn't retried
+  once it may have reached dvm.run.
+- `history()` returns the tree of branches a sandbox is in: its `root`,
+  and its `nodes`, each with its `id`, its `run` (none for an ancestor
+  that can't be selected), `branched_from`, the point `requested`, and
+  `length_us`, each `None` when unknown.
 - The address is `DVM_API_URL`, the key is `DVM_API_KEY`, else the key
   `dvm-run login` saved for that address; both can be given in code.
 
@@ -138,6 +152,14 @@ branch.scope(async |branch| {
     println!("{:?} {:?}", branch.branched_from(), branch.run("ls /tmp").await?.stdout);
     Ok(())
 }).await?;
+
+let rollouts = point.branch_many(8).await?.into_iter().map(|branch| async move {
+    let rollout = branch.ready().await?;
+    rollout.scope(async |rollout| rollout.run("python act.py").await).await
+});
+for result in futures::future::join_all(rollouts).await {
+    println!("{}", result?.exit_code);
+}
 ```
 
 ## Wire format

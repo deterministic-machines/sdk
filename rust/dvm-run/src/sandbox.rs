@@ -4,8 +4,8 @@ use std::future::IntoFuture;
 use std::sync::{Arc, Mutex};
 
 use dvm_api::{
-    BranchSandbox, BranchedFrom, EnvironmentVariable, RunAction, RunOutput, RunState, SandboxDraft,
-    SandboxId, SandboxNetwork, SandboxSpec, SeekTarget,
+    BranchMany, BranchSandbox, BranchedFrom, EnvironmentVariable, RunAction, RunOutput, RunState,
+    SandboxDraft, SandboxHistory, SandboxId, SandboxNetwork, SandboxSpec, SeekTarget,
 };
 
 use crate::command::{CommandLine, RunBuilder, StartBuilder, WriteFileBuilder, no_commands};
@@ -116,7 +116,7 @@ impl SandboxBuilder {
 
     async fn create(self) -> Result<Sandbox> {
         let created = self.client.enqueue(&self.draft).await?;
-        Sandbox::started(self.client, created, Some(0)).await
+        Sandbox::started(Starting::new(self.client, created.id), created, Some(0)).await
     }
 }
 
@@ -188,25 +188,39 @@ impl Sandbox {
         }
     }
 
-    async fn branch_from(parent: &SandboxCalls, thread: u64, event: u64) -> Result<Self> {
-        let created = parent
-            .client
-            .branch_sandbox(parent.id, &BranchSandbox { thread, event })
-            .await?;
-        Self::started(parent.client.clone(), created, None).await
+    async fn branch_from(parent: &SandboxCalls, at: BranchSandbox) -> Result<Self> {
+        let created = parent.client.branch_sandbox(parent.id, &at).await?;
+        Self::started(
+            Starting::new(parent.client.clone(), created.id),
+            created,
+            None,
+        )
+        .await
     }
 
     async fn started(
-        client: Arc<Controller>,
-        created: dvm_api::Sandbox,
+        starting: Starting,
+        made: dvm_api::Sandbox,
         input_offset: Option<u64>,
     ) -> Result<Self> {
-        let calls = SandboxCalls::new(client, created.id);
-        // Dropped while it starts, it's stopped: no one holds it.
-        let mut stop_on_drop = StopOnDrop(Some(calls.clone()));
-        let live = calls.wait_until_live(created).await?;
-        stop_on_drop.0 = None;
+        let (calls, live) = starting.live(made).await?;
         Ok(Self::new(calls, live, input_offset))
+    }
+
+    async fn branch_many_from(
+        parent: &SandboxCalls,
+        at: BranchSandbox,
+        count: u32,
+    ) -> Result<Vec<Branch>> {
+        let batch = parent
+            .client
+            .branch_many(parent.id, &BranchMany { at, count })
+            .await?;
+        Ok(batch
+            .sandboxes
+            .into_iter()
+            .map(|id| Branch(Starting::new(parent.client.clone(), id)))
+            .collect())
     }
 
     pub fn id(&self) -> SandboxId {
@@ -231,7 +245,20 @@ impl Sandbox {
     /// recorded, with the same spec. Its [`Sandbox::branched_from`] says
     /// where the switch landed.
     pub async fn branch(&self, thread: u64, event: u64) -> Result<Sandbox> {
-        Self::branch_from(&self.calls, thread, event).await
+        Self::branch_from(&self.calls, BranchSandbox { thread, event }).await
+    }
+
+    /// `count` new sandboxes, each as [`Sandbox::branch`] makes one, made
+    /// together or not at all: a [`Branch`] each, in the order dvm.run
+    /// admitted them, once it has. Each runs live as soon as a runner has
+    /// room for it, so one can be used before the others start.
+    pub async fn branch_many(&self, thread: u64, event: u64, count: u32) -> Result<Vec<Branch>> {
+        Self::branch_many_from(&self.calls, BranchSandbox { thread, event }, count).await
+    }
+
+    /// The tree of branches it is in.
+    pub async fn history(&self) -> Result<SandboxHistory> {
+        self.calls.client.sandbox_history(self.calls.id).await
     }
 
     /// Where it is: queued, running, paused, exited, stopped, failed.
@@ -261,17 +288,7 @@ impl Sandbox {
     /// recording stays whole: it can be sought and inspected like an exited
     /// one. One that already ended stays as it is.
     pub async fn stop(&self) -> Result<()> {
-        let calls = &self.calls;
-        match calls.client.act(calls.id, RunAction::Stop).await {
-            Ok(_) => {}
-            Err(refused @ Error::Conflict { .. }) => {
-                if calls.state().await?.is_active() {
-                    return Err(refused);
-                }
-            }
-            Err(error) => return Err(error),
-        };
-        Ok(())
+        self.calls.stop().await
     }
 
     /// The program's exit code; stopped and failed runs return their error.
@@ -383,8 +400,68 @@ impl Sandbox {
     }
 }
 
-/// Stops the sandbox, if it's still held when dropped: a creation given up
-/// on leaves nothing running.
+/// A sandbox made, until it runs live: given up on before then, it's
+/// stopped, as no one else holds it.
+#[derive(Debug)]
+struct Starting {
+    calls: SandboxCalls,
+    stop_on_drop: StopOnDrop,
+}
+
+impl Starting {
+    fn new(client: Arc<Controller>, id: SandboxId) -> Self {
+        let calls = SandboxCalls::new(client, id);
+        Self {
+            stop_on_drop: StopOnDrop(Some(calls.clone())),
+            calls,
+        }
+    }
+
+    /// Its calls and how it is once it runs live, from `made`, as it was
+    /// last read: whoever takes them holds it from then on.
+    async fn live(self, made: dvm_api::Sandbox) -> Result<(SandboxCalls, dvm_api::Sandbox)> {
+        let Self {
+            calls,
+            mut stop_on_drop,
+        } = self;
+        let live = calls.wait_until_live(made).await?;
+        stop_on_drop.0 = None;
+        Ok((calls, live))
+    }
+}
+
+/// One of [`Sandbox::branch_many`]'s sandboxes, until it runs live. Dropped
+/// before [`Branch::ready`] returns, it's stopped, as no one holds it.
+#[derive(Debug)]
+#[must_use = "a branch dropped before it's ready is stopped"]
+pub struct Branch(Starting);
+
+impl Branch {
+    pub fn id(&self) -> SandboxId {
+        self.0.calls.id
+    }
+
+    /// The sandbox once it runs live, as [`Sandbox::branch`] returns one,
+    /// or why it never will.
+    pub async fn ready(self) -> Result<Sandbox> {
+        let made = self.0.calls.sandbox().await?;
+        Sandbox::started(self.0, made, None).await
+    }
+
+    /// Ends it, and waits until it has ended.
+    pub async fn stop(self) -> Result<()> {
+        let Starting {
+            calls,
+            mut stop_on_drop,
+        } = self.0;
+        calls.stop().await?;
+        stop_on_drop.0 = None;
+        Ok(())
+    }
+}
+
+/// Stops the sandbox, if it's still held when dropped.
+#[derive(Debug)]
 struct StopOnDrop(Option<SandboxCalls>);
 
 impl Drop for StopOnDrop {
@@ -527,7 +604,19 @@ impl SandboxPoint {
 
     /// [`Sandbox::branch`] at this point.
     pub async fn branch(&self) -> Result<Sandbox> {
-        Sandbox::branch_from(&self.calls, self.thread(), self.event()).await
+        Sandbox::branch_from(&self.calls, self.branch_point()).await
+    }
+
+    /// [`Sandbox::branch_many`] at this point.
+    pub async fn branch_many(&self, count: u32) -> Result<Vec<Branch>> {
+        Sandbox::branch_many_from(&self.calls, self.branch_point(), count).await
+    }
+
+    fn branch_point(&self) -> BranchSandbox {
+        BranchSandbox {
+            thread: self.thread(),
+            event: self.event(),
+        }
     }
 
     pub fn ns(&self) -> Option<u64> {

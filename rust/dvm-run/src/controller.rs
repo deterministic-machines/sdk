@@ -138,6 +138,20 @@ impl Controller {
         )
         .await
     }
+    /// Not retried once it may have reached dvm.run: a lost answer can
+    /// hide a batch it made.
+    pub async fn branch_many(&self, id: SandboxId, request: &BranchMany) -> Result<BranchBatch> {
+        self.json(
+            Method::POST,
+            &format!("/sandboxes/{id}/branches"),
+            &[],
+            Some(request),
+        )
+        .await
+    }
+    pub async fn sandbox_history(&self, id: SandboxId) -> Result<SandboxHistory> {
+        self.get(&format!("/sandboxes/{id}/history")).await
+    }
     pub async fn delete_sandbox(&self, id: SandboxId) -> Result<()> {
         self.json(
             Method::DELETE,

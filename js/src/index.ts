@@ -27,6 +27,7 @@ export {
 } from "./point.ts";
 export { type RunKind, RunState } from "./run-state.ts";
 export {
+  Branch,
   type BranchedFrom,
   type NetworkMode,
   Sandbox,

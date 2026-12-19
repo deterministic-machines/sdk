@@ -1,6 +1,7 @@
 import type * as core from "./wasm/core.js";
 import type {
   BranchedFrom as ApiBranchedFrom,
+  SandboxHistory,
   SeekTarget,
   SandboxSpec as ApiSpec,
 } from "./controller-api.ts";
@@ -157,6 +158,21 @@ export class Sandbox extends Commands<core.SandboxHandle> implements AsyncDispos
     return Sandbox.wrap(await call(this.handle.branch(JSON.stringify([thread, event]), signal), signal));
   }
 
+  /** `count` new sandboxes, each as `branch` makes one, made together or not
+   * at all: a `Branch` each, in the order dvm.run admitted them, once it
+   * has. Each runs live as soon as a runner has room for it, so one can be
+   * used before the others start. */
+  async branchMany(thread: number, event: number, count: number, { signal }: CallOptions = {}): Promise<Branch[]> {
+    return Branch.wrapAll(
+      await call(this.handle.branch_many(JSON.stringify([thread, event, count]), signal), signal),
+    );
+  }
+
+  /** The tree of branches it is in. */
+  history({ signal }: CallOptions = {}): Promise<SandboxHistory> {
+    return call(this.handle.history("[]", signal), signal);
+  }
+
   static async connect(id: number, options: ClientOptions & CallOptions = {}): Promise<Sandbox> {
     const client = await connect(options);
     return Sandbox.wrap(await call(client.connect(JSON.stringify([id]), options.signal), options.signal));
@@ -219,5 +235,33 @@ export class Sandbox extends Commands<core.SandboxHandle> implements AsyncDispos
 
   async [Symbol.asyncDispose](): Promise<void> {
     if ((await this.state()).isActive) await this.stop();
+  }
+}
+
+/** One of `branchMany`'s sandboxes, until it runs live. */
+export class Branch {
+  readonly id: number;
+  readonly #handle: core.BranchHandle;
+
+  private constructor(handle: core.BranchHandle, id: number) {
+    this.#handle = handle;
+    this.id = id;
+  }
+
+  /** @internal */
+  static async wrapAll(handles: core.BranchHandle[]): Promise<Branch[]> {
+    return Promise.all(handles.map(async (handle) => new Branch(handle, await call(handle.info("[]")))));
+  }
+
+  /** The sandbox once it runs live, as `branch` resolves to one, or why it
+   * never will. It takes the branch: aborting `signal`, or a failure, stops
+   * it. */
+  async ready({ signal }: CallOptions = {}): Promise<Sandbox> {
+    return Sandbox.wrap(await call(this.#handle.ready("[]", signal), signal));
+  }
+
+  /** Stops it, unless `ready` took it, and waits until it has ended. */
+  stop({ signal }: CallOptions = {}): Promise<void> {
+    return call(this.#handle.stop("[]", signal), signal);
   }
 }
