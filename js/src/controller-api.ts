@@ -293,7 +293,13 @@ export type InspectionSnapshots = { memory_bytes: number, memory_limit_bytes: nu
  */
 disk_bytes: number, disk_limit_bytes: number, extra_disk_bytes: number | null, scout_ended: boolean | null, entries: Array<InspectionSnapshot>, };
 
-export type InspectionStop = { number: number, thread: number, process: number, operations: number, event: number, recording_ns: number | null, at: StopEvent, stats: { [key in string]: number }, };
+export type InspectionStop = { number: number,
+/**
+ * The inspection version returned when the seek that landed this stop
+ * was accepted. Stops reached by a step or watch, and responses from an
+ * older controller, omit it.
+ */
+seek_id?: number, thread: number, process: number, operations: number, event: number, recording_ns: number | null, at: StopEvent, stats: { [key in string]: number }, };
 
 export type InspectionWatches = { watch_points?: WatchPoints, };
 
