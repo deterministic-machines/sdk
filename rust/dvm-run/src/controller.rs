@@ -3,6 +3,7 @@ use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use reqwest::Method;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
+use crate::client::Query;
 use crate::{Controller, Error, Result};
 
 #[derive(Serialize, Deserialize)]
@@ -369,12 +370,17 @@ impl Controller {
         self.post(&format!("/sandboxes/{id}/film")).await
     }
     pub async fn film(&self, id: SandboxId, offset: Option<u64>) -> Result<Frame<FilmPart>> {
+        self.film_frame(id, &optional("offset", offset)).await
+    }
+    /// What `film(id, None)` says of the film, without its bytes: a
+    /// controller that predates the ask answers as `film(id, None)` does.
+    pub async fn film_header(&self, id: SandboxId) -> Result<Frame<FilmPart>> {
+        self.film_frame(id, &[("header", "true".to_owned())]).await
+    }
+    async fn film_frame(&self, id: SandboxId, query: Query<'_>) -> Result<Frame<FilmPart>> {
         frame(
             &self
-                .get_bytes(
-                    &format!("/sandboxes/{id}/film"),
-                    &optional("offset", offset),
-                )
+                .get_bytes(&format!("/sandboxes/{id}/film"), query)
                 .await?,
         )
     }

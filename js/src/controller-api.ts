@@ -154,6 +154,15 @@ export type DecodedArgument = { arg: number, truncated?: boolean, } & ({ "path":
 
 export type DecodedValue = { "path": string } | { "strings": Array<string> } | { "address": string } | { "bytes": string };
 
+export type DesktopButton = "left" | "middle" | "right";
+
+/**
+ * A press of a button of the sandbox's desktop, a `press` line of a
+ * [`DESKTOP_SCRIPT`]'s stdin, at the first input mark by which the
+ * sandbox was written it; at most one of each button a mark.
+ */
+export type DesktopPress = { at_us: number, button: DesktopButton, };
+
 export type DirectoryEntry = { name: FileName, file: number, type: FileType, };
 
 export type DirectoryPage = { entries: Array<DirectoryEntry>, next: number | null, };
@@ -497,7 +506,7 @@ export type SandboxStarted = { pid: number, argv: Array<string>, };
 
 export type SandboxStdin = { close?: boolean, };
 
-export type SandboxTimeline = { length_us: number, bucket_us: number, threads: Array<ThreadLane>, left_out: LeftOutThreads, output: Array<OutputMark>, input: Array<InputMark>, execs: Array<ExecEvent>, log_bytes?: number, log_parts?: LogParts, cores?: CoreTimeline, };
+export type SandboxTimeline = { length_us: number, bucket_us: number, threads: Array<ThreadLane>, left_out: LeftOutThreads, output: Array<OutputMark>, input: Array<InputMark>, execs: Array<ExecEvent>, log_bytes?: number, log_parts?: LogParts, cores?: CoreTimeline, desktop_presses?: Array<DesktopPress>, };
 
 export type SandboxWrite = { path: string, mode?: number | null, last?: boolean, };
 
@@ -613,3 +622,4 @@ export type WatchPoints = Array<WatchPoint>;
 export type WatchedEvent = { sequence: number, thread: number, process: number, operations: number, event: number, recording_ns: number | null, at: StopEvent, };
 
 export type WatchedEvents = { events: Array<WatchedEvent>, truncated: boolean, total: number, };
+export const DESKTOP_SCRIPT = "dvm-desktop </dev/null && exec /.dvm/desktop-input";

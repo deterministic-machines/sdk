@@ -153,6 +153,12 @@ export class Client {
     const [part, bytes] = await call(this.#core.film(JSON.stringify([id, offset]), signal), signal);
     return { part, bytes };
   };
+  /** What `film(id)` says of the film, without its bytes: a controller that
+   * predates the ask answers as `film(id)` does. */
+  filmHeader = async (id: number, signal?: AbortSignal): Promise<{ part: api.FilmPart; bytes: Bytes }> => {
+    const [part, bytes] = await call(this.#core.film_header(JSON.stringify([id]), signal), signal);
+    return { part, bytes };
+  };
   stopScreen = async (
     id: number,
     stop: number,

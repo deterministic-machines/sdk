@@ -160,6 +160,11 @@ class AsyncClient:
     async def film(self, sandbox: int, offset: int | None = None):
         return await call(self._client.film, sandbox, offset)
 
+    async def film_header(self, sandbox: int):
+        """What `film(sandbox)` says of the film, without its bytes: a
+        controller that predates the ask answers as `film(sandbox)` does."""
+        return await call(self._client.film_header, sandbox)
+
     async def stop_screen(self, sandbox: int, stop: int):
         return await call(self._client.stop_screen, sandbox, stop)
 

@@ -1224,3 +1224,40 @@ async fn an_evaluation_is_put_as_given_retried_and_kept_apart_from_the_exit_code
     let detailed = json!({"label": "tests", "passed": false, "detail": "2 failed\n\ttest_io"});
     assert_eq!(*bodies.lock().unwrap(), [given.clone(), given, detailed]);
 }
+
+#[tokio::test]
+async fn a_films_header_is_asked_alone_and_its_frame_kept_as_answered() {
+    use axum::extract::Query;
+    use dvm_run::api::{FilmPart, FilmState, SandboxFilm, encode_frame};
+    use std::sync::Mutex;
+
+    let part = FilmPart {
+        film: SandboxFilm {
+            replayed_ns: None,
+            run: Some(RunId::new(9)),
+            screen: None,
+            state: FilmState::Complete,
+            format: 1,
+            length: 3,
+            prefix: None,
+        },
+        offset: 0,
+    };
+    let frame = encode_frame(&part, b"old");
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    let router = Router::new().route(
+        "/api/sandboxes/1/film",
+        get(move |Query(query): Query<Vec<(String, String)>>| {
+            seen.lock().unwrap().push(query);
+            let frame = frame.clone();
+            async move { frame }
+        }),
+    );
+    let client = controller(router).await;
+
+    let answer = client.film_header(SandboxId::new(1)).await.unwrap();
+    assert_eq!((answer.header, answer.payload), (part, b"old".to_vec()));
+    let header = vec![("header".to_owned(), "true".to_owned())];
+    assert_eq!(*asked.lock().unwrap(), [header]);
+}

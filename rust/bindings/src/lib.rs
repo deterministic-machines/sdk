@@ -183,6 +183,7 @@ expose! { Client(sdk::Client) as c {
     download_changes(id:SandboxId,export:RunId) => Ok(Reply::Bytes(c.download_changes(id,export).await?)),
     make_film(id:SandboxId) => json(c.make_film(id).await?),
     film(id:SandboxId,offset:Option<u64>) => frame(c.film(id,offset).await?),
+    film_header(id:SandboxId) => frame(c.film_header(id).await?),
     stop_screen(id:SandboxId,stop:u64) => match c.stop_screen(id,stop).await? { Some(f)=>frame(f),None=>json(()) },
     live_screen(id:SandboxId,after:Option<u64>) => frame(c.live_screen(id,after).await?),
 }}
