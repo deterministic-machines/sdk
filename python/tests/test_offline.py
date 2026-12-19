@@ -72,3 +72,29 @@ def test_a_films_header_is_asked_alone_and_its_frame_kept_as_answered():
             assert seen == [b"/api/sandboxes/7/film?header=true"]
 
     asyncio.run(check())
+
+
+def test_a_calls_output_is_asked_by_its_id_given_by_name_or_position():
+    seen = []
+    output = {"stdout": "AP8K", "stderr": "ZXJy", "truncated": True}
+    answer = json.dumps(output).encode()
+
+    async def controller(reader, writer):
+        headers = await reader.readuntil(b"\r\n\r\n")
+        seen.append(headers.split()[1])
+        writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(answer) + answer)
+        await writer.drain()
+        writer.close()
+
+    async def check():
+        async with await asyncio.start_server(controller, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            client = AsyncClient(api_url=f"http://127.0.0.1:{port}", api_key="dvm_test")
+            assert await client.call_output(7, call=3) == output
+            assert await client.call_output(7, 4) == output
+            assert seen == [
+                b"/api/sandboxes/7/calls/3/output",
+                b"/api/sandboxes/7/calls/4/output",
+            ]
+
+    asyncio.run(check())
