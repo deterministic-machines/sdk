@@ -52,6 +52,12 @@ pub struct SandboxInspection {
 #[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
 pub struct InspectionStop {
     pub number: u64,
+    /// The inspection version returned when the seek that landed this stop
+    /// was accepted. Stops reached by a step or watch, and responses from an
+    /// older controller, omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub seek_id: Option<u64>,
     #[serde(flatten)]
     pub stop: DvmStop,
 }
@@ -114,4 +120,40 @@ pub struct InspectionSnapshots {
     #[serde(default)]
     pub scout_ended: Option<bool>,
     pub entries: Vec<InspectionSnapshot>,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde::de::DeserializeOwned;
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn round_trip<T: DeserializeOwned + Serialize>(wire: &Value) -> T {
+        let decoded: T = serde_json::from_slice(&serde_json::to_vec(wire).unwrap()).unwrap();
+        assert_eq!(&serde_json::to_value(&decoded).unwrap(), wire);
+        decoded
+    }
+
+    #[test]
+    fn a_seek_id_sits_beside_the_flattened_stop_only_when_a_seek_landed_it() {
+        let stepped = json!({
+            "number": 1, "thread": 1, "process": 1, "operations": 40, "event": 5,
+            "recording_ns": null, "at": {"arrival": {"rip": "0x401000"}}, "stats": {},
+        });
+        let mut sought = stepped.clone();
+        sought["seek_id"] = json!(7);
+        for (stop, seek_id) in [(stepped, None), (sought, Some(7))] {
+            let inspection = json!({
+                "sandbox": 4, "state": {"kind": "paused"}, "version": 9, "stop_count": 1,
+                "latest_stop": stop, "watch_points": [], "collecting_events": false,
+                "stop_reason": null, "returns": 0,
+            });
+            let latest = round_trip::<SandboxInspection>(&inspection)
+                .latest_stop
+                .unwrap();
+            assert_eq!((latest.seek_id, latest.stop.event), (seek_id, 5));
+            round_trip::<Vec<InspectionStop>>(&json!([stop]));
+        }
+    }
 }
