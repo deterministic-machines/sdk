@@ -1,7 +1,6 @@
 //! The API keys `dvm login` saved, by the address of the dvm.run each is
 //! for: `dvm/credentials.json` in `$XDG_CONFIG_HOME`, else in `~/.config`,
-//! readable by its user alone. The Python and JS SDKs read and write the
-//! same file.
+//! readable by its user alone. The Python and JS SDKs read the same file.
 
 use std::collections::BTreeMap;
 use std::fs;

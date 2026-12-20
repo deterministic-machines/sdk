@@ -13,11 +13,23 @@ resources are managed automatically.
 | JavaScript, TypeScript | [`js/`](js) | [`dvm-run`](https://www.npmjs.com/package/dvm-run) |
 | Rust | [`rust/`](rust) | [`dvm-run`](https://crates.io/crates/dvm-run), over [`dvm-api`](https://crates.io/crates/dvm-api) |
 
-Install the [dvm CLI](js/README.md#the-dvm-cli)
-with `npm install -g dvm-run`. Run `dvm login` and `dvm ls`, then open
-a terminal with `dvm shell 123`. Use your computer’s ID in place of `123`.
-The CLI and all three SDKs use the same saved credentials. Starting with
-0.6, the Python and Rust packages install only their libraries.
+Install `dvm` once with your preferred package manager.
+
+| Package manager | Command |
+| --- | --- |
+| Cargo | `cargo install dvm-run --locked` |
+| pip | `pip install dvm-run` |
+| npm | `npm install -g dvm-run` |
+
+Run `dvm login` and `dvm ls`, then open a terminal with `dvm shell 123`.
+Use your computer's ID in place of `123`. The CLI and all three SDKs share
+the saved credentials.
+
+The [CLI](rust/dvm-run/src/bin/dvm) is written in Rust. The Python wheels
+and npm package ship the same executable for each platform. Linux builds
+use static musl on x86-64 and Arm64. macOS supports Intel and Apple
+silicon, and Windows supports x64. Cargo builds from source for the host
+by default. See [building for musl](rust/dvm-run/README.md#the-dvm-cli).
 
 The documentation for all three, and for the API they call, is at
 [docs.dvm.run](https://docs.dvm.run/); its source is [`docs/`](docs).
@@ -33,7 +45,8 @@ WebAssembly module. The dashboard calls the public JavaScript package.
 Dashboard ─┐
 Node ──────┴─ dvm-run (JS) ── Wasm ─┐
 Python ────── dvm-run (PyO3) ───────┼─ Rust SDK ── HTTP and SSE ── Controller
-Rust ────────────────────────────────┘
+Rust ────────────────────────────────┤
+dvm CLI ─────────────────────────────┘
 ```
 
 Use `Client` in Rust or JavaScript and `AsyncClient` in Python for the
@@ -95,6 +108,14 @@ them, and `cargo test` and clippy build them. With `DVM_API_URL` and
 Regenerate the JS contract from the Rust types with
 `cd rust && cargo run -p dvm-api --features typescript --example typescript`.
 CI checks that the generated file is current.
+
+## Releasing the CLI
+
+The `native` workflow builds the CLI once per platform, puts it in the
+Python wheel and packs those same files into npm. Wait for a successful
+build on main before pushing the `python-v`, `js-v` and `rust-v` version
+tags at that commit. The Python and JS publishers download the tested
+artifacts for that commit. Cargo publishes the Rust source.
 
 ## License
 

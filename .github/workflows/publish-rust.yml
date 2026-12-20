@@ -28,6 +28,7 @@ jobs:
           for crate in dvm-api dvm-run; do
             grep -qx "version = \"${GITHUB_REF_NAME#rust-v}\"" "$crate/Cargo.toml"
           done
+      - run: sudo apt-get install -y --no-install-recommends xvfb
       - run: cargo test --locked --all-features
       - uses: rust-lang/crates-io-auth-action@v1
         id: auth

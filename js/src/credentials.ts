@@ -1,11 +1,10 @@
 /** The API keys `dvm login` saved, by the address of the dvm.run each is
  * for: `dvm/credentials.json` in `$XDG_CONFIG_HOME`, else in `~/.config`,
- * readable by its user alone. The Python SDK reads and writes the same
- * file. */
+ * shared with the Python and Rust SDKs. */
 
-import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import { DvmError } from "./errors.ts";
 
@@ -19,27 +18,6 @@ export async function savedKey(apiUrl: string): Promise<string | undefined> {
   const keys = await savedKeys(credentialsPath());
   const address = addressOf(apiUrl);
   return Object.hasOwn(keys, address) ? keys[address] : undefined;
-}
-
-/** Saves `key` for the dvm.run at `apiUrl`, in place of the one saved for it
- * before; the file it's in. */
-export async function saveKey(apiUrl: string, key: string): Promise<string> {
-  const path = credentialsPath();
-  const keys = await savedKeys(path);
-  keys[addressOf(apiUrl)] = key;
-  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-  // Written beside it, then moved over it, so a reader never sees half of
-  // it; made for its user alone before the key is in it.
-  const written = `${path}.new`;
-  await rm(written, { force: true });
-  const file = await open(written, "wx", 0o600);
-  try {
-    await file.writeFile(`${JSON.stringify({ keys }, null, 2)}\n`);
-  } finally {
-    await file.close();
-  }
-  await rename(written, path);
-  return path;
 }
 
 async function savedKeys(path: string): Promise<Record<string, string>> {

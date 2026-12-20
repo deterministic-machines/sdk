@@ -1,0 +1,29 @@
+name: Fetch tested packages
+description: Get packages built on main from the tagged commit
+inputs:
+  pattern:
+    description: Package artifact names
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: main
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow native.yml \
+          --event push --branch main --commit "$GITHUB_SHA" --status success \
+          --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+        if [[ -z "$run" ]]; then
+          echo "::error::Build native.yml successfully on main for $GITHUB_SHA before tagging"
+          exit 1
+        fi
+        echo "run=$run" >> "$GITHUB_OUTPUT"
+    - uses: actions/download-artifact@v4
+      with:
+        github-token: ${{ github.token }}
+        run-id: ${{ steps.main.outputs.run }}
+        pattern: ${{ inputs.pattern }}
+        merge-multiple: true
+        path: dist

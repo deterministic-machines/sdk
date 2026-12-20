@@ -24,12 +24,15 @@
     }
   },
   "bin": {
-    "dvm": "./dist/cli.js"
+    "dvm": "./bin/dvm"
   },
   "files": [
-    "dist"
+    "dist",
+    "bin",
+    "native"
   ],
   "scripts": {
+    "postinstall": "node bin/install.mjs",
     "prebuild": "node -e \"require('node:fs').rmSync('dist', {recursive:true, force:true})\"",
     "build": "tsc -p tsconfig.build.json && node -e \"require('node:fs').cpSync('src/wasm', 'dist/wasm', {recursive:true})\"",
     "check": "tsc",

@@ -40,11 +40,21 @@ an autonomous agent.
 
 ## Log in from a terminal
 
-Install the `dvm` CLI with Node.js 22.12 or later. One login saves a key
-that the CLI and all three SDKs share.
+Choose one way to install `dvm`. The CLI and all three SDKs share a single login.
+
+| Package manager | Install |
+| --- | --- |
+| Cargo | `cargo install dvm-run --locked` |
+| Python 3.12+ | `pip install dvm-run` |
+| Node.js 22.12+ | `npm install -g dvm-run` |
+
+The Python wheels and npm package ship the same Rust executable for Linux
+(x86-64 and Arm64, statically linked with musl), macOS (Intel and Apple
+silicon) and Windows (x64). Cargo compiles for your host by default.
+For static Linux builds with the musl toolchain, add
+`--target x86_64-unknown-linux-musl` or `--target aarch64-unknown-linux-musl`.
 
 ```sh
-npm install -g dvm-run
 dvm login
 ```
 

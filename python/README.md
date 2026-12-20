@@ -5,9 +5,12 @@ every call are documented at [docs.dvm.run](https://docs.dvm.run/).
 
 ```sh
 pip install dvm-run
-npm install -g dvm-run
 dvm login
 ```
+
+The wheel installs the Rust `dvm` CLI alongside Python. Activate your
+environment before running `dvm ls` or `dvm shell 123`. If you build the
+Python extension from source, install the CLI with `cargo install dvm-run --locked`.
 
 `dvm login` opens dvm.run in your browser, where you approve an API key
 for this machine; it saves the key in `~/.config/dvm/credentials.json`, where

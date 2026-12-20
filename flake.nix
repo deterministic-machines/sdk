@@ -98,9 +98,28 @@
             meta.platforms = [ "x86_64-linux" ];
           };
         sandboxServer = guestProgram "sandbox-server";
+        cli = pkgs.pkgsStatic.rustPlatform.buildRustPackage {
+          pname = "dvm";
+          version = (pkgs.lib.importTOML ./rust/dvm-run/Cargo.toml).package.version;
+          src = rustSource;
+          cargoLock.lockFile = ./rust/Cargo.lock;
+          cargoBuildFlags = [ "--package" "dvm-run" "--bin" "dvm" ];
+          nativeBuildInputs = [ pkgs.binutils ];
+          dontCargoUseSystemLibs = true;
+          preBuild = "unset NIX_CFLAGS_LINK";
+          doCheck = false;
+          postInstall = ''
+            if readelf -l -d "$out/bin/dvm" | grep -E 'INTERP|NEEDED'; then
+              echo "dvm must be statically linked" >&2
+              exit 1
+            fi
+            "$out/bin/dvm" --version
+          '';
+        };
       in
       {
         packages = pkgs.lib.optionalAttrs (system == "x86_64-linux") {
+          dvm = cli;
           js-sdk = jsSdk;
           python-sdk = pythonSdk;
           sandbox-server = sandboxServer;
