@@ -1,0 +1,128 @@
+name: native
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  wheel:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x64
+            triple: x86_64-unknown-linux-musl
+            target: x86_64
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64
+            triple: aarch64-unknown-linux-musl
+            target: aarch64
+          - os: macos-latest
+            platform: darwin-arm64
+            triple: aarch64-apple-darwin
+            target: aarch64
+          - os: macos-15-intel
+            platform: darwin-x64
+            triple: x86_64-apple-darwin
+            target: x86_64
+          - os: windows-latest
+            platform: win32-x64
+            triple: x86_64-pc-windows-msvc
+            target: x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.triple }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends musl-tools
+      - name: Install the Rust CLI into the wheel's scripts directory
+        shell: bash
+        run: |
+          cargo install --locked --path rust/dvm-run --target ${{ matrix.triple }} --root cli
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            readelf -l -d cli/bin/dvm > elf.txt
+            if grep -E 'INTERP|NEEDED' elf.txt; then exit 1; fi
+          fi
+          mkdir -p python/dvm._dvm.data/scripts
+          cp cli/bin/dvm* python/dvm._dvm.data/scripts/
+      - uses: PyO3/maturin-action@v1
+        with:
+          working-directory: python
+          target: ${{ matrix.target }}
+          manylinux: "2_28"
+          args: --release --locked --out dist --interpreter 3.12
+      - name: Check the installed binary and SDK
+        shell: bash
+        run: |
+          pip install python/dist/*.whl
+          python - <<'PY'
+          import dvm, pathlib, shutil, subprocess
+          cli = pathlib.Path(shutil.which("dvm"))
+          assert cli.read_bytes() == (pathlib.Path("cli/bin") / cli.name).read_bytes()
+          assert subprocess.check_output([cli, "--version"], text=True).strip() == f"dvm {dvm.__version__}"
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.platform }}
+          path: python/dist/*.whl
+          if-no-files-found: error
+
+  npm:
+    needs: wheel
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: js
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-*
+          path: wheels
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@0.2.130
+      - run: npm ci
+      - run: npm run wasm
+      - name: Pack the exact executables shipped in the wheels
+        run: |
+          for wheel in ../wheels/wheel-*; do
+            unzip -j "$wheel"/*.whl '*.data/scripts/dvm*' -d "native/${wheel##*wheel-}"
+          done
+          chmod +x native/*/dvm*
+          mkdir -p dist
+          touch dist/obsolete.js
+          npm pack
+      - name: Check both npm install modes
+        run: |
+          prefix="$RUNNER_TEMP/cli"
+          npm install --global --prefix "$prefix" ./dvm-run-*.tgz
+          test ! -e "$prefix/lib/node_modules/dvm-run/dist/obsolete.js"
+          test "$(ls "$prefix/bin")" = dvm
+          diff -r native "$prefix/lib/node_modules/dvm-run/native"
+          cmp native/linux-x64/dvm "$prefix/bin/dvm"
+          npm install --ignore-scripts --global --prefix "$prefix/fallback" ./dvm-run-*.tgz
+          version="dvm $(node -p 'require("./package.json").version')"
+          test "$("$prefix/bin/dvm" --version)" = "$version"
+          test "$("$prefix/fallback/bin/dvm" --version)" = "$version"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm
+          path: js/*.tgz
+          if-no-files-found: error

@@ -27,7 +27,7 @@ export interface CallOptions {
   signal?: AbortSignal;
 }
 
-export function apiUrlOf(given?: string): string {
+function apiUrlOf(given?: string): string {
   return (given || (typeof process !== "undefined" && process.env?.DVM_API_URL) || DEFAULT_API_URL).replace(
     /\/+$/,
     "",

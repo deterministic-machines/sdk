@@ -5,9 +5,29 @@ dvm.run's Rust SDK, on tokio. The guides and the API are documented at
 [docs.rs](https://docs.rs/dvm-run).
 
 ```sh
-cargo add dvm-run
-npm install -g dvm-run
+cargo add dvm-run --no-default-features
+```
+
+## The dvm CLI
+
+```sh
+cargo install dvm-run --locked
 dvm login
+dvm ls
+dvm shell 123
+```
+
+Replace `123` with a running computer's ID. For a single command, run
+`dvm exec 123 -- ls -la /tmp`. Terminal input is recorded, including
+hidden input.
+
+Cargo targets the host by default. For a static Linux build, install
+the musl C toolchain (`musl-tools` on Ubuntu) and select the musl target.
+On Arm64, substitute `aarch64` for `x86_64`.
+
+```sh
+rustup target add x86_64-unknown-linux-musl
+cargo install dvm-run --locked --target x86_64-unknown-linux-musl
 ```
 
 `dvm login` opens dvm.run in your browser, where you approve an API key

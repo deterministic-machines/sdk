@@ -1,0 +1,10 @@
+#!/usr/bin/env node
+// Windows command shims and installations with lifecycle scripts disabled.
+import { spawnSync } from "node:child_process";
+import { executable } from "./executable.mjs";
+
+const child = spawnSync(executable, process.argv.slice(2), { stdio: "inherit" });
+if (child.error) {
+  console.error(`dvm: cannot run the CLI for ${process.platform}-${process.arch}: ${child.error.message}`);
+}
+process.exitCode = child.status ?? 1;

@@ -3,3 +3,4 @@ __pycache__/
 /python/dist/
 /result
 /python/src/dvm/_dvm*.so
+/python/dvm._dvm.data/

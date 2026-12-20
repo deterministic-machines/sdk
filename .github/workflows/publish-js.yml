@@ -16,6 +16,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: npm
     permissions:
+      actions: read
+      contents: read
       id-token: write
     defaults:
       run:
@@ -28,16 +30,9 @@ jobs:
           registry-url: https://registry.npmjs.org
       - name: The tag is the package's version
         run: test "$(node -p 'require("./package.json").version')" = "${GITHUB_REF_NAME#js-v}"
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/packages
         with:
-          targets: wasm32-unknown-unknown
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-bindgen-cli@0.2.130
-      - run: npm ci
-      - run: npm run wasm
-      - run: npm test
+          pattern: npm
       # Trusted publishing needs npm 11.5.1 or later.
       - run: npm install --global npm@11
-      # Builds dist/ first (prepack).
-      - run: npm publish
+      - run: npm publish "../dist/dvm-run-${GITHUB_REF_NAME#js-v}.tgz"

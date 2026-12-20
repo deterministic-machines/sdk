@@ -50,7 +50,13 @@ impl Client {
     /// in `DVM_API_KEY`, else the one `dvm login` saved for it.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn from_env() -> Result<Self> {
-        let api_url = api_url_of(None);
+        Self::from_env_at(None)
+    }
+
+    /// Use the configured key for the given endpoint, defaulting to `DVM_API_URL`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_env_at(api_url: Option<&str>) -> Result<Self> {
+        let api_url = api_url_of(api_url);
         let key = match std::env::var("DVM_API_KEY") {
             Ok(key) if !key.is_empty() => Some(key),
             _ => credentials::saved_key(&api_url)?,

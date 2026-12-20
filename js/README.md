@@ -9,7 +9,9 @@ npm install dvm-run
 
 ## The dvm CLI
 
-Install the package globally to put `dvm` on your PATH.
+Install the package globally to put `dvm` on your PATH. The package
+includes the same Rust executable as the Python wheel for your platform.
+Installation needs no separate binary download.
 
 ```sh
 npm install -g dvm-run
