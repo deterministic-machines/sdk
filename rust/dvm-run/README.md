@@ -19,9 +19,9 @@ dvm shell 123
 
 Replace `123` with a running computer's ID. For a single command, run
 `dvm exec 123 -- ls -la /tmp`. Terminal input is recorded, including
-hidden input. `dvm reboot 123` reboots a running computer on the same
-release; its machine continues under a new ID, which it prints. `dvm boots
-123` lists the machine's boots.
+hidden input. `dvm reboot 123` reboots a running session on the same
+release and prints the new recording's ID. `dvm boots 123` lists the
+machine's boots.
 
 Cargo targets the host by default. For a static Linux build, install
 the musl C toolchain (`musl-tools` on Ubuntu) and select the musl target.

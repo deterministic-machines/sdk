@@ -249,11 +249,11 @@ fn a_rebootable_session_ends_at_eof_and_replays_identical_answers() {
             for (id, script) in [
                 (
                     1,
-                    "trap 'echo bye; exit 3' TERM; echo ready; while :; do sleep 1; done",
+                    "trap 'echo bye; exit 3' TERM; echo ready; read -r unused",
                 ),
-                (2, "trap '' TERM; echo ready; exec sleep 1000"),
+                (2, "trap '' TERM; echo ready; exec cat"),
             ] {
-                server.send(json!({"id":id,"run":{"script":script}}));
+                server.send(json!({"id":id,"run":{"script":script,"stdin":true}}));
                 let mut answers = Vec::new();
                 while output(&answers, "stdout") != b"ready\n" {
                     let answer = server.next();

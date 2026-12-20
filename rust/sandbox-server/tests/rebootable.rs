@@ -71,7 +71,7 @@ fn with_nothing_running_it_exits_0_at_eof() {
 #[test]
 fn at_eof_its_commands_get_sigterm_and_their_last_output_is_answered() {
     let mut server = rebootable(&[]);
-    server.send(json!({"id":1,"run":{"script":"trap 'echo bye; exit 3' TERM; echo ready; while :; do sleep 1; done"}}));
+    server.send(json!({"id":1,"run":{"stdin":true,"script":"trap 'echo bye; exit 3' TERM; echo ready; read -r unused"}}));
     ready(&mut server, 1);
     server.send(json!({"id":2,"run":{"argv":["cat"],"stdin":true}}));
     assert!(server.next().get("started").is_some());
@@ -102,7 +102,7 @@ fn after_the_grace_it_kills_and_leaves_pipes_held_outside_the_group() {
     let directory = tempfile::tempdir().unwrap();
     let gate = directory.path().join("daemon");
     let mut server = rebootable(&["--grace-ms", "0"]);
-    server.send(json!({"id":1,"run":{"script":"trap '' TERM; echo ready; exec sleep 1000"}}));
+    server.send(json!({"id":1,"run":{"stdin":true,"script":"trap '' TERM; echo ready; exec cat"}}));
     ready(&mut server, 1);
     server.send(json!({"id":2,"run":{
         "argv":["/bin/sh","-c","setsid /bin/sh -c 'printf \"%s\\n\" \"$$\" > \"$GATE\"; exec sleep infinity' & while [ ! -s \"$GATE\" ]; do :; done; exit 0"],

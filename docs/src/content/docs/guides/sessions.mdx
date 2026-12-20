@@ -159,14 +159,12 @@ recording and readable by anyone who can inspect it.
 
 ## Reboot
 
-Call `reboot` on a running session to boot its files again. dvm.run
-shuts the session down, saves its persistent files, and starts the
-machine's next boot from them: a fresh kernel on the same dvm release,
-recorded under its own ID. Running commands get SIGTERM and 10 seconds
-of the sandbox's time to exit before they are killed. It returns that
-boot once it runs live. Processes and
-memory don't survive; files do. For now, only a single-image session
-can reboot.
+Save your work before rebooting a single-image command session. Running
+commands get SIGTERM and up to 10 seconds of guest time to finish.
+The machine starts a fresh kernel from its saved files on the same dvm
+release. Processes, terminal connections and unsaved changes are lost.
+
+`reboot` returns a new handle when the next boot is live.
 
 <SdkTabs
   python="python/examples/reboot.py"
@@ -175,15 +173,15 @@ can reboot.
   region="reboot"
 />
 
-The two boots are one machine, and `boots` lists its recordings, oldest
-first, with the `current` one. Each boot keeps its own ID and recording:
-old links, seeks and branches stay on the boot they name. Nothing moves to
-the next boot on its own, so the old handle and its commands stay on the
-old boot, and what they send after the reboot is refused. A branch starts
-a machine of its own. Only the machine's latest boot can reboot, while
-it runs, and dvm.run reboots it once at most: a repeated request answers
-with that same boot or a conflict. A boot that can't reboot is refused
-before anything stops.
+The machine keeps its ID. Each boot has its own recording ID. Old links,
+seeks and branches stay on the recording they name. A branch starts a
+separate machine. Use the new handle to send commands after a reboot.
+
+Only the current running boot can reboot. Once dvm.run accepts a reboot,
+cancelling your call won’t stop it. If you lose the reply, check `boots`
+on the original handle. It lists available recordings oldest first and
+identifies the `current` one. Repeating a request for the same recording
+returns its successor or a conflict. It cannot create another successor.
 
 ## Pause, resume, stop
 

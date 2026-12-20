@@ -37,8 +37,8 @@ enum Action {
         #[arg(value_parser = computer_id)]
         id: SandboxId,
     },
-    /// Reboot a running computer on the same release: save its files and
-    /// boot them again. Its machine continues under a new ID.
+    /// Reboot a running session from its saved files on the same release.
+    /// Prints the new recording ID. Running processes end.
     Reboot {
         #[arg(value_parser = computer_id)]
         id: SandboxId,
@@ -134,7 +134,7 @@ async fn run(cli: Cli) -> Result<u8> {
         Action::Reboot { id } => {
             let next = client()?.reboot_sandbox(id).await?;
             println!(
-                "Rebooting {id}: its machine continues as {}, {}.",
+                "Reboot requested for {id}. Recording {} is {}.",
                 next.id,
                 next.run.state.kind()
             );

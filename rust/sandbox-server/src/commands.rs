@@ -260,7 +260,8 @@ impl Commands {
     pub fn signal_all(&self, signal: i32) {
         for command in self.commands.values() {
             unsafe { libc::kill(-command.pid, signal) };
-            if !command.exited {
+            // A second SIGTERM could interrupt the command's own cleanup.
+            if !command.exited && unsafe { libc::getpgid(command.pid) } != command.pid {
                 unsafe { libc::kill(command.pid, signal) };
             }
         }

@@ -181,12 +181,10 @@ export class Sandbox extends Commands<core.SandboxHandle> implements AsyncDispos
     return call(this.handle.boots("[]", signal), signal);
   }
 
-  /** The machine's next boot, once it runs live. This must be a running
-   * session: dvm.run shuts it down, saves its files, and boots them with
-   * the same spec and release, recorded under its own ID. This handle and its commands stay bound to this recording, so what they
-   * write after the reboot is refused rather than sent to the new boot.
-   * Aborting `signal` before it runs live leaves it running: it is the
-   * machine's, not this call's. */
+  /** Reboot the running session from its saved files on the same release.
+   * Return a new handle once the next boot is live. The previous handle
+   * stays on its original recording and can no longer write to it.
+   * Once accepted, a reboot continues even if the caller stops waiting. */
   async reboot({ signal }: CallOptions = {}): Promise<Sandbox> {
     return Sandbox.wrap(await call(this.handle.reboot("[]", signal), signal));
   }
