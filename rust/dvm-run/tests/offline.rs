@@ -121,7 +121,7 @@ async fn wait_reports_stopped_and_failed() {
 }
 
 #[tokio::test]
-async fn dvm_run_login_saves_its_key_where_the_sdks_find_it() {
+async fn login_returns_the_key_approved_in_the_browser() {
     let asked = Arc::new(AtomicUsize::new(0));
     let secret = format!("dvm_{}", "a".repeat(64));
     let created = CreatedApiKey {
@@ -182,25 +182,23 @@ async fn dvm_run_login_saves_its_key_where_the_sdks_find_it() {
             }),
         );
     let client = controller(routes).await;
-    let config = tempfile::tempdir().unwrap();
-    let login = tokio::process::Command::new(env!("CARGO_BIN_EXE_dvm-run"))
-        .args(["login", "--no-browser", "--api-url", client.api_url()])
-        .env("XDG_CONFIG_HOME", config.path())
-        .output()
-        .await
-        .unwrap();
-    let said = String::from_utf8(login.stdout).unwrap();
-    assert!(login.status.success(), "{said}");
-    assert!(
-        said.starts_with("Approve this login in your browser: http://dvm.test/cli-login/page\n")
+    let mut instructions = Vec::new();
+    let approved = dvm_run::login(Some(client.api_url()), false, |line| {
+        instructions.push(line.to_owned())
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        instructions,
+        [
+            "Approve this login in your browser: http://dvm.test/cli-login/page",
+            "The page shows the code BCDF-GHJK.",
+        ]
     );
-    assert!(
-        said.contains("as alice, with the key Login on laptop."),
-        "{said}"
-    );
-    let saved = std::fs::read_to_string(config.path().join("dvm/credentials.json")).unwrap();
-    let saved: serde_json::Value = serde_json::from_str(&saved).unwrap();
-    assert_eq!(saved["keys"][client.api_url()], secret.as_str());
+    assert_eq!(approved.api_url, client.api_url());
+    assert_eq!(approved.login, "alice");
+    assert_eq!(approved.key_name, "Login on laptop");
+    assert_eq!(approved.key, secret);
 }
 
 #[tokio::test]

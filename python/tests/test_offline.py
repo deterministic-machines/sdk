@@ -17,6 +17,8 @@ def test_native_client_preserves_bytes_refusals_and_live_events():
         if path == b"/api/events?output=7":
             writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n")
             writer.write(b': heartbeat\n\ndata: {"kind":"ready"}\n\n')
+        elif path == b"/api/sandboxes/7/output?offset=23&stderr_offset=2":
+            writer.write(b'HTTP/1.1 200 OK\r\n\r\n{"stdout":2,"stderr":1,"cut":true,"more":true,"bytes":3}\n\x00\xff\n')
         elif path == b"/api/sandboxes/7/files/1/download":
             writer.write(b"HTTP/1.1 200 OK\r\n\r\n\x00\xff\n")
         else:
@@ -29,6 +31,8 @@ def test_native_client_preserves_bytes_refusals_and_live_events():
             port = server.sockets[0].getsockname()[1]
             client = AsyncClient(api_url=f"http://127.0.0.1:{port}", api_key="dvm_test")
             assert await client.file_contents(7, None, 1) == b"\x00\xff\n"
+            page = await client.sandbox_output_after(7, 23, 2)
+            assert (page.stdout, page.stderr) == (b"\x00\xff", b"\n")
             with pytest.raises(ConflictError) as refusal:
                 await client.file_contents(7, 2, 1)
             assert refusal.value.stop_error == "not_held"
@@ -36,6 +40,7 @@ def test_native_client_preserves_bytes_refusals_and_live_events():
                 assert await anext(stream) == {"kind": "ready"}
             assert seen == [
                 (b"/api/sandboxes/7/files/1/download", True),
+                (b"/api/sandboxes/7/output?offset=23&stderr_offset=2", True),
                 (b"/api/sandboxes/7/inspection/stops/2/files/1/download", True),
                 (b"/api/events?output=7", True),
             ]

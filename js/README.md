@@ -5,15 +5,43 @@ every call are documented at [docs.dvm.run](https://docs.dvm.run/).
 
 ```sh
 npm install dvm-run
-npx dvm-run login
 ```
 
-`dvm-run login` opens dvm.run in your browser, where you approve an API key
+## The dvm CLI
+
+Install the package globally to put `dvm` on your PATH.
+
+```sh
+npm install -g dvm-run
+dvm login
+dvm ls
+```
+
+`dvm login` opens dvm.run in your browser, where you approve an API key
 for this machine; it saves the key in `~/.config/dvm/credentials.json`, where
 the SDK finds it (the Python SDK too). Over SSH, open the link it prints
 wherever you like. Where no one is there to approve one, such as CI, make a
 key on [dvm.run's API keys page](https://dashboard.dvm.run/keys) and set
 `DVM_API_KEY`.
+
+Use the ID from the dashboard or `dvm ls`. For a running computer that
+takes commands, start a new interactive shell or run a single program.
+
+```sh
+dvm shell 123
+dvm shell 123 --user user
+dvm exec 123 -- ls -la /tmp
+dvm exec 123 --user user -- sh -c 'echo "$HOME"'
+```
+
+`shell` uses the same terminal as the dashboard. It needs Bash or sh in
+the image and works without a desktop, SSH server or guest network.
+`exec` passes the arguments after `--` directly to the program with stdin
+closed, streams stdout and stderr separately and returns the exit code.
+Both run as root by default in a single-image session. Terminal input is
+recorded even when the shell hides it. Keep secrets out of the recording.
+
+## Running commands
 
 A sandbox captures its execution from start to end so you can seek back
 and inspect its state later. With no command or entrypoint it runs the
@@ -153,7 +181,7 @@ or compile the TypeScript example.
 - Calls and command waits take `{ signal }` for an `AbortSignal`. Aborting
   a wait leaves the command running.
 - The address is `DVM_API_URL`, the key is `DVM_API_KEY`, else the key
-  `dvm-run login` saved for that address; both can be given in code.
+  `dvm login` saved for that address; both can be given in code.
 
 ```ts
 const point = await sandbox.seek({ atNs: 2_000_000_000 });

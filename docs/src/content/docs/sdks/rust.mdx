@@ -14,13 +14,12 @@ cargo add dvm-run tokio --features tokio/macros,tokio/rt-multi-thread
 
 The `dvm-run` crate on crates.io targets Rust 1.88 or newer (edition 2024)
 with tokio futures. API types live in `dvm-api`, re-exported as
-`dvm_run::api`. Run `cargo install dvm-run` for the `dvm-run` CLI
-([Getting in](/start/access/)).
+`dvm_run::api`. [Sign in](/start/access/) with `dvm login` or set `DVM_API_KEY`.
 
 ## Client and builders
 
 Create one `Client`: `Client::from_env()` reads `DVM_API_URL` and
-`DVM_API_KEY` (or the key saved by `dvm-run login`); `Client::new(url, key)`
+`DVM_API_KEY` (or the key saved by `dvm login`); `Client::new(url, key)`
 takes them directly. Sandbox creation, commands, writes, seeks, and steps
 each return a builder: set what differs, then `.await` it.
 

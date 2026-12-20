@@ -1,8 +1,8 @@
-/** Logging in from a terminal (`dvm-run login`): dvm.run makes an API key
+/** Logging in from a terminal (`dvm login`): dvm.run makes an API key
  * for the user who approves the login in their browser, and the terminal
  * saves it where the SDK finds it, so no one copies a key. The page that
  * approves it opens here; over SSH, the user opens the link it prints
- * wherever they like. The Python SDK's `dvm-run login` is the same. */
+ * wherever they like. */
 
 import { spawn } from "node:child_process";
 import { hostname } from "node:os";

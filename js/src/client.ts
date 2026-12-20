@@ -1,6 +1,8 @@
 import type * as api from "./controller-api.ts";
 import { call, connect, type ClientOptions } from "./connection.ts";
-import { CallError } from "./errors.ts";
+import { CallError, DvmError } from "./errors.ts";
+import { CommandOutput, type WriteOutput } from "./command-output.ts";
+import type { Output } from "./point.ts";
 import * as core from "./wasm/core.js";
 
 export const SIGN_IN_PATH = "/api/auth/github";
@@ -75,6 +77,14 @@ export class Client {
   stats = (id: number): Promise<api.StatsSample[]> => call(this.#core.stats(JSON.stringify([id])));
   timeline = (id: number): Promise<api.SandboxTimeline | null> =>
     call(this.#core.timeline(JSON.stringify([id])));
+  /** One page of raw output at byte offsets. Command sessions frame all replies on stdout. */
+  async sandboxOutputAfter(id: number, offset: number, stderrOffset: number, signal?: AbortSignal): Promise<Output> {
+    const [, stdout, stderr] = await call(
+      this.#core.sandbox_output_after(JSON.stringify([id, offset, stderrOffset]), signal),
+      signal,
+    );
+    return { stdout, stderr };
+  }
   callOutput = (id: number, callId: number): Promise<api.CallOutput> =>
     call(this.#core.call_output(JSON.stringify([id, callId])));
 
@@ -176,6 +186,10 @@ export class Client {
     return { part, records };
   };
 
+  commandOutput(sandbox: number, id: number, write: WriteOutput, signal?: AbortSignal): CommandOutput {
+    return new CommandOutput(this, sandbox, id, write, signal);
+  }
+
   commandInput(id: number) {
     return new CommandInput(call(this.#core.command_input(JSON.stringify([id]))));
   }
@@ -219,6 +233,9 @@ export class CommandInput {
   }
   async stdin(id: number, bytes: Uint8Array): Promise<void> {
     return call((await this.#input).stdin(JSON.stringify([id]), undefined, bytes));
+  }
+  async closeStdin(id: number): Promise<void> {
+    return call((await this.#input).close_stdin(JSON.stringify([id])));
   }
   async flush(): Promise<void> {
     return call((await this.#input).flush("[]"));

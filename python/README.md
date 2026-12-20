@@ -5,10 +5,11 @@ every call are documented at [docs.dvm.run](https://docs.dvm.run/).
 
 ```sh
 pip install dvm-run
-dvm-run login
+npm install -g dvm-run
+dvm login
 ```
 
-`dvm-run login` opens dvm.run in your browser, where you approve an API key
+`dvm login` opens dvm.run in your browser, where you approve an API key
 for this machine; it saves the key in `~/.config/dvm/credentials.json`, where
 the SDK finds it. Over SSH, open the link it prints wherever you like. Where
 no one is there to approve one, such as CI, make a key on
@@ -151,7 +152,7 @@ scope end a sandbox that hasn't ended is stopped.
 - `AsyncSandbox` and `AsyncSandboxPoint` have the same methods for
   asyncio; blocking classes use those implementations.
 - The address is `DVM_API_URL`, the key is `DVM_API_KEY`, else the key
-  `dvm-run login` saved for that address; both can be given in code.
+  `dvm login` saved for that address; both can be given in code.
 
 ```python
 point = sandbox.seek(at_ns=2_000_000_000)
@@ -230,7 +231,7 @@ harbor run -p <task dir> --agent oracle --env dvm.harbor:DvmEnvironment
 Harbor is not a dependency of `dvm-run`, and there is no Harbor extra.
 Only `dvm.harbor` imports Harbor; Harbor loads that module from its own
 installation. The provider is tested with Harbor 0.28.0. Credentials are
-the SDK's usual `DVM_API_URL`, `DVM_API_KEY`, or a saved `dvm-run login`.
+the SDK's usual `DVM_API_URL`, `DVM_API_KEY`, or a saved `dvm login`.
 
 Each environment becomes a command sandbox from its `docker_image`, with
 the task's whole CPU count, memory and network policy. A command honors

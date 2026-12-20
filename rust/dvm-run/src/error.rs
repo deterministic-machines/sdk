@@ -44,8 +44,8 @@ pub enum Error {
     /// serve, a limit, its runner going away.
     #[error("sandbox {sandbox} failed: {reason}")]
     SandboxFailed { sandbox: SandboxId, reason: String },
-    /// No key was given, in DVM_API_KEY, or saved by `dvm-run login`.
-    #[error("no API key for {api_url}: run `dvm-run login`, or set DVM_API_KEY")]
+    /// No key was given, in DVM_API_KEY, or saved by `dvm login`.
+    #[error("no API key for {api_url}: run `dvm login`, or set DVM_API_KEY")]
     NoApiKey { api_url: String },
     /// The saved keys couldn't be read or written.
     #[error("{}: {problem}", path.display())]

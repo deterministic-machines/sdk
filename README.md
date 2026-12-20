@@ -13,6 +13,12 @@ resources are managed automatically.
 | JavaScript, TypeScript | [`js/`](js) | [`dvm-run`](https://www.npmjs.com/package/dvm-run) |
 | Rust | [`rust/`](rust) | [`dvm-run`](https://crates.io/crates/dvm-run), over [`dvm-api`](https://crates.io/crates/dvm-api) |
 
+Install the [dvm CLI](js/README.md#the-dvm-cli)
+with `npm install -g dvm-run`. Run `dvm login` and `dvm ls`, then open
+a terminal with `dvm shell 123`. Use your computer’s ID in place of `123`.
+The CLI and all three SDKs use the same saved credentials. Starting with
+0.6, the Python and Rust packages install only their libraries.
+
 The documentation for all three, and for the API they call, is at
 [docs.dvm.run](https://docs.dvm.run/); its source is [`docs/`](docs).
 
@@ -36,7 +42,7 @@ current origin's cookie. The controller still requires a browser session
 to manage API keys, approve logins, or open a billing checkout or portal.
 Operator and runner operations are private.
 
-The release tags are `python-v0.5.1`, `js-v0.5.1` and `rust-v0.5.1`.
+The release tags are `python-v0.6.0`, `js-v0.6.0` and `rust-v0.6.0`.
 
 ## Bytes on the wire
 

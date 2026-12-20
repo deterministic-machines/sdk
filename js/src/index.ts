@@ -45,4 +45,6 @@ export {
 
 export { Client, CommandInput, type GoOn, SIGN_IN_PATH, fileErrorOf, stopErrorOf } from "./client.ts";
 export type * as api from "./controller-api.ts";
+export { CommandOutput, type WriteOutput } from "./command-output.ts";
 export { FrameReader, encodeFrame, readFrame, type Frame } from "./frame.ts";
+export { ShellInput, shellRequest, isShell } from "./shell.ts";

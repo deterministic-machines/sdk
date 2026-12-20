@@ -1,4 +1,4 @@
-/** The API keys `dvm-run login` saved, by the address of the dvm.run each is
+/** The API keys `dvm login` saved, by the address of the dvm.run each is
  * for: `dvm/credentials.json` in `$XDG_CONFIG_HOME`, else in `~/.config`,
  * readable by its user alone. The Python SDK reads and writes the same
  * file. */
@@ -63,7 +63,7 @@ async function savedKeys(path: string): Promise<Record<string, string>> {
   } catch {
     // Not JSON: refused below, as a file of another shape is.
   }
-  throw new DvmError(`${path} isn't what \`dvm-run login\` writes: delete it, and log in again`);
+  throw new DvmError(`${path} isn't what \`dvm login\` writes: delete it, and log in again`);
 }
 
 function addressOf(apiUrl: string): string {

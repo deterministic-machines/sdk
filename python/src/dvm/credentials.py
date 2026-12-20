@@ -1,4 +1,4 @@
-"""The API keys ``dvm-run login`` saved, by the address of the dvm.run each
+"""The API keys ``dvm login`` saved, by the address of the dvm.run each
 is for: ``dvm/credentials.json`` in ``$XDG_CONFIG_HOME``, else in
 ``~/.config``, readable by its user alone."""
 
@@ -52,7 +52,7 @@ def _saved_keys(path: Path) -> dict[str, str]:
             return keys
     except (ValueError, KeyError, TypeError):
         pass
-    raise DvmError(f"{path} isn't what `dvm-run login` writes: delete it, and log in again")
+    raise DvmError(f"{path} isn't what `dvm login` writes: delete it, and log in again")
 
 
 def _address(api_url: str) -> str:

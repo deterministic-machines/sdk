@@ -35,6 +35,9 @@ jobs:
       - run: npm run wasm
       - run: npm run check
       - run: npm test
-      - run: npm run build
-      - name: The built CLI runs
-        run: node dist/cli.js --help
+      - name: The package installs just the dvm command
+        run: |
+          npm pack
+          npm install --prefix "$RUNNER_TEMP/cli" --global ./dvm-run-*.tgz
+          test "$(ls "$RUNNER_TEMP/cli/bin")" = dvm
+          "$RUNNER_TEMP/cli/bin/dvm" --help

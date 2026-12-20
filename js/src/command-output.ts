@@ -1,0 +1,75 @@
+import type { Client } from "./client.ts";
+import type { OutputSpan } from "./controller-api.ts";
+import { FrameReader } from "./frame.ts";
+import { DvmError } from "./errors.ts";
+
+export type WriteOutput = (data: Uint8Array, stream: "stdout" | "stderr") => void | Promise<void>;
+
+/** One command's output, in write order. Pass each call event's answers to through().
+ * An update during a read extends it without starting a second request. */
+export class CommandOutput {
+  readonly #client: Pick<Client, "sandboxOutputAfter">;
+  readonly #sandbox: number;
+  readonly #id: number;
+  readonly #write: WriteOutput;
+  readonly #signal?: AbortSignal;
+  #offset?: number;
+  #stderr = 0;
+  #end = 0;
+  #reading?: Promise<void>;
+
+  constructor(
+    client: Pick<Client, "sandboxOutputAfter">,
+    sandbox: number,
+    id: number,
+    write: WriteOutput,
+    signal?: AbortSignal,
+  ) {
+    this.#client = client;
+    this.#sandbox = sandbox;
+    this.#id = id;
+    this.#write = write;
+    this.#signal = signal;
+  }
+
+  through(span: OutputSpan): Promise<void> {
+    this.#offset ??= span.from;
+    this.#end = Math.max(this.#end, span.to);
+    if (this.#reading) return this.#reading;
+    if (this.#offset >= this.#end) return Promise.resolve();
+    this.#reading = this.#drain(this.#offset);
+    return this.#reading;
+  }
+
+  async #drain(offset: number) {
+    const reader = new FrameReader();
+    try {
+      while (offset < this.#end) {
+        const { stdout, stderr } = await this.#client.sandboxOutputAfter(
+          this.#sandbox,
+          offset,
+          this.#stderr,
+          this.#signal,
+        );
+        this.#signal?.throwIfAborted();
+        this.#stderr += stderr.length;
+        if (!stdout.length) throw new DvmError("Missing command output");
+        const page = stdout.subarray(0, this.#end - offset);
+        reader.push(page);
+        offset += page.length;
+        for (let frame = reader.next(); frame; frame = reader.next()) {
+          this.#signal?.throwIfAborted();
+          const { header, payload } = frame;
+          if (header.id === this.#id && (header.stdout || header.stderr)) {
+            await this.#write(payload, header.stdout ? "stdout" : "stderr");
+          }
+        }
+      }
+      if (reader.buffered) throw new DvmError("Incomplete command output");
+      this.#offset = offset;
+      this.#reading = undefined;
+    } finally {
+      reader.free();
+    }
+  }
+}
