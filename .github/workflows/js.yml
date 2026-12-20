@@ -37,7 +37,10 @@ jobs:
       - run: npm test
       - name: The package installs just the dvm command
         run: |
+          mkdir -p dist
+          touch dist/obsolete.js
           npm pack
           npm install --prefix "$RUNNER_TEMP/cli" --global ./dvm-run-*.tgz
+          test ! -e "$RUNNER_TEMP/cli/lib/node_modules/dvm-run/dist/obsolete.js"
           test "$(ls "$RUNNER_TEMP/cli/bin")" = dvm
           "$RUNNER_TEMP/cli/bin/dvm" --help
