@@ -48,6 +48,10 @@ export class Client {
   createApiKey = (name: string): Promise<api.CreatedApiKey> =>
     call(this.#core.create_api_key(JSON.stringify([name])));
   revokeApiKey = (id: number): Promise<void> => call(this.#core.revoke_api_key(JSON.stringify([id])));
+  sshAccess = (): Promise<api.SshAccess> => call(this.#core.ssh_access("[]"));
+  addSshKey = (label: string, publicKey: string): Promise<api.SshKey> =>
+    call(this.#core.add_ssh_key(JSON.stringify([label, publicKey])));
+  removeSshKey = (id: number): Promise<void> => call(this.#core.remove_ssh_key(JSON.stringify([id])));
   cliLogin = (token: string): Promise<api.CliLogin> => call(this.#core.cli_login(JSON.stringify([token])));
   approveCliLogin = (token: string): Promise<void> =>
     call(this.#core.approve_cli_login(JSON.stringify([token])));

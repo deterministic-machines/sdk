@@ -9,8 +9,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use dvm_run::api::{
     ApiError, ByteChunk, FrameDecoder, OutputAfter, Run, RunId, RunOutput, RunState, SandboxDraft,
-    SandboxId, SandboxInput, SandboxInputState, SandboxRequest, SandboxRequestAction, SandboxSpec,
-    Timestamp, encode_frame,
+    SandboxId, SandboxInput, SandboxInputState, SandboxProgram, SandboxRequest,
+    SandboxRequestAction, SandboxRun, SandboxSpec, Timestamp, encode_frame,
 };
 use dvm_run::{Client, Command, Error, Sandbox};
 use serde_json::{Value, json};
@@ -19,6 +19,7 @@ use tokio::sync::{Mutex as AsyncMutex, mpsc};
 struct Input {
     length: u64,
     base: u64,
+    taken: Vec<u8>,
     decoder: FrameDecoder,
     probes: usize,
     posts: usize,
@@ -28,6 +29,8 @@ struct Input {
     program: bool,
     compose: bool,
     refuse: bool,
+    stall: bool,
+    lose: bool,
 }
 #[derive(Clone)]
 struct Streams {
@@ -37,6 +40,7 @@ struct Streams {
     send_output: mpsc::UnboundedSender<OutputAfter>,
 }
 struct Fixture {
+    client: Client,
     sandbox: Sandbox,
     streams: Streams,
     requests: mpsc::UnboundedReceiver<(u64, SandboxRequest, Vec<u8>)>,
@@ -60,6 +64,7 @@ impl Fixture {
             input: Arc::new(Mutex::new(Input {
                 length,
                 base: length,
+                taken: Vec::new(),
                 decoder: FrameDecoder::default(),
                 state,
                 program,
@@ -69,6 +74,8 @@ impl Fixture {
                 stops: 0,
                 output_offset: 0,
                 refuse: false,
+                stall: false,
+                lose: false,
             })),
             requests,
             output: Arc::new(AsyncMutex::new(output)),
@@ -87,11 +94,17 @@ impl Fixture {
         });
         let sandbox = client.connect_sandbox(SandboxId::new(1)).await.unwrap();
         Self {
+            client,
             sandbox,
             streams,
             requests: receive_requests,
             server,
         }
+    }
+    /// Another writer's whole command, at the end of the input.
+    fn foreign(&self) -> u64 {
+        let mut input = self.streams.input.lock().unwrap();
+        input.foreign(&self.streams)
     }
     fn emit(&self, answers: &[Value]) {
         self.bytes(lines(answers), true);
@@ -180,42 +193,90 @@ async fn sandbox(State(streams): State<Streams>) -> Json<dvm_run::api::Sandbox> 
         branched_from: None,
     })
 }
+impl Input {
+    /// How much of `bytes`, at `offset`, is already in, as the controller
+    /// takes a retry; `None` if the input went another way.
+    fn overlap(&self, offset: u64, bytes: &[u8]) -> Option<usize> {
+        let from = usize::try_from(offset.checked_sub(self.base)?).ok()?;
+        let overlap = self.taken.len().checked_sub(from)?;
+        (overlap <= bytes.len() && self.taken[from..] == bytes[..overlap]).then_some(overlap)
+    }
+    fn take(&mut self, bytes: &[u8], streams: &Streams) {
+        self.taken.extend_from_slice(bytes);
+        self.decoder.push(bytes);
+        self.length += bytes.len() as u64;
+        while let Some(frame) = self.decoder.next_frame::<SandboxRequest>() {
+            let frame = frame.unwrap();
+            streams
+                .requests
+                .send((self.base + frame.span.start, frame.header, frame.payload))
+                .unwrap();
+        }
+    }
+    fn foreign(&mut self, streams: &Streams) -> u64 {
+        let at = self.length;
+        let run = SandboxRun {
+            program: SandboxProgram::Argv(vec!["ssh".into()]),
+            user: None,
+            cwd: None,
+            env: Default::default(),
+            stdin: false,
+        };
+        let request = SandboxRequest {
+            id: at,
+            service: None,
+            action: SandboxRequestAction::Run(run),
+        };
+        self.take(&encode_frame(&request, &[]), streams);
+        at
+    }
+}
+
+fn refusal(status: StatusCode, message: &str) -> (StatusCode, Json<ApiError>) {
+    (
+        status,
+        Json(ApiError {
+            message: message.into(),
+        }),
+    )
+}
+
 async fn input(
     State(streams): State<Streams>,
     Query(chunk): Query<SandboxInput>,
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Result<Json<SandboxInputState>, (StatusCode, Json<ApiError>)> {
-    let mut input = streams.input.lock().unwrap();
-    assert_eq!(headers["content-type"], "application/octet-stream");
-    if !bytes.is_empty() {
-        input.posts += 1;
-        if input.refuse {
-            return Err((
-                StatusCode::CONFLICT,
-                Json(ApiError {
-                    message: "the program is not reading its input; input length 0".into(),
-                }),
-            ));
+    let (length, stall) = {
+        let mut input = streams.input.lock().unwrap();
+        assert_eq!(headers["content-type"], "application/octet-stream");
+        if !bytes.is_empty() {
+            input.posts += 1;
+            if input.refuse {
+                return Err(refusal(
+                    StatusCode::CONFLICT,
+                    "the program is not reading its input; input length 0",
+                ));
+            }
+            assert!(bytes.len() <= SandboxInput::MAX_CHUNK_BYTES);
+            let Some(overlap) = input.overlap(chunk.offset, &bytes) else {
+                return Err(refusal(StatusCode::CONFLICT, "input changed"));
+            };
+            input.take(&bytes[overlap..], &streams);
+            if std::mem::take(&mut input.lose) {
+                input.foreign(&streams);
+                return Err(refusal(StatusCode::BAD_GATEWAY, "lost"));
+            }
+        } else {
+            assert_eq!(chunk.offset, 0);
+            input.probes += 1;
         }
-        assert_eq!(chunk.offset, input.length);
-        assert!(bytes.len() <= SandboxInput::MAX_CHUNK_BYTES);
-        input.decoder.push(&bytes);
-        input.length += bytes.len() as u64;
-        while let Some(frame) = input.decoder.next_frame::<SandboxRequest>() {
-            let frame = frame.unwrap();
-            streams
-                .requests
-                .send((input.base + frame.span.start, frame.header, frame.payload))
-                .unwrap();
-        }
-    } else {
-        assert_eq!(chunk.offset, 0);
-        input.probes += 1;
+        (input.length, input.stall && !bytes.is_empty())
+    };
+    if stall {
+        std::future::pending::<()>().await;
     }
-    Ok(Json(SandboxInputState {
-        length: input.length,
-    }))
+    Ok(Json(SandboxInputState { length }))
 }
 async fn stop(State(streams): State<Streams>) -> Json<Run> {
     let mut input = streams.input.lock().unwrap();
@@ -472,4 +533,103 @@ async fn services_use_one_ordered_input_and_keep_answer_ownership_after_a_stop()
     ]);
     stopping.await.unwrap().unwrap();
     assert_eq!(reading.await.unwrap().unwrap(), b"after");
+}
+
+fn is_run(request: &SandboxRequest, name: &str) -> bool {
+    matches!(&request.action, SandboxRequestAction::Run(run) if run.program == SandboxProgram::Script(name.into()))
+}
+
+#[tokio::test]
+async fn requests_go_on_past_other_writers_whole_requests() {
+    let mut fixture = Fixture::new(0, RunState::Running, false).await;
+    let (a, aid) = fixture.start("a").await;
+    let foreign = fixture.foreign();
+    assert_eq!(fixture.next().await.0, foreign);
+    let (_, bid) = fixture.start("b").await;
+    assert!(bid > foreign);
+    fixture.foreign();
+    fixture.next().await;
+    a.write_stdin(b"x").await.unwrap();
+    let (_, request, payload) = fixture.next().await;
+    assert_eq!((request.id, payload), (aid, b"x".to_vec()));
+    let input = fixture.streams.input.lock().unwrap();
+    assert_eq!((input.probes, input.posts), (3, 5));
+}
+
+#[tokio::test]
+async fn a_request_that_may_have_gone_in_is_never_sent_elsewhere() {
+    for foreign in [false, true] {
+        let mut fixture = Fixture::new(0, RunState::Running, false).await;
+        fixture.streams.input.lock().unwrap().stall = true;
+        let a = tokio::spawn(fixture.sandbox.start("a").into_future());
+        let (aid, request, _) = fixture.next().await;
+        assert!(is_run(&request, "a"));
+        a.abort();
+        assert!(a.await.unwrap_err().is_cancelled());
+        fixture.streams.input.lock().unwrap().stall = false;
+        let after = if foreign {
+            let at = fixture.foreign();
+            fixture.next().await;
+            at
+        } else {
+            aid
+        };
+        let b = tokio::spawn(fixture.sandbox.start("b").into_future());
+        let (bid, request, _) = fixture.next().await;
+        assert!(is_run(&request, "b") && bid == request.id && bid > after);
+        fixture.emit(&[json!({"id": bid, "started": {"pid": 2, "argv": ["b"]}})]);
+        b.await.unwrap().unwrap();
+        assert!(fixture.requests.try_recv().is_err());
+    }
+}
+
+#[tokio::test]
+async fn a_lost_answer_after_another_writers_request_is_an_error_not_a_resend() {
+    let mut fixture = Fixture::new(0, RunState::Running, false).await;
+    fixture.streams.input.lock().unwrap().lose = true;
+    assert!(matches!(
+        fixture.sandbox.start("a").await,
+        Err(Error::Network { .. })
+    ));
+    assert!(is_run(&fixture.next().await.1, "a"));
+    let foreign = fixture.next().await.0;
+    let (_, bid) = fixture.start("b").await;
+    assert!(bid > foreign);
+    assert!(fixture.requests.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn command_input_goes_on_past_other_writers_whole_requests() {
+    let mut fixture = Fixture::new(0, RunState::Running, false).await;
+    let input = fixture.client.command_input(SandboxId::new(1));
+    let run = |name: &str| SandboxRun {
+        program: SandboxProgram::Script(name.into()),
+        user: None,
+        cwd: None,
+        env: Default::default(),
+        stdin: true,
+    };
+    let a = input.run(run("a"), None).await.unwrap();
+    assert_eq!(fixture.next().await.0, a);
+    let foreign = fixture.foreign();
+    fixture.next().await;
+    assert_eq!(input.run_first(run("first")).await.unwrap(), None);
+    let b = input.run(run("b"), Some(foreign + 1000)).await.unwrap();
+    let (at, request, _) = fixture.next().await;
+    assert!(is_run(&request, "b") && at > foreign && b == foreign + 1001);
+
+    fixture.streams.input.lock().unwrap().stall = true;
+    let stalled = tokio::time::timeout(
+        std::time::Duration::from_millis(200),
+        input.stdin(a, b"x".to_vec()),
+    );
+    let ((_, request, payload), _) = tokio::join!(fixture.next(), stalled);
+    assert_eq!((request.id, payload), (a, b"x".to_vec()));
+    fixture.streams.input.lock().unwrap().stall = false;
+    fixture.foreign();
+    fixture.next().await;
+    input.stdin(a, b"y".to_vec()).await.unwrap();
+    let (_, request, payload) = fixture.next().await;
+    assert_eq!((request.id, payload), (a, b"y".to_vec()));
+    assert!(fixture.requests.try_recv().is_err());
 }

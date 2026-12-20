@@ -137,37 +137,35 @@ impl Session {
         bytes: &[u8],
         mode: Option<u32>,
     ) -> Result<()> {
+        let size = Self::PIECE_SIZE;
+        let count = bytes.len().max(1).div_ceil(size);
+        let piece = |index: usize| {
+            let at = index * size;
+            let data = bytes
+                .get(at..(at + size).min(bytes.len()))
+                .unwrap_or_default();
+            let action = SandboxRequestAction::Write(SandboxWrite {
+                path: path.clone(),
+                mode,
+                last: index + 1 == count,
+            });
+            (action, data)
+        };
         let operation = {
             let mut writer = self.channel.writer.lock().await;
-            let operation = self
-                .channel
-                .register(self.channel.ready(&mut writer).await?)?;
-            let result = async {
-                let size = Self::PIECE_SIZE;
-                let count = bytes.len().max(1).div_ceil(size);
-                for index in 0..count {
+            let (action, data) = piece(0);
+            let operation = self.open(&mut writer, action, data).await?;
+            let rest = async {
+                for index in 1..count {
                     operation.check()?;
-                    let at = index * size;
-                    let data = bytes
-                        .get(at..(at + size).min(bytes.len()))
-                        .unwrap_or_default();
-                    let action = SandboxRequestAction::Write(SandboxWrite {
-                        path: path.clone(),
-                        mode,
-                        last: index + 1 == count,
-                    });
+                    let (action, data) = piece(index);
                     self.post(&mut writer, operation.id, action, data).await?;
                 }
                 Ok(())
             }
             .await;
-            if let Err(error) = result {
-                self.channel
-                    .operations
-                    .lock()
-                    .unwrap()
-                    .pending
-                    .remove(&operation.id);
+            if let Err(error) = rest {
+                self.channel.forget(operation.id);
                 return Err(error);
             }
             operation
@@ -186,7 +184,6 @@ impl Session {
 
     pub(crate) async fn signal(&self, operation: &Operation, number: i32) -> Result<()> {
         let mut writer = self.channel.writer.lock().await;
-        self.channel.ready(&mut writer).await?;
         operation.check()?;
         self.post(
             &mut writer,
@@ -204,7 +201,6 @@ impl Session {
         close: bool,
     ) -> Result<()> {
         let mut writer = self.channel.writer.lock().await;
-        self.channel.ready(&mut writer).await?;
         operation.check()?;
         if close {
             return self
@@ -236,40 +232,64 @@ impl Session {
 
     async fn begin(&self, action: SandboxRequestAction) -> Result<Operation> {
         let mut writer = self.channel.writer.lock().await;
-        let operation = self
-            .channel
-            .register(self.channel.ready(&mut writer).await?)?;
-        if let Err(error) = self.post(&mut writer, operation.id, action, &[]).await {
-            self.channel
-                .operations
-                .lock()
-                .unwrap()
-                .pending
-                .remove(&operation.id);
-            return Err(error);
+        self.open(&mut writer, action, &[]).await
+    }
+
+    /// Sends a new operation's first request, its ID where it goes.
+    async fn open(
+        &self,
+        writer: &mut Writer,
+        mut action: SandboxRequestAction,
+        data: &[u8],
+    ) -> Result<Operation> {
+        loop {
+            let operation = self.channel.register(self.channel.ready(writer).await?)?;
+            match self.send(writer, operation.id, action, data).await {
+                Ok(None) => return Ok(operation),
+                Ok(Some(moved)) => action = moved,
+                Err(error) => {
+                    self.channel.forget(operation.id);
+                    return Err(error);
+                }
+            }
+            // Answers to the request another writer's took this ID for.
+            self.channel.forget(operation.id);
         }
-        Ok(operation)
     }
 
     async fn post(
         &self,
         writer: &mut Writer,
         id: u64,
-        action: SandboxRequestAction,
+        mut action: SandboxRequestAction,
         data: &[u8],
     ) -> Result<()> {
+        loop {
+            self.channel.ready(writer).await?;
+            match self.send(writer, id, action, data).await? {
+                None => return Ok(()),
+                Some(moved) => action = moved,
+            }
+        }
+    }
+
+    async fn send(
+        &self,
+        writer: &mut Writer,
+        id: u64,
+        action: SandboxRequestAction,
+        data: &[u8],
+    ) -> Result<Option<SandboxRequestAction>> {
         let service = self.service.as_deref().map(str::to_owned);
-        writer
-            .post(
-                &self.channel.calls,
-                SandboxRequest {
-                    id,
-                    service,
-                    action,
-                },
-                data,
-            )
-            .await
+        let request = SandboxRequest {
+            id,
+            service,
+            action,
+        };
+        Ok(writer
+            .post(&self.channel.calls, request, data)
+            .await?
+            .map(|moved| moved.action))
     }
 }
 
@@ -282,6 +302,10 @@ impl Channel {
         let (send, state) = watch::channel(OperationState::default());
         operations.pending.insert(id, send);
         Ok(Operation { id, state })
+    }
+
+    fn forget(&self, id: u64) {
+        self.operations.lock().unwrap().pending.remove(&id);
     }
 
     async fn ready(self: &Arc<Self>, writer: &mut Writer) -> Result<u64> {

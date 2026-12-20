@@ -141,6 +141,7 @@ pub fn export_typescript(config: &ts_rs::Config) -> Result<(), ts_rs::ExportErro
     InspectionWatches::export_all(config)?;
     Me::export_all(config)?;
     NewApiKey::export_all(config)?;
+    NewSshKey::export_all(config)?;
     OutputStream::export_all(config)?;
     PathDirectoryEntry::export_all(config)?;
     Run::export_all(config)?;
@@ -160,6 +161,9 @@ pub fn export_typescript(config: &ts_rs::Config) -> Result<(), ts_rs::ExportErro
     SandboxesPage::export_all(config)?;
     SeekSandbox::export_all(config)?;
     SeekTarget::export_all(config)?;
+    SshAccess::export_all(config)?;
+    SshEndpoint::export_all(config)?;
+    SshKey::export_all(config)?;
     StopEvent::export_all(config)?;
     SyscallName::export_all(config)?;
     Timestamp::export_all(config)?;
@@ -188,6 +192,7 @@ mod typescript_tests {
             "export type SandboxHistory = { root: SandboxId, nodes: Array<HistoryNode>, };",
             "export type HistoryNode = { id: SandboxId, run: Run | null, branched_from: BranchedFrom | null, requested: BranchSandbox | null, length_us: number | null, };",
             "export type Evaluation = { label: string, passed: boolean, detail?: string, };",
+            "export type SshAccess = { endpoint: SshEndpoint | null, keys: Array<SshKey>, };",
             "export type Me = ",
             "export type SandboxRequest = ",
             "export type SandboxAnswer = ",

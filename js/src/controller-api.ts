@@ -345,6 +345,12 @@ export type NativeFrame = { address: string, module?: StackModule, function?: st
  */
 export type NewApiKey = { name: string, };
 
+/**
+ * A key to add: `POST /api/ssh-keys`, its `public_key` one line of
+ * `authorized_keys` with no options, such as `~/.ssh/id_ed25519.pub`.
+ */
+export type NewSshKey = { label: string, public_key: string, };
+
 export type OutputMark = { at_us: number, stdout: number, stderr: number, };
 
 export type OutputSpan = { from: number, to: number, };
@@ -521,6 +527,29 @@ export type SandboxesPage = { sandboxes: Array<Sandbox>, older: boolean, };
 export type SeekSandbox = { target: SeekTarget, watch_points?: WatchPoints, };
 
 export type SeekTarget = { "kind": "end" } | { "kind": "at_ns", ns: number, } | { "kind": "event", thread: number, event: number, };
+
+/**
+ * `GET /api/ssh-keys`: the user's keys, newest first, and the endpoint,
+ * `None` while this deployment serves no SSH.
+ */
+export type SshAccess = { endpoint: SshEndpoint | null, keys: Array<SshKey>, };
+
+/**
+ * Where SSH reaches a running computer, and its host key's fingerprint.
+ */
+export type SshEndpoint = { host: string, port: number, fingerprint: string, };
+
+/**
+ * One of a user's SSH public keys, which open a shell on their running
+ * computers. The controller keeps its fingerprint and label, never the
+ * private key.
+ */
+export type SshKey = { id: number, label: string,
+/**
+ * `SHA256:` and the key's unpadded base64 digest, as `ssh-keygen -l`
+ * prints it.
+ */
+fingerprint: string, };
 
 export type StackFrame = { "native": NativeFrame } | { "python": PythonFrame };
 

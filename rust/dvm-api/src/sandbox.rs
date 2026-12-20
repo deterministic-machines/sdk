@@ -94,6 +94,10 @@ pub struct HistoryNode {
 }
 
 impl Sandbox {
+    pub fn accepts_shells(&self) -> bool {
+        self.run.state == RunState::Running && self.is_live() && self.spec.takes_commands()
+    }
+
     /// The process started and a branch, if any, switched to live.
     pub fn is_live(&self) -> bool {
         matches!(
@@ -129,6 +133,19 @@ pub struct SandboxesPage {
 
 impl SandboxesPage {
     pub const SANDBOXES: usize = 50;
+
+    pub fn summaries(
+        &self,
+    ) -> impl Iterator<Item = (SandboxId, &'static str, &str, &ImageReference)> {
+        self.sandboxes.iter().map(|sandbox| {
+            (
+                sandbox.id,
+                sandbox.run.state.kind(),
+                sandbox.spec.name(),
+                sandbox.spec.image(),
+            )
+        })
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
