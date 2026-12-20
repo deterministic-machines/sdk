@@ -1,7 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-use crate::Timestamp;
-
 /// One of a user's SSH public keys, which open a shell on their running
 /// computers. The controller keeps its fingerprint and label, never the
 /// private key.
@@ -14,7 +12,6 @@ pub struct SshKey {
     /// `SHA256:` and the key's unpadded base64 digest, as `ssh-keygen -l`
     /// prints it.
     pub fingerprint: String,
-    pub created_at: Timestamp,
 }
 
 /// A key to add: `POST /api/ssh-keys`, its `public_key` one line of

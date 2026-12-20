@@ -549,7 +549,7 @@ export type SshKey = { id: number, label: string,
  * `SHA256:` and the key's unpadded base64 digest, as `ssh-keygen -l`
  * prints it.
  */
-fingerprint: string, created_at: Timestamp, };
+fingerprint: string, };
 
 export type StackFrame = { "native": NativeFrame } | { "python": PythonFrame };
 
