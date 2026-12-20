@@ -21,7 +21,8 @@ Replace `123` with a running computer's ID. For a single command, run
 `dvm exec 123 -- ls -la /tmp`. Terminal input is recorded, including
 hidden input. `dvm reboot 123` reboots a running session on the same
 release and prints the new recording's ID. `dvm boots 123` lists the
-machine's boots.
+machine's boots and any newer release dvm.run offers.
+`dvm upgrade 123 --to <release>` reboots onto that release.
 
 Cargo targets the host by default. For a static Linux build, install
 the musl C toolchain (`musl-tools` on Ubuntu) and select the musl target.
@@ -174,21 +175,30 @@ cleanup to finish.
 - `boots()` returns the machine a sandbox belongs to: the chain of boots
   from its first recording, `machine`, to its latest, `current`, with
   the `boots` still available, oldest first, each with the dvm `release`
-  that recorded it (`None` when unknown), and whether this one
-  `can_reboot`. A branch starts a machine of its own.
-- `reboot()` reboots a running session: dvm.run shuts it down, saves its
-  files, and boots them on the same release as the machine's next boot,
-  recorded under its own ID, returned once it runs live. Nothing moves
-  to the new one: this handle, its commands and its writes stay on their
-  own recording, so what they send after the reboot is refused. Dropping
-  `reboot()` before it returns leaves the new boot running. dvm.run
-  accepts one reboot of a recording at most, so a retried request
-  answers with that boot or a conflict; after a lost answer, `boots()`
-  shows the machine's `current` boot. A recording that can't reboot,
-  such as an earlier boot or one that isn't running, is refused with a
-  conflict before anything stops. `client.sandbox_boots(id)` and
-  `client.reboot_sandbox(id)` make the same requests by ID; the latter
-  answers at once, maybe still queued.
+  that recorded it (`None` when unknown), whether this one `can_reboot`,
+  and `upgrade_to`, the newer release it can upgrade to, when dvm.run
+  offers one. A branch starts a machine of its own.
+- `reboot()` shuts down a running session and starts a new recording
+  on the same DVM release. Save your work first. Files persist, but
+  processes, connections and unsaved changes are lost. The call returns
+  a new handle once the new boot is live. The old handle stays on its
+  original recording and can no longer send commands.
+- `upgrade(release)` reboots onto the release that `boots()` offers as
+  `upgrade_to`. Pass that exact value. If the offer has changed, the
+  request fails before shutdown. Later reboots stay on the new release.
+  Earlier recordings still replay and branch on their original releases.
+
+  Once dvm.run accepts either request, cancelling the call won't undo it.
+  After a lost response, repeat the same request on the original ID to get
+  the same boot, or check `boots()` for the current ID. Changing the release
+  or switching operations returns a conflict.
+
+  Use `client.sandbox_boots(id)` to check boot history by ID.
+  `client.reboot_sandbox(id)` and
+  `client.upgrade_sandbox(id, release)` return when dvm.run accepts
+  the request. The runner may need to fetch the release first. The next
+  boot may still be queued when these calls return.
+
 - `set_evaluation(&Evaluation { label, passed, detail })` records the
   owner's verdict on an ended sandbox's task and returns its `Run`, with
   the verdict as `evaluation`. A new verdict replaces the one before. The

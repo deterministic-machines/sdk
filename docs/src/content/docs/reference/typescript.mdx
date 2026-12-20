@@ -69,8 +69,9 @@ in stream order. For raw frames, use
 | `.output()` | `Output` | What the first process wrote so far. |
 | `.seek(options?)` | `SandboxPoint` | Options: `atNs`, or `thread` and `event` together, and `watch`. No target: the end. |
 | `.branch(thread, event, options?)` | `Sandbox` | A new sandbox that replays this ended one to that point, then runs live; resolves once it runs live. Aborting `signal` while it starts stops it. |
-| `.boots(options?)` | `api.SandboxBoots` | The boots of its machine, oldest first, and whether this one `can_reboot`. |
-| `.reboot(options?)` | `Sandbox` | Reboots this running session as its machine's next boot, from its saved files, on the same release; resolves once it runs live. This handle stays on its own recording. Aborting `signal` leaves the new boot running. |
+| `.boots(options?)` | `api.SandboxBoots` | The boots of its machine, oldest first, whether this one `can_reboot`, and `upgrade_to`, the newer release it can upgrade to, if one is offered. |
+| `.reboot(options?)` | `Sandbox` | Reboots this running session as its machine's next boot, from its saved files, on the same release; resolves once it runs live. This handle stays on its own recording. Once accepted, aborting `signal` won't undo the reboot. |
+| `.upgrade(release, options?)` | `Sandbox` | Reboots this running session onto `release`, the newer release `.boots()` offers as `upgrade_to`. Resolves once the new boot runs live. Once accepted, aborting `signal` won't undo it. |
 | `await using sandbox = …` | | `[Symbol.asyncDispose]()`: stops it if it hasn't ended. |
 
 ## `SandboxPoint`

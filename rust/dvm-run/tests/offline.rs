@@ -906,6 +906,7 @@ async fn a_reboot_is_retried_answers_a_new_handle_and_leaves_the_old_one_on_its_
             })
             .into(),
         can_reboot,
+        upgrade_to: None,
     };
     assert_eq!(first.boots().await.unwrap(), boots(false));
     assert_eq!(next.boots().await.unwrap(), boots(true));
@@ -934,6 +935,141 @@ async fn a_reboot_is_retried_answers_a_new_handle_and_leaves_the_old_one_on_its_
         Err(Error::Conflict { .. })
     ));
     assert_eq!(reboots.load(Ordering::SeqCst), 4);
+}
+
+const OFFERED: &str = "dvm-2026-12-20-1";
+
+/// Machine 1, whose boot 1 is a running session on dvm-2026-12-05-1 that
+/// is offered an upgrade, and whose boot 2 is queued when the upgrade
+/// answers, then running. The first upgrade to the offered release is
+/// lost to a gateway, and any other release is refused. Each release asked
+/// for goes on `upgrades`.
+fn upgrading(upgrades: tokio::sync::mpsc::UnboundedSender<String>) -> Router {
+    use axum::extract::{Path, Query};
+    use axum::response::IntoResponse;
+    use dvm_run::api::SandboxUpgrade;
+
+    let session = |id: i64, state: RunState, version: u64| {
+        let Json(mut session) = sandbox(state);
+        session.id = SandboxId::new(id);
+        session.run.id = RunId::new(id);
+        session.run.version = version;
+        Json(session)
+    };
+    let accepted = Arc::new(AtomicUsize::new(0));
+    Router::new()
+        .route(
+            "/api/sandboxes/{id}",
+            get(
+                move |Path(id): Path<i64>, Query(query): Query<HashMap<String, String>>| async move {
+                    match (id, query.contains_key("newer_than")) {
+                        (1, _) => session(1, RunState::Running, 1),
+                        (_, false) => session(id, RunState::Queued, 1),
+                        (_, true) => session(id, RunState::Running, 2),
+                    }
+                },
+            ),
+        )
+        .route(
+            "/api/sandboxes/{id}/boots",
+            get(|Path(id): Path<i64>| async move {
+                let mut boots = serde_json::json!({
+                    "machine": 1,
+                    "current": 2,
+                    "boots": [
+                        {"sandbox": 1, "release": "dvm-2026-12-05-1"},
+                        {"sandbox": 2, "release": OFFERED},
+                    ],
+                    "can_reboot": id == 2,
+                });
+                if id == 1 {
+                    boots["upgrade_to"] = OFFERED.into();
+                }
+                Json(boots)
+            }),
+        )
+        .route(
+            "/api/sandboxes/{id}/upgrade",
+            post(move |Json(upgrade): Json<SandboxUpgrade>| {
+                let offered = upgrade.release == OFFERED;
+                upgrades.send(upgrade.release).unwrap();
+                let attempt = offered.then(|| accepted.fetch_add(1, Ordering::SeqCst));
+                async move {
+                    match attempt {
+                        Some(0) => StatusCode::BAD_GATEWAY.into_response(),
+                        Some(_) => (StatusCode::CREATED, session(2, RunState::Queued, 1))
+                            .into_response(),
+                        None => (
+                            StatusCode::CONFLICT,
+                            Json(ApiError {
+                                message: "dvm-2026-12-05-1 isn't offered to sandbox 1".to_owned(),
+                            }),
+                        )
+                            .into_response(),
+                    }
+                }
+            }),
+        )
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_upgrade_sends_only_the_release_named_is_retried_and_answers_its_boot() {
+    let (upgrades, mut asked) = tokio::sync::mpsc::unbounded_channel();
+    let client = controller(upgrading(upgrades)).await;
+    let first = client.connect_sandbox(SandboxId::new(1)).await.unwrap();
+    let offered = first.boots().await.unwrap().upgrade_to.unwrap();
+    assert_eq!(offered, OFFERED);
+
+    assert!(matches!(
+        first.upgrade("dvm-2026-12-05-1").await,
+        Err(Error::Conflict { reason }) if reason == "dvm-2026-12-05-1 isn't offered to sandbox 1"
+    ));
+    let next = first.upgrade(&offered).await.unwrap();
+    assert_eq!(
+        (first.id(), next.id()),
+        (SandboxId::new(1), SandboxId::new(2))
+    );
+    for release in ["dvm-2026-12-05-1", OFFERED, OFFERED] {
+        assert_eq!(asked.try_recv().unwrap(), release);
+    }
+    assert!(asked.try_recv().is_err());
+
+    let boots = next.boots().await.unwrap();
+    assert_eq!((boots.current, boots.upgrade_to), (next.id(), None));
+    let again = client.upgrade_sandbox(first.id(), OFFERED).await.unwrap();
+    assert_eq!(again.id, next.id());
+    assert_eq!(asked.try_recv().unwrap(), OFFERED);
+}
+
+#[tokio::test]
+async fn a_controller_without_upgrades_refuses_one_and_reboots_nothing() {
+    let rebooted = Arc::new(AtomicUsize::new(0));
+    let reboots = rebooted.clone();
+    let client = controller(
+        Router::new()
+            .route(
+                "/api/sandboxes/1",
+                get(|| async { sandbox(RunState::Running) }),
+            )
+            .route(
+                "/api/sandboxes/1/reboot",
+                post(move || async move {
+                    reboots.fetch_add(1, Ordering::SeqCst);
+                    StatusCode::CREATED
+                }),
+            ),
+    )
+    .await;
+    let first = client.connect_sandbox(SandboxId::new(1)).await.unwrap();
+    assert!(matches!(
+        first.upgrade(OFFERED).await,
+        Err(Error::NotFound { .. })
+    ));
+    assert!(matches!(
+        client.upgrade_sandbox(first.id(), OFFERED).await,
+        Err(Error::NotFound { .. })
+    ));
+    assert_eq!(rebooted.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test(start_paused = true)]

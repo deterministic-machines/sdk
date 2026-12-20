@@ -176,7 +176,8 @@ export class Sandbox extends Commands<core.SandboxHandle> implements AsyncDispos
     return call(this.handle.history("[]", signal), signal);
   }
 
-  /** The boots of the machine this recording belongs to. */
+  /** The boots of the machine this recording belongs to, and the newer
+   * release it can upgrade to, `upgrade_to`, when one is offered. */
   boots({ signal }: CallOptions = {}): Promise<SandboxBoots> {
     return call(this.handle.boots("[]", signal), signal);
   }
@@ -187,6 +188,12 @@ export class Sandbox extends Commands<core.SandboxHandle> implements AsyncDispos
    * Once accepted, a reboot continues even if the caller stops waiting. */
   async reboot({ signal }: CallOptions = {}): Promise<Sandbox> {
     return Sandbox.wrap(await call(this.handle.reboot("[]", signal), signal));
+  }
+
+  /** Reboot onto `release`, the newer release `boots` offers as
+   * `upgrade_to`, as `reboot` does. dvm.run never picks one. */
+  async upgrade(release: string, { signal }: CallOptions = {}): Promise<Sandbox> {
+    return Sandbox.wrap(await call(this.handle.upgrade(JSON.stringify([release]), signal), signal));
   }
 
   /** Its run, with `evaluation` as its owner's verdict on its task in place

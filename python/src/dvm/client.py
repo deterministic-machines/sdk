@@ -89,7 +89,9 @@ class AsyncClient:
         return await _call(self._client.sandbox_history, sandbox)
 
     async def sandbox_boots(self, sandbox: int):
-        """The boots of the machine the recording ``sandbox`` belongs to."""
+        """The boots of the machine the recording ``sandbox`` belongs to,
+        and ``upgrade_to``, the newer release it can upgrade to, when one is
+        offered."""
         return await _call(self._client.sandbox_boots, sandbox)
 
     async def reboot_sandbox(self, sandbox: int):
@@ -99,6 +101,14 @@ class AsyncClient:
         takes one reboot of a recording at most, so a retry answers with
         that boot or a conflict, never a second one."""
         return await _call(self._client.reboot_sandbox, sandbox)
+
+    async def upgrade_sandbox(self, sandbox: int, release: str):
+        """Reboots the running session ``sandbox`` onto ``release``, the
+        newer release its boots offer as ``upgrade_to``. Answers once dvm.run
+        accepts, which can take a while as the runner fetches the release.
+        The same request again answers with the same boot. Another release,
+        or a reboot, is a conflict."""
+        return await _call(self._client.upgrade_sandbox, sandbox, release)
 
     async def delete_sandbox(self, sandbox: int):
         return await _call(self._client.delete_sandbox, sandbox)

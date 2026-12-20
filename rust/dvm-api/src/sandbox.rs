@@ -95,11 +95,13 @@ pub struct HistoryNode {
 
 /// `GET /api/sandboxes/{id}/boots`: the machine a recording belongs to.
 /// A machine is the chain of boots from its first recording, `machine`;
-/// each reboot adds one, and a branch starts a machine of its own. The
-/// `boots` still available run oldest first and include `id`. `current`
-/// is the latest one admitted, which may be queued or have ended. A
-/// reboot of `id` is possible only if `can_reboot`: never for an earlier
-/// boot, nor for one whose release or files can't boot again.
+/// each reboot or upgrade adds one, and a branch starts a machine of its
+/// own. The `boots` still available run oldest first and include `id`.
+/// `current` is the latest one admitted, which may be queued or have
+/// ended. A reboot of `id` is possible only if `can_reboot`: never for an
+/// earlier boot, nor for one whose release or files can't boot again.
+/// `upgrade_to` is the newer release an upgrade of `id` must name, missing
+/// when there is none to offer it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
@@ -108,6 +110,18 @@ pub struct SandboxBoots {
     pub current: SandboxId,
     pub boots: Vec<SandboxBoot>,
     pub can_reboot: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub upgrade_to: Option<String>,
+}
+
+/// `POST /api/sandboxes/{id}/upgrade`: reboot `id` on `release`, which
+/// must be the release its [`SandboxBoots`] offers as `upgrade_to`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+pub struct SandboxUpgrade {
+    pub release: String,
 }
 
 /// One boot of a [`SandboxBoots`]: its recording, and the DVM release
@@ -773,10 +787,39 @@ mod tests {
                     },
                 ],
                 can_reboot: true,
+                upgrade_to: None,
             }
         );
-        let written: SandboxBoots =
-            serde_json::from_str(&serde_json::to_string(&boots).unwrap()).unwrap();
-        assert_eq!(written, boots);
+        let written = serde_json::to_string(&boots).unwrap();
+        assert!(!written.contains("upgrade_to"), "{written}");
+        assert_eq!(
+            serde_json::from_str::<SandboxBoots>(&written).unwrap(),
+            boots
+        );
+
+        let offered = SandboxBoots {
+            upgrade_to: Some("dvm-2026-12-20-1".into()),
+            ..boots
+        };
+        let written = serde_json::to_value(&offered).unwrap();
+        assert_eq!(written["upgrade_to"], "dvm-2026-12-20-1");
+        assert_eq!(
+            serde_json::from_value::<SandboxBoots>(written).unwrap(),
+            offered
+        );
+    }
+
+    #[test]
+    fn an_upgrade_names_its_release() {
+        let upgrade = SandboxUpgrade {
+            release: "dvm-2026-12-20-1".into(),
+        };
+        let written = serde_json::to_string(&upgrade).unwrap();
+        assert_eq!(written, r#"{"release":"dvm-2026-12-20-1"}"#);
+        assert_eq!(
+            serde_json::from_str::<SandboxUpgrade>(&written).unwrap(),
+            upgrade
+        );
+        assert!(serde_json::from_str::<SandboxUpgrade>("{}").is_err());
     }
 }

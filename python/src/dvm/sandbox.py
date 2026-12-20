@@ -255,7 +255,8 @@ class AsyncSandbox(_Commands):
     async def boots(self) -> dict[str, Any]:
         """The boots of the machine this recording belongs to, as dvm.run
         gives them: its ``machine``, its ``current`` boot, its ``boots``
-        oldest first, and whether this one ``can_reboot``."""
+        oldest first, whether this one ``can_reboot``, and ``upgrade_to``,
+        the newer release it can upgrade to, when one is offered."""
         return await call(self._handle.boots)
 
     async def reboot(self) -> AsyncSandbox:
@@ -264,6 +265,11 @@ class AsyncSandbox(_Commands):
         stays on its original recording and can no longer write to it.
         Once accepted, a reboot continues even if the caller stops waiting."""
         return await self._wrap(await call(self._handle.reboot))
+
+    async def upgrade(self, release: str) -> AsyncSandbox:
+        """Reboot onto ``release``, the newer release :meth:`boots` offers as
+        ``upgrade_to``, as :meth:`reboot` does. dvm.run never picks one."""
+        return await self._wrap(await call(self._handle.upgrade, release))
 
     async def set_evaluation(
         self, label: str, passed: bool, *, detail: Optional[str] = None

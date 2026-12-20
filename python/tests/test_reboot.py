@@ -9,7 +9,16 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from dvm import AsyncClient, AsyncSandbox, ConflictError, Sandbox, SandboxEndedError
+from dvm import (
+    AsyncClient,
+    AsyncSandbox,
+    ConflictError,
+    NotFoundError,
+    Sandbox,
+    SandboxEndedError,
+)
+
+OFFERED = "dvm-2026-12-20-1"
 
 
 def _session(sandbox, state, version):
@@ -50,10 +59,11 @@ class Controller(ThreadingHTTPServer):
 
     daemon_threads = True
 
-    def __init__(self):
-        super().__init__(("127.0.0.1", 0), _Handler)
+    def __init__(self, handler):
+        super().__init__(("127.0.0.1", 0), handler)
         self.url = f"http://127.0.0.1:{self.server_address[1]}"
         self.reboots = []
+        self.upgrades = []
         self.inputs = []
         self.reached = threading.Condition()
 
@@ -121,10 +131,56 @@ class _Handler(BaseHTTPRequestHandler):
         raise AssertionError(self.path)
 
 
+class _Upgrading(_Handler):
+    """Machine 1 as for a reboot, its boot 1 offered ``OFFERED``. The first
+    upgrade to it is lost to a gateway, and any other release is refused.
+    Each release asked for goes on ``upgrades``."""
+
+    def do_GET(self):
+        if self.path == "/api/sandboxes/1/boots":
+            return self._json({**_boots(False), "upgrade_to": OFFERED})
+        super().do_GET()
+
+    def do_POST(self):
+        if self.path != "/api/sandboxes/1/upgrade":
+            return super().do_POST()
+        upgrade = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        upgrades = self.server.upgrades
+        upgrades.append(upgrade["release"])
+        if upgrade["release"] != OFFERED:
+            return self._json({"message": f"{upgrade['release']} isn't offered to sandbox 1"}, 409)
+        if upgrades.count(OFFERED) == 1:
+            return self._json({"message": "bad gateway"}, 502)
+        return self._json(_session(2, {"kind": "queued"}, 1), 201)
+
+
+class _WithoutUpgrades(_Handler):
+    """Machine 1 on a controller from before upgrades, which knows no such
+    route."""
+
+    def do_POST(self):
+        if self.path.endswith("/upgrade"):
+            return self.send_error(404)
+        super().do_POST()
+
+
+def _serve(handler):
+    served = Controller(handler)
+    threading.Thread(target=served.serve_forever, daemon=True).start()
+    return served
+
+
 @pytest.fixture
 def controller():
-    served = Controller()
-    threading.Thread(target=served.serve_forever, daemon=True).start()
+    served = _serve(_Handler)
+    yield served
+    served.shutdown()
+    served.server_close()
+
+
+@pytest.fixture
+def upgrading():
+    served = _serve(_Upgrading)
     yield served
     served.shutdown()
     served.server_close()
@@ -175,3 +231,44 @@ def test_a_blocking_reboot_answers_a_blocking_sandbox(controller):
     assert rebooted.id == 2
     assert first.boots() == _boots(False)
     assert rebooted.boots()["current"] == 2
+
+
+def test_an_upgrade_sends_only_the_release_named_is_retried_and_answers_its_boot(upgrading):
+    keys = {"api_url": upgrading.url, "api_key": "dvm_test"}
+
+    async def check():
+        first = await AsyncSandbox.connect(1, **keys)
+        offered = (await first.boots())["upgrade_to"]
+        assert offered == OFFERED
+        with pytest.raises(ConflictError) as refused:
+            await first.upgrade("dvm-2026-12-05-1")
+        assert refused.value.message == "dvm-2026-12-05-1 isn't offered to sandbox 1"
+        upgraded = await first.upgrade(offered)
+        assert (first.id, upgraded.id) == (1, 2)
+        assert upgrading.upgrades == ["dvm-2026-12-05-1", OFFERED, OFFERED]
+        assert "upgrade_to" not in await upgraded.boots()
+
+        client = AsyncClient(**keys)
+        assert (await client.upgrade_sandbox(1, OFFERED))["id"] == 2
+        assert upgrading.reboots == []
+
+    asyncio.run(check())
+
+
+def test_a_blocking_upgrade_answers_a_blocking_sandbox(upgrading):
+    first = Sandbox.connect(1, api_url=upgrading.url, api_key="dvm_test")
+    upgraded = first.upgrade(OFFERED)
+    assert isinstance(upgraded, Sandbox)
+    assert upgraded.id == 2
+
+
+def test_a_controller_without_upgrades_refuses_one_and_reboots_nothing():
+    served = _serve(_WithoutUpgrades)
+    try:
+        first = Sandbox.connect(1, api_url=served.url, api_key="dvm_test")
+        with pytest.raises(NotFoundError):
+            first.upgrade(OFFERED)
+        assert served.reboots == []
+    finally:
+        served.shutdown()
+        served.server_close()

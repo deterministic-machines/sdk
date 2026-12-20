@@ -92,14 +92,17 @@ Each invocation starts a new shell. The recording includes input even
 when the terminal hides it. Keep secrets out of the session. Type `exit`
 to close it. For a single command, use `dvm exec 123 -- ls -la`.
 
-## Reboot a computer
+## Reboot or upgrade a computer
 
 For a running single-image command session, save your work and run
 `dvm reboot 123`. Processes end and the computer starts from its saved
 files on the same dvm release. The CLI prints the new recording’s ID.
 Use that ID to reconnect. The old ID still opens the earlier recording.
 
-Run `dvm boots 123` to list the machine’s recordings, oldest first.
+Run `dvm boots 123` to list the machine’s recordings, oldest first. If
+dvm.run offers a newer release, it also prints the upgrade command, such
+as `dvm upgrade 123 --to dvm-2026-12-20-1`. An upgrade reboots onto that
+release. Later reboots stay on it.
 
 ## Connect with your own SSH client
 

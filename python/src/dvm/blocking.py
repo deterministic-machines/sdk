@@ -227,6 +227,10 @@ class Sandbox(_Commands):
         """:meth:`AsyncSandbox.reboot`."""
         return Sandbox(_run(self._sandbox.reboot()))
 
+    def upgrade(self, release: str) -> Sandbox:
+        """:meth:`AsyncSandbox.upgrade`."""
+        return Sandbox(_run(self._sandbox.upgrade(release)))
+
     def set_evaluation(
         self, label: str, passed: bool, *, detail: Optional[str] = None
     ) -> dict[str, Any]:

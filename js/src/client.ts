@@ -70,7 +70,8 @@ export class Client {
     call(this.#core.branch_many(JSON.stringify([id, request])));
   sandboxHistory = (id: number): Promise<api.SandboxHistory> =>
     call(this.#core.sandbox_history(JSON.stringify([id])));
-  /** The boots of the machine the recording `id` belongs to. */
+  /** The boots of the machine the recording `id` belongs to, and the newer
+   * release `id` can upgrade to, `upgrade_to`, when one is offered. */
   sandboxBoots = (id: number): Promise<api.SandboxBoots> =>
     call(this.#core.sandbox_boots(JSON.stringify([id])));
   /** Reboots the running session `id`: the machine's next boot, from the
@@ -79,6 +80,13 @@ export class Client {
    * conflict, never a second one. */
   rebootSandbox = (id: number): Promise<api.Sandbox> =>
     call(this.#core.reboot_sandbox(JSON.stringify([id])));
+  /** Reboots the running session `id` onto `release`, the newer release its
+   * boots offer as `upgrade_to`. Answers once dvm.run accepts, which can
+   * take a while as the runner fetches the release. The same request again
+   * answers with the same boot. Another release, or a reboot, is a
+   * conflict. */
+  upgradeSandbox = (id: number, release: string): Promise<api.Sandbox> =>
+    call(this.#core.upgrade_sandbox(JSON.stringify([id, release])));
   deleteSandbox = (id: number): Promise<void> => call(this.#core.delete_sandbox(JSON.stringify([id])));
   setNetwork = (id: number, network: api.SandboxNetwork): Promise<api.Sandbox> =>
     call(this.#core.set_network(JSON.stringify([id, network])));
