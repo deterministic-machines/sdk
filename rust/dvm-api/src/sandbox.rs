@@ -93,6 +93,33 @@ pub struct HistoryNode {
     pub length_us: Option<u64>,
 }
 
+/// `GET /api/sandboxes/{id}/boots`: the machine a recording belongs to.
+/// A machine is the chain of boots from its first recording, `machine`;
+/// each reboot adds one, and a branch starts a machine of its own. The
+/// `boots` still available run oldest first and include `id`. `current`
+/// is the latest one admitted, which may be queued or have ended. A
+/// reboot of `id` is possible only if `can_reboot`: never for an earlier
+/// boot, nor for one whose release or files can't boot again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+pub struct SandboxBoots {
+    pub machine: SandboxId,
+    pub current: SandboxId,
+    pub boots: Vec<SandboxBoot>,
+    pub can_reboot: bool,
+}
+
+/// One boot of a [`SandboxBoots`]: its recording, and the DVM release
+/// that recorded it, when known. Its run says how it went.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+pub struct SandboxBoot {
+    pub sandbox: SandboxId,
+    pub release: Option<String>,
+}
+
 impl Sandbox {
     pub fn accepts_shells(&self) -> bool {
         self.run.state == RunState::Running && self.is_live() && self.spec.takes_commands()
@@ -134,16 +161,10 @@ pub struct SandboxesPage {
 impl SandboxesPage {
     pub const SANDBOXES: usize = 50;
 
-    pub fn summaries(
-        &self,
-    ) -> impl Iterator<Item = (SandboxId, &'static str, &str, &ImageReference)> {
+    pub fn summaries(&self) -> impl Iterator<Item = (SandboxId, &'static str, &str, &str)> {
         self.sandboxes.iter().map(|sandbox| {
-            (
-                sandbox.id,
-                sandbox.run.state.kind(),
-                sandbox.spec.name(),
-                sandbox.spec.image(),
-            )
+            let (name, image) = sandbox.spec.summary();
+            (sandbox.id, sandbox.run.state.kind(), name, image)
         })
     }
 }
@@ -228,6 +249,10 @@ impl SandboxSpec {
     const NAME_LENGTH: usize = 63;
     /// Extra host memory reserved for dvm itself per VM.
     const DVM_OWN_MEMORY_MIB: u64 = 32;
+
+    fn summary(&self) -> (&str, &str) {
+        (&self.name, self.image.as_str())
+    }
 
     pub fn name(&self) -> &str {
         &self.name
@@ -540,6 +565,7 @@ mod tests {
     fn a_draft_becomes_a_spec_and_back() {
         let spec = SandboxSpec::try_from(draft()).unwrap();
         assert_eq!(spec.image().as_str(), "alpine:3.20");
+        assert_eq!(spec.summary(), (spec.name(), "alpine:3.20"));
         assert_eq!(SandboxDraft::from(spec), draft());
     }
 
@@ -722,5 +748,35 @@ mod tests {
                 nodes: vec![ancestor(1), ancestor(2)],
             }
         );
+    }
+
+    #[test]
+    fn boots_read_as_the_controller_writes_them() {
+        let boots: SandboxBoots = serde_json::from_str(
+            r#"{"machine":42,"current":44,"can_reboot":true,
+                "boots":[{"sandbox":42,"release":"0.9.1"},{"sandbox":44,"release":null}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            boots,
+            SandboxBoots {
+                machine: SandboxId::new(42),
+                current: SandboxId::new(44),
+                boots: vec![
+                    SandboxBoot {
+                        sandbox: SandboxId::new(42),
+                        release: Some("0.9.1".into()),
+                    },
+                    SandboxBoot {
+                        sandbox: SandboxId::new(44),
+                        release: None,
+                    },
+                ],
+                can_reboot: true,
+            }
+        );
+        let written: SandboxBoots =
+            serde_json::from_str(&serde_json::to_string(&boots).unwrap()).unwrap();
+        assert_eq!(written, boots);
     }
 }

@@ -219,6 +219,14 @@ class Sandbox(_Commands):
         """:meth:`AsyncSandbox.history`."""
         return _run(self._sandbox.history())
 
+    def boots(self) -> dict[str, Any]:
+        """:meth:`AsyncSandbox.boots`."""
+        return _run(self._sandbox.boots())
+
+    def reboot(self) -> Sandbox:
+        """:meth:`AsyncSandbox.reboot`."""
+        return Sandbox(_run(self._sandbox.reboot()))
+
     def set_evaluation(
         self, label: str, passed: bool, *, detail: Optional[str] = None
     ) -> dict[str, Any]:

@@ -157,6 +157,32 @@ arguments, environment, stdin, and every file you write are stored in the
 recording and readable by anyone who can inspect it.
 </Aside>
 
+## Reboot
+
+Save your work before rebooting a single-image command session. Running
+commands get SIGTERM and up to 10 seconds of guest time to finish.
+The machine starts a fresh kernel from its saved files on the same dvm
+release. Processes, terminal connections and unsaved changes are lost.
+
+`reboot` returns a new handle when the next boot is live.
+
+<SdkTabs
+  python="python/examples/reboot.py"
+  typescript="js/examples/reboot.ts"
+  rust="rust/dvm-run/examples/reboot.rs"
+  region="reboot"
+/>
+
+The machine keeps its ID. Each boot has its own recording ID. Old links,
+seeks and branches stay on the recording they name. A branch starts a
+separate machine. Use the new handle to send commands after a reboot.
+
+Only the current running boot can reboot. Once dvm.run accepts a reboot,
+cancelling your call won’t stop it. If you lose the reply, check `boots`
+on the original handle. It lists available recordings oldest first and
+identifies the `current` one. Repeating a request for the same recording
+returns its successor or a conflict. It cannot create another successor.
+
 ## Pause, resume, stop
 
 These controls work on any sandbox; see

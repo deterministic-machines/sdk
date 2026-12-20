@@ -141,6 +141,24 @@ scope end a sandbox that hasn't ended is stopped.
   gives it: its `root`, and its `nodes`, each with its `id`, its `run`
   (`None` for an ancestor that can't be selected), `branched_from`, the
   point `requested`, and `length_us`, each `None` when unknown.
+- `boots()` returns the machine a sandbox belongs to: the chain of boots
+  from its first recording, `machine`, to its latest, `current`, with
+  the `boots` still available, oldest first, each with the dvm `release`
+  that recorded it (`None` when unknown), and whether this one
+  `can_reboot`. A branch starts a machine of its own.
+- `reboot()` reboots a running session: dvm.run shuts it down, saves its
+  files, and boots them on the same release as the machine's next boot,
+  recorded under its own ID, returned once it runs live. Nothing moves
+  to the new one: this handle, its commands and its writes stay on their
+  own recording, so what they send after the reboot is refused.
+  Cancelling `reboot()` leaves the new boot running. dvm.run accepts one
+  reboot of a recording at most, so a retried request answers with that
+  boot or a conflict; after a lost answer, `boots()` shows the machine's
+  `current` boot. A recording that can't reboot, such as an earlier boot
+  or one that isn't running, is refused with a conflict before anything
+  stops. `AsyncClient.sandbox_boots(id)` and
+  `AsyncClient.reboot_sandbox(id)` make the same requests by ID; the
+  latter answers at once, maybe still queued.
 - `set_evaluation(label, passed, *, detail=None)` records the owner's
   verdict on an ended sandbox's task and returns its run as dvm.run gives
   it, with the verdict as `evaluation`. `AsyncClient.set_evaluation(id,

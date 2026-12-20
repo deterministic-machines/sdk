@@ -12,6 +12,7 @@ pub struct Poller {
     signals: OwnedFd,
     input: dvm_api::FrameDecoder,
     stdin: Stdin,
+    eof: bool,
 }
 
 #[derive(PartialEq)]
@@ -157,6 +158,7 @@ impl Poller {
             signals: signal_fd()?,
             input: Default::default(),
             stdin: Stdin::Polled,
+            eof: false,
         };
         nonblocking(0)?;
         poller.watch(poller.signals.as_raw_fd(), libc::EPOLLIN)?;
@@ -172,6 +174,11 @@ impl Poller {
         }
         self.stdin = Stdin::Ended;
         Ok(())
+    }
+
+    /// Stdin reached EOF, as opposed to ending at an oversized frame.
+    pub fn at_eof(&self) -> bool {
+        self.eof
     }
 
     pub fn next(&mut self, block: bool) -> io::Result<Event> {
@@ -196,6 +203,7 @@ impl Poller {
             None => {}
         }
         if !receive(0, &mut self.input)? {
+            self.eof = true;
             self.stop_reading()?;
             if self.input.buffered() != 0 {
                 return Ok(Event::Request(Err(dvm_api::FrameError::Cut)));

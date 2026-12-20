@@ -20,7 +20,7 @@ fn one_command_describes_its_interface() {
     let output = run(&["--help"]);
     assert!(output.status.success());
     let help = String::from_utf8(output.stdout).unwrap();
-    for command in ["login", "ls", "exec", "shell"] {
+    for command in ["login", "ls", "exec", "shell", "boots", "reboot"] {
         assert!(help.contains(command));
     }
 }
@@ -36,6 +36,9 @@ fn invalid_requests_are_rejected_before_login() {
         &["shell", "3", "--no-browser"],
         &["ls", "--user", "guest"],
         &["exec", "7", "--"],
+        &["reboot"],
+        &["reboot", "0"],
+        &["boots", "7", "8"],
     ] {
         let result = run(args);
         assert_eq!(result.status.code(), Some(2), "{args:?}");

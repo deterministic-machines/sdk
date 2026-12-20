@@ -32,6 +32,17 @@ enum Action {
     Ls,
     /// Start a new recorded terminal. Even hidden input is recorded.
     Shell(Computer),
+    /// List the boots of a computer's machine, oldest first.
+    Boots {
+        #[arg(value_parser = computer_id)]
+        id: SandboxId,
+    },
+    /// Reboot a running session from its saved files on the same release.
+    /// Prints the new recording ID. Running processes end.
+    Reboot {
+        #[arg(value_parser = computer_id)]
+        id: SandboxId,
+    },
     /// Run a program and return its exit code.
     Exec {
         #[command(flatten)]
@@ -104,6 +115,29 @@ async fn run(cli: Cli) -> Result<u8> {
                 let name = name.replace(char::is_control, " ");
                 writeln!(out, "{id}\t{state}\t{name}\t{image}")?;
             }
+        }
+        Action::Boots { id } => {
+            let machine = client()?.sandbox_boots(id).await?;
+            let mut out = io::stdout().lock();
+            writeln!(out, "ID\tRELEASE\tBOOT")?;
+            for boot in machine.boots {
+                let release = boot.release.as_deref().unwrap_or("-");
+                let release = release.replace(char::is_control, " ");
+                let role = if boot.sandbox == machine.current {
+                    "current"
+                } else {
+                    "earlier"
+                };
+                writeln!(out, "{}\t{release}\t{role}", boot.sandbox)?;
+            }
+        }
+        Action::Reboot { id } => {
+            let next = client()?.reboot_sandbox(id).await?;
+            println!(
+                "Reboot requested for {id}. Recording {} is {}.",
+                next.id,
+                next.run.state.kind()
+            );
         }
         Action::Shell(computer) => {
             let size = terminal::size()?;

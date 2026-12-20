@@ -88,6 +88,18 @@ class AsyncClient:
     async def sandbox_history(self, sandbox: int):
         return await _call(self._client.sandbox_history, sandbox)
 
+    async def sandbox_boots(self, sandbox: int):
+        """The boots of the machine the recording ``sandbox`` belongs to."""
+        return await _call(self._client.sandbox_boots, sandbox)
+
+    async def reboot_sandbox(self, sandbox: int):
+        """Reboots the running session ``sandbox``: the machine's next boot,
+        from the files it saved, on the same release; it may still be
+        queued. dvm.run
+        takes one reboot of a recording at most, so a retry answers with
+        that boot or a conflict, never a second one."""
+        return await _call(self._client.reboot_sandbox, sandbox)
+
     async def delete_sandbox(self, sandbox: int):
         return await _call(self._client.delete_sandbox, sandbox)
 

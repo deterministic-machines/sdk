@@ -128,6 +128,13 @@ impl Session {
         }
     }
 
+    /// Closes its stdin and waits for it to exit: its status, and every
+    /// answer not yet taken.
+    pub fn finish_answers(&mut self) -> (ExitStatus, Vec<Value>) {
+        let status = self.finish();
+        (status, self.answers.drain(..).collect())
+    }
+
     pub fn close(&mut self) {
         self.input = None;
     }

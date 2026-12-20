@@ -252,6 +252,19 @@ class AsyncSandbox(_Commands):
         and ``nodes``."""
         return await call(self._handle.history)
 
+    async def boots(self) -> dict[str, Any]:
+        """The boots of the machine this recording belongs to, as dvm.run
+        gives them: its ``machine``, its ``current`` boot, its ``boots``
+        oldest first, and whether this one ``can_reboot``."""
+        return await call(self._handle.boots)
+
+    async def reboot(self) -> AsyncSandbox:
+        """Reboot the running session from its saved files on the same release.
+        Return a new handle once the next boot is live. The previous handle
+        stays on its original recording and can no longer write to it.
+        Once accepted, a reboot continues even if the caller stops waiting."""
+        return await self._wrap(await call(self._handle.reboot))
+
     async def set_evaluation(
         self, label: str, passed: bool, *, detail: Optional[str] = None
     ) -> dict[str, Any]:
