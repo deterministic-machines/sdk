@@ -138,7 +138,9 @@ pub fn export_typescript(config: &ts_rs::Config) -> Result<(), ts_rs::ExportErro
     FileStatus::export_all(config)?;
     FileTime::export_all(config)?;
     FileType::export_all(config)?;
+    GitHubSshKeys::export_all(config)?;
     ImageReference::export_all(config)?;
+    ImportGitHubSshKeys::export_all(config)?;
     InspectionWatches::export_all(config)?;
     Me::export_all(config)?;
     NewApiKey::export_all(config)?;

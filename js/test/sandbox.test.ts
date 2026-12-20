@@ -29,6 +29,8 @@ test("the dashboard client reads the account, watches events and validates a for
     if (result.kind === "valid") assert.deepEqual(result.draft.command, ["echo", "hello"]);
     await assert.rejects(client.apiKeys(), { status: 403 });
     await assert.rejects(client.sshAccess(), { status: 403 });
+    await assert.rejects(client.githubSshKeys(), { status: 403 });
+    await assert.rejects(client.importGithubSshKeys([]), { status: 403 });
   } finally {
     await stream.return(undefined);
   }

@@ -24,6 +24,12 @@ def test_dashboard_client_reads_the_account_and_watches_events():
             with pytest.raises(ApiError) as refusal:
                 await client.ssh_access()
             assert refusal.value.status == 403
+            with pytest.raises(ApiError) as refusal:
+                await client.github_ssh_keys()
+            assert refusal.value.status == 403
+            with pytest.raises(ApiError) as refusal:
+                await client.import_github_ssh_keys([])
+            assert refusal.value.status == 403
         finally:
             await stream.aclose()
     asyncio.run(run())
