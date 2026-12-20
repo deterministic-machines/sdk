@@ -102,11 +102,11 @@ jobs:
       - run: npm run wasm
       - name: Pack the exact executables shipped in the wheels
         run: |
+          mkdir -p native dist
           for wheel in ../wheels/wheel-*; do
             unzip -j "$wheel"/*.whl '*.data/scripts/dvm*' -d "native/${wheel##*wheel-}"
           done
           chmod +x native/*/dvm*
-          mkdir -p dist
           touch dist/obsolete.js
           npm pack
       - name: Check both npm install modes
