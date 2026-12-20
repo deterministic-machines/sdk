@@ -1,10 +1,10 @@
 use std::io::{self, Write};
 
+use dvm_run::Client;
 use dvm_run::api::{
     CallOutcome, ControllerEvent, FrameDecoder, RunState, SandboxAnswer, SandboxAnswerKind,
     SandboxId, SandboxProgram, SandboxRun,
 };
-use dvm_run::{Client, Error};
 
 use super::{Computer, Result, terminal};
 
@@ -52,18 +52,11 @@ async fn start(client: &Client, computer: Computer, argv: Vec<String>, stdin: bo
 
 async fn send(client: &Client, id: SandboxId, call: u64) -> Result<u8> {
     let mut terminal = terminal::Terminal::open()?;
-    let mut writer = client.command_input(id);
+    let writer = client.command_input(id);
     let mut buffer = [0; 32 * 1024 + 2];
     loop {
         let packet = terminal.next(&mut buffer).await?;
-        match writer.stdin(call, packet.to_vec()).await {
-            Err(Error::Conflict { .. }) => {
-                // Another command can advance the input offset between keystrokes.
-                writer = client.command_input(id);
-                writer.stdin(call, packet.to_vec()).await?;
-            }
-            other => other?,
-        }
+        writer.stdin(call, packet.to_vec()).await?;
     }
 }
 
