@@ -3,6 +3,7 @@ import type {
   BranchedFrom as ApiBranchedFrom,
   Evaluation,
   Run,
+  SandboxBoots,
   SandboxHistory,
   SeekTarget,
   SandboxSpec as ApiSpec,
@@ -173,6 +174,21 @@ export class Sandbox extends Commands<core.SandboxHandle> implements AsyncDispos
   /** The tree of branches it is in. */
   history({ signal }: CallOptions = {}): Promise<SandboxHistory> {
     return call(this.handle.history("[]", signal), signal);
+  }
+
+  /** The boots of the machine this recording belongs to. */
+  boots({ signal }: CallOptions = {}): Promise<SandboxBoots> {
+    return call(this.handle.boots("[]", signal), signal);
+  }
+
+  /** The machine's next boot, once it runs live. This must be a running
+   * session: dvm.run shuts it down, saves its files, and boots them with
+   * the same spec and release, recorded under its own ID. This handle and its commands stay bound to this recording, so what they
+   * write after the reboot is refused rather than sent to the new boot.
+   * Aborting `signal` before it runs live leaves it running: it is the
+   * machine's, not this call's. */
+  async reboot({ signal }: CallOptions = {}): Promise<Sandbox> {
+    return Sandbox.wrap(await call(this.handle.reboot("[]", signal), signal));
   }
 
   /** Its run, with `evaluation` as its owner's verdict on its task in place

@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use dvm_api::{
     BranchMany, BranchSandbox, BranchedFrom, EnvironmentVariable, Evaluation, Run, RunAction,
-    RunOutput, RunState, SandboxDraft, SandboxHistory, SandboxId, SandboxNetwork, SandboxSpec,
-    SeekTarget,
+    RunOutput, RunState, SandboxBoots, SandboxDraft, SandboxHistory, SandboxId, SandboxNetwork,
+    SandboxSpec, SeekTarget,
 };
 
 use crate::command::{CommandLine, RunBuilder, StartBuilder, WriteFileBuilder, no_commands};
@@ -261,6 +261,25 @@ impl Sandbox {
     /// The tree of branches it is in.
     pub async fn history(&self) -> Result<SandboxHistory> {
         self.calls.client.sandbox_history(self.calls.id).await
+    }
+
+    /// The boots of the machine this recording belongs to.
+    pub async fn boots(&self) -> Result<SandboxBoots> {
+        self.calls.client.sandbox_boots(self.calls.id).await
+    }
+
+    /// The machine's next boot, once it runs live. This must be a running
+    /// session: dvm.run shuts it down, saves its files, and boots them with
+    /// the same spec and release, recorded under its own ID. This handle and its commands stay bound to this recording, so what they
+    /// write after the reboot is refused rather than sent to the new boot.
+    /// Giving up on it before it runs live leaves it running: it is the
+    /// machine's, not this call's.
+    pub async fn reboot(&self) -> Result<Sandbox> {
+        let client = &self.calls.client;
+        let created = client.reboot_sandbox(self.calls.id).await?;
+        let calls = SandboxCalls::new(client.clone(), created.id);
+        let live = calls.wait_until_live(created).await?;
+        Ok(Self::new(calls, live, None))
     }
 
     /// Its run, with `evaluation` as its owner's verdict on its task in

@@ -417,6 +417,23 @@ export type Sandbox = { id: SandboxId, owner: string | null, spec: SandboxSpec, 
 
 export type SandboxAnswer = { id?: number | null, } & ({ "started": SandboxStarted } | { "stdout": boolean } | { "stderr": boolean } | { "exited": SandboxExited } | { "written": boolean } | { "data": boolean } | { "end": boolean } | { "error": string } | { "aborted": string });
 
+/**
+ * One boot of a [`SandboxBoots`]: its recording, and the DVM release
+ * that recorded it, when known. Its run says how it went.
+ */
+export type SandboxBoot = { sandbox: SandboxId, release: string | null, };
+
+/**
+ * `GET /api/sandboxes/{id}/boots`: the machine a recording belongs to.
+ * A machine is the chain of boots from its first recording, `machine`;
+ * each reboot adds one, and a branch starts a machine of its own. The
+ * `boots` still available run oldest first and include `id`. `current`
+ * is the latest one admitted, which may be queued or have ended. A
+ * reboot of `id` is possible only if `can_reboot`: never for an earlier
+ * boot, nor for one whose release or files can't boot again.
+ */
+export type SandboxBoots = { machine: SandboxId, current: SandboxId, boots: Array<SandboxBoot>, can_reboot: boolean, };
+
 export type SandboxCall = { id: number, service?: string | null, request: CallRequest, input_offset: number, requested_at: Timestamp, started_at: Timestamp | null, ended_at: Timestamp | null, outcome: CallOutcome | null, sent_bytes: number, stdout_bytes: number, stderr_bytes: number, answers: OutputSpan | null, revision: number, };
 
 /**

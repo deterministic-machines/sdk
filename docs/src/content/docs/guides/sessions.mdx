@@ -157,6 +157,34 @@ arguments, environment, stdin, and every file you write are stored in the
 recording and readable by anyone who can inspect it.
 </Aside>
 
+## Reboot
+
+Call `reboot` on a running session to boot its files again. dvm.run
+shuts the session down, saves its persistent files, and starts the
+machine's next boot from them: a fresh kernel on the same dvm release,
+recorded under its own ID. Running commands get SIGTERM and 10 seconds
+of the sandbox's time to exit before they are killed. It returns that
+boot once it runs live. Processes and
+memory don't survive; files do. For now, only a single-image session
+can reboot.
+
+<SdkTabs
+  python="python/examples/reboot.py"
+  typescript="js/examples/reboot.ts"
+  rust="rust/dvm-run/examples/reboot.rs"
+  region="reboot"
+/>
+
+The two boots are one machine, and `boots` lists its recordings, oldest
+first, with the `current` one. Each boot keeps its own ID and recording:
+old links, seeks and branches stay on the boot they name. Nothing moves to
+the next boot on its own, so the old handle and its commands stay on the
+old boot, and what they send after the reboot is refused. A branch starts
+a machine of its own. Only the machine's latest boot can reboot, while
+it runs, and dvm.run reboots it once at most: a repeated request answers
+with that same boot or a conflict. A boot that can't reboot is refused
+before anything stops.
+
 ## Pause, resume, stop
 
 These controls work on any sandbox; see

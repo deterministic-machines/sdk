@@ -231,3 +231,48 @@ fn a_compose_command_runs_as_its_services_user() {
         }
     });
 }
+
+/// Its stdin's EOF ends a rebootable server after its commands, with the
+/// grace measured in the guest's time, the same way on replay.
+#[test]
+#[ignore = "needs KVM, DVM and SANDBOX_SERVER"]
+fn a_rebootable_session_ends_at_eof_and_replays_identical_answers() {
+    record_and_replay(
+        |command, server| {
+            command
+                .arg("--volume")
+                .arg(format!("{}:/.dvm:ro", server.parent().unwrap().display()))
+                .args(["--entrypoint", "/.dvm/sandbox-server", "alpine:3.20"])
+                .args(["--rebootable", "--grace-ms", "100"]);
+        },
+        |server| {
+            for (id, script) in [
+                (
+                    1,
+                    "trap 'echo bye; exit 3' TERM; echo ready; while :; do sleep 1; done",
+                ),
+                (2, "trap '' TERM; echo ready; exec sleep 1000"),
+            ] {
+                server.send(json!({"id":id,"run":{"script":script}}));
+                let mut answers = Vec::new();
+                while output(&answers, "stdout") != b"ready\n" {
+                    let answer = server.next();
+                    assert_eq!(answer["id"], id, "{answer}");
+                    answers.push(answer);
+                }
+            }
+            let (status, answers) = server.finish_answers();
+            assert!(status.success(), "{}", server.diagnostics());
+            let of = |id: u64| {
+                answers
+                    .iter()
+                    .filter(|answer| answer["id"] == id)
+                    .cloned()
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(output(&of(1), "stdout"), b"bye\n");
+            assert_eq!(of(1).last().unwrap()["exited"]["code"], 3);
+            assert_eq!(of(2).last().unwrap()["exited"]["code"], 137);
+        },
+    );
+}

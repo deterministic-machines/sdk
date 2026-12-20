@@ -34,9 +34,9 @@ impl Files {
         self.writes.remove(&id);
     }
 
-    pub fn abort_writes(&mut self, answers: &mut Answers) {
+    pub fn abort_writes(&mut self, answers: &mut Answers, reason: &str) {
         for (id, _) in std::mem::take(&mut self.writes) {
-            answers.error(Some(id), "write aborted after an error without an id");
+            answers.error(Some(id), reason);
         }
     }
 

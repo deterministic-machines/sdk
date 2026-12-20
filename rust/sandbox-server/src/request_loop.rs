@@ -1,18 +1,27 @@
 use std::io;
+use std::time::Duration;
 
 use dvm_api::{SandboxAnswerKind, SandboxRequest, SandboxRequestAction};
 
 use crate::commands::Commands;
 use crate::files::Files;
-
+use crate::shutdown::Shutdown;
 use crate::transport::{Answers, Event, Poller};
+
+/// What ends a single-image server besides its host: nothing, or, for one
+/// started `--rebootable`, the end of its input, after which its commands
+/// get `grace` to exit.
+pub enum Lifetime {
+    Host,
+    UntilEof { grace: Duration },
+}
 
 struct Requests {
     last_id: Option<u64>,
     files: Files,
 }
 
-pub fn serve(channel: bool, user: Option<String>) -> io::Result<()> {
+pub fn serve(channel: bool, user: Option<String>, lifetime: Lifetime) -> io::Result<()> {
     let mut poller = Poller::new()?;
     let mut commands = Commands::new(user)?;
     let mut answers = Answers::default();
@@ -22,6 +31,7 @@ pub fn serve(channel: bool, user: Option<String>) -> io::Result<()> {
     };
     let result = (|| {
         let mut reading_file = false;
+        let mut shutdown: Option<Shutdown> = None;
         loop {
             match poller.next(!reading_file)? {
                 Event::Request(Ok(frame)) => requests.dispatch(
@@ -32,18 +42,38 @@ pub fn serve(channel: bool, user: Option<String>) -> io::Result<()> {
                     &mut answers,
                 ),
                 Event::Request(Err(error)) => requests.error(None, error, &mut answers),
-                Event::Ready(fd) => commands.ready(fd, &poller, &mut answers)?,
+                Event::Ready(fd) => {
+                    let expired = match &mut shutdown {
+                        Some(shutdown) => shutdown.expired(fd, &commands, &poller)?,
+                        None => false,
+                    };
+                    if !expired {
+                        commands.ready(fd, &poller, &mut answers)?;
+                    }
+                }
                 Event::Idle => {}
                 Event::Shutdown => return Ok(()),
+            }
+            if let Lifetime::UntilEof { grace } = lifetime
+                && shutdown.is_none()
+                && poller.at_eof()
+            {
+                requests
+                    .files
+                    .abort_writes(&mut answers, "write aborted at the end of input");
+                shutdown = Some(Shutdown::begin(grace, &commands, &poller)?);
             }
             reading_file = requests.files.advance_reads(&mut answers);
             commands.reap(&mut answers, channel)?;
             if !answers.flush()? {
                 return Ok(());
             }
+            if !reading_file && shutdown.as_ref().is_some_and(|s| s.is_done(&commands)) {
+                return Ok(());
+            }
         }
     })();
-    commands.shutdown();
+    commands.signal_all(libc::SIGKILL);
     result
 }
 
@@ -125,7 +155,8 @@ impl Requests {
     fn error(&mut self, id: Option<u64>, error: impl std::fmt::Display, answers: &mut Answers) {
         answers.error(id, error);
         if id.is_none() {
-            self.files.abort_writes(answers);
+            self.files
+                .abort_writes(answers, "write aborted after an error without an id");
         }
     }
 }

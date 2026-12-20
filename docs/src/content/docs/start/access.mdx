@@ -92,6 +92,15 @@ Each invocation starts a new shell. The recording includes input even
 when the terminal hides it. Keep secrets out of the session. Type `exit`
 to close it. For a single command, use `dvm exec 123 -- ls -la`.
 
+## Reboot a computer
+
+For a running single-image command session, save your work and run
+`dvm reboot 123`. Processes end and the computer starts from its saved
+files on the same dvm release. The CLI prints the new recording’s ID.
+Use that ID to reconnect. The old ID still opens the earlier recording.
+
+Run `dvm boots 123` to list the machine’s recordings, oldest first.
+
 ## Connect with your own SSH client
 
 If the dashboard shows **SSH** on a running computer, you can use your SSH
@@ -120,6 +129,7 @@ The recording includes SSH input and output, even passwords hidden by the
 terminal. Keep secrets out of the session. To disconnect sessions using a
 key and block future access with it, remove it from **SSH keys**.
 </Aside>
+
 
 ## How SDKs resolve the API URL and key
 

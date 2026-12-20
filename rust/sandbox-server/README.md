@@ -248,7 +248,8 @@ written bytes remain. It is not a command exit notification.
 
 ## Lifetime
 
-EOF on the server's stdin ends the requests, not the server: it stops
+Without `--rebootable` (below), EOF on the server's stdin ends the
+requests, not the server: it stops
 reading stdin, and its commands keep running and answering, file reads
 finish. Only the host ends it. SIGTERM or SIGINT sends SIGKILL to every
 tracked command's process group and to each command process not yet
@@ -259,6 +260,24 @@ subreaper on the host. Under dvm, exiting PID 1 ends its
 namespace. The Compose supervisor's exit ends the whole run. On the host,
 an orphan that left the tracked groups outlives the server, and whoever
 inherits the killed processes reaps them.
+
+### Rebootable sessions
+
+Started as `sandbox-server --rebootable`, a single-image server also ends
+at EOF on its stdin, so that DVM can save the files its commands leave.
+dvm.run starts it so only for a session it can reboot, and gives it EOF
+only when a reboot was asked for; no request stops it. At EOF a frame cut
+short gets its usual error, and every unfinished write an error under its
+own id. File reads in progress finish. Every command's process group, and
+each command process not yet reaped, gets SIGTERM. Commands keep
+answering until they are reaped and their pipes end. After a grace of
+10 seconds on the monotonic clock, which under dvm is the guest's own,
+recorded time, whatever is left gets SIGKILL, and the server stops waiting
+for pipes that a process outside the commands' groups holds open. Once
+every command is reaped it flushes its answers and exits 0. `--rebootable
+--grace-ms MS` sets another grace. Top-level and named `stop` requests
+are answered as without the option, and SIGTERM, SIGINT and a closed
+stdout end it as before.
 
 The server uses fork, execve, wait4, kill, pipes, epoll, signalfd, and
 ordinary file syscalls. At reap it snapshots unread pipe bytes with
@@ -288,7 +307,7 @@ nix develop -c timeout -k 5 120 cargo test --manifest-path rust/Cargo.toml --loc
 ```
 
 Host tests launch the built server through pipes and check protocol
-ordering. The three ignored tests require KVM, `alpine:3.20`,
+ordering. The four ignored tests require KVM, `alpine:3.20`,
 `python:3.12-slim`, `apache/kafka-native:4.3.1` and DVM interface 15 or
 later, from a DVM that gives each channel its service's user.
 
@@ -303,4 +322,6 @@ inputs, then replays on one vCPU and compares protocol bytes and exit
 status. The single-image case covers signals, detached descendants and
 user selection. The Compose case checks isolation, literal environment
 values, stopping main during a command, and continued access to a peer.
-The users case checks each service's default user and a run's own.
+The users case checks each service's default user and a run's own. The
+rebootable case closes stdin with a command that handles SIGTERM and one
+that ignores it, and checks the grace and exit replay too.

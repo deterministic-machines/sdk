@@ -70,6 +70,15 @@ export class Client {
     call(this.#core.branch_many(JSON.stringify([id, request])));
   sandboxHistory = (id: number): Promise<api.SandboxHistory> =>
     call(this.#core.sandbox_history(JSON.stringify([id])));
+  /** The boots of the machine the recording `id` belongs to. */
+  sandboxBoots = (id: number): Promise<api.SandboxBoots> =>
+    call(this.#core.sandbox_boots(JSON.stringify([id])));
+  /** Reboots the running session `id`: the machine's next boot, from the
+   * files it saved, on the same release; it may still be queued. dvm.run takes one
+   * reboot of a recording at most, so a retry answers with that boot or a
+   * conflict, never a second one. */
+  rebootSandbox = (id: number): Promise<api.Sandbox> =>
+    call(this.#core.reboot_sandbox(JSON.stringify([id])));
   deleteSandbox = (id: number): Promise<void> => call(this.#core.delete_sandbox(JSON.stringify([id])));
   setNetwork = (id: number, network: api.SandboxNetwork): Promise<api.Sandbox> =>
     call(this.#core.set_network(JSON.stringify([id, network])));

@@ -164,6 +164,23 @@ impl Controller {
     pub async fn sandbox_history(&self, id: SandboxId) -> Result<SandboxHistory> {
         self.get(&format!("/sandboxes/{id}/history")).await
     }
+    /// The boots of the machine the recording `id` belongs to.
+    pub async fn sandbox_boots(&self, id: SandboxId) -> Result<SandboxBoots> {
+        self.get(&format!("/sandboxes/{id}/boots")).await
+    }
+    /// Reboots the running session `id`: the machine's next boot, from the
+    /// files it saved, on the same release; it may still be queued. dvm.run takes
+    /// one reboot of a recording at most, so a retry is safe: it answers
+    /// with that boot or a conflict, never a second one.
+    pub async fn reboot_sandbox(&self, id: SandboxId) -> Result<Sandbox> {
+        self.json_idempotent(
+            Method::POST,
+            &format!("/sandboxes/{id}/reboot"),
+            &[],
+            None::<&()>,
+        )
+        .await
+    }
     pub async fn delete_sandbox(&self, id: SandboxId) -> Result<()> {
         self.json(
             Method::DELETE,
