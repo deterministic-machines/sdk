@@ -77,6 +77,17 @@ impl Controller {
         self.json(Method::DELETE, &format!("/keys/{id}"), &[], None::<&()>)
             .await
     }
+    pub async fn ssh_access(&self) -> Result<SshAccess> {
+        self.get("/ssh-keys").await
+    }
+    pub async fn add_ssh_key(&self, label: String, public_key: String) -> Result<SshKey> {
+        let key = NewSshKey { label, public_key };
+        self.json(Method::POST, "/ssh-keys", &[], Some(&key)).await
+    }
+    pub async fn remove_ssh_key(&self, id: i64) -> Result<()> {
+        self.json(Method::DELETE, &format!("/ssh-keys/{id}"), &[], None::<&()>)
+            .await
+    }
     pub async fn cli_login(&self, token: &str) -> Result<CliLogin> {
         self.get(&login_path(token)?).await
     }

@@ -44,6 +44,15 @@ class AsyncClient:
     async def revoke_api_key(self, id: int):
         return await _call(self._client.revoke_api_key, id)
 
+    async def ssh_access(self):
+        return await _call(self._client.ssh_access)
+
+    async def add_ssh_key(self, label: str, public_key: str):
+        return await _call(self._client.add_ssh_key, label, public_key)
+
+    async def remove_ssh_key(self, id: int):
+        return await _call(self._client.remove_ssh_key, id)
+
     async def cli_login(self, token: str):
         return await _call(self._client.cli_login, token)
 
