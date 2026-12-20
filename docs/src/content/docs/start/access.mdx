@@ -104,21 +104,49 @@ client without installing the dvm CLI or creating an API key.
 3. On first connection, compare the host key fingerprint with the one in the
    dashboard before accepting it.
 
-For example, these open a shell and run a single command on computer 123.
+The Computer Use desktop opens your shell as the desktop user. To reuse the
+connection details, expand **Set up VS Code, SFTP and SCP** and paste the
+entry into `~/.ssh/config`. The alias for computer 123 is `dvm-123`.
 
 ```sh
-ssh c-123@ssh.dvm.run
-ssh c-123@ssh.dvm.run 'pwd && whoami'
+ssh dvm-123
+ssh dvm-123 'pwd && whoami'
+sftp dvm-123
+scp ./report.csv dvm-123:report.csv
+scp dvm-123:report.csv ./download.csv
 ```
 
-The Computer Use desktop opens the shell as its desktop user. Each connection
-runs one shell or one command without a pseudo-terminal. Use the SDK for
-file transfers. SFTP and port forwarding are unavailable.
+Use a current OpenSSH client with SCP in its default SFTP mode. File
+transfers and tunnels need a computer started with the new guest tools.
+Older computers keep their original tools.
+
+### Forward a port
+
+To open a web app running on port 8000 inside the computer, run this on
+your laptop and visit `http://localhost:8080`.
+
+```sh
+ssh -N -L 8080:127.0.0.1:8000 dvm-123
+```
+
+Keep the command running while you use the app. Press Ctrl+C to stop it.
+Local and dynamic forwarding can reach only `127.0.0.1`, `::1` and
+`localhost` inside the computer. Remote and agent forwarding are disabled.
+
+### Connect with VS Code
+
+1. Start a Computer Use desktop and save its SSH config entry as above.
+2. Install the **Remote - SSH** extension in VS Code. Set
+   `remote.SSH.localServerDownload` to `always` to transfer VS Code Server
+   from your laptop. Leave the remote server in TCP listening mode.
+3. Run **Remote-SSH: Connect to Host…** and choose the computer's alias.
+   Open `/home/user` to work with the files on the desktop.
 
 <Aside type="caution">
-The recording includes SSH input and output, even passwords hidden by the
-terminal. Keep secrets out of the session. To disconnect sessions using a
-key and block future access with it, remove it from **SSH keys**.
+The recording includes terminal input, even hidden passwords, plus file
+contents and forwarded traffic. Keep secrets out of the session. Removing
+a key from **SSH keys** closes its sessions and prevents new connections
+with that key.
 </Aside>
 
 ## How SDKs resolve the API URL and key
