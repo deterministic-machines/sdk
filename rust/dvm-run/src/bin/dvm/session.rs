@@ -2,8 +2,8 @@ use std::io::{self, Write};
 
 use dvm_run::Client;
 use dvm_run::api::{
-    CallOutcome, ControllerEvent, FrameDecoder, RunState, SandboxAnswer, SandboxAnswerKind,
-    SandboxId, SandboxProgram, SandboxRun,
+    CallOutcome, ControllerEvent, FrameDecoder, SandboxAnswer, SandboxAnswerKind, SandboxId,
+    SandboxProgram, SandboxRun,
 };
 
 use super::{Computer, Result, terminal};
@@ -34,10 +34,7 @@ pub async fn shell(client: &Client, computer: Computer, size: terminal::Size) ->
 
 async fn start(client: &Client, computer: Computer, argv: Vec<String>, stdin: bool) -> Result<u64> {
     let vm = client.sandbox(computer.id).await?;
-    if vm.run.state != RunState::Running
-        || vm.branched_from.is_some_and(|b| b.recording_ns.is_none())
-        || !vm.spec.takes_commands()
-    {
+    if !vm.accepts_shells() {
         return Err("Choose a running computer that accepts commands".into());
     }
     let request = SandboxRun {
@@ -65,7 +62,7 @@ async fn receive(client: &Client, id: SandboxId, call: u64, shell: bool) -> Resu
     let mut output = Output::default();
     loop {
         let update = match events.next().await? {
-            ControllerEvent::Run { run } if run.id == id.run() && !run.state.is_active() => {
+            ControllerEvent::Run { run } if run.id == id.run() && !run.is_active() => {
                 return Err("The computer stopped".into());
             }
             ControllerEvent::Call { run, call: event } if run == id.run() && event.id == call => {

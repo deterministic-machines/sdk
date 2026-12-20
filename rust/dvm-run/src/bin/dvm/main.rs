@@ -100,15 +100,9 @@ async fn run(cli: Cli) -> Result<u8> {
             let page = client()?.sandboxes(None).await?;
             let mut out = io::stdout().lock();
             writeln!(out, "ID\tSTATE\tNAME\tIMAGE")?;
-            for vm in page.sandboxes {
-                let name = vm.spec.name().replace(char::is_control, " ");
-                writeln!(
-                    out,
-                    "{}\t{}\t{name}\t{}",
-                    vm.id,
-                    vm.run.state.kind(),
-                    vm.spec.image()
-                )?;
+            for (id, state, name, image) in page.summaries() {
+                let name = name.replace(char::is_control, " ");
+                writeln!(out, "{id}\t{state}\t{name}\t{image}")?;
             }
         }
         Action::Shell(computer) => {
