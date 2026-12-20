@@ -1,6 +1,4 @@
-//! A sandbox's screen, and its film: what the film's route says of it with
-//! the film's bytes, which only the runner that wrote them and the panel
-//! that reads them know the meaning of.
+//! The screen of a sandbox and the records used by the SDK to draw it.
 
 use serde::{Deserialize, Serialize};
 

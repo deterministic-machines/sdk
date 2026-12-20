@@ -3,7 +3,7 @@ title: Python reference
 description: API reference for every public class and method exported by the dvm-run Python package.
 ---
 
-Written by hand from `python/src/dvm` (version 0.6.0) because the package's
+Written by hand from `python/src/dvm` because the package's
 docstrings are not generated into this static site; covers every symbol in
 `dvm.__all__`.
 
@@ -37,6 +37,62 @@ Use `seek`, `inspection_stops`, `step_inspection`, and `stop_stack`
 for interactive replay. Pass the stop number to `file_contents`, or
 `None` to read live files. API keys cannot manage keys, approve CLI
 logins, start checkout, or open the billing portal.
+
+## Desktop input and pixels
+
+These helpers are available from source and require a release newer than 0.6.0.
+
+Use a sandbox with a desktop image. Start the desktop once or reuse
+its existing command ID. Screen reads work with any desktop that
+provides a framebuffer.
+
+```python
+from dvm import AsyncClient, LiveScreen, desktop_request, encode_desktop_input
+
+async def move_pointer(sandbox):
+    client = AsyncClient()
+    writer = await client.command_input(sandbox)
+    desktop = await writer.run(desktop_request())
+    screen = LiveScreen()
+    after = None
+    while True:
+        part, records = await client.live_screen(sandbox, after)
+        after = part["seq"]
+        picture = screen.apply(records)
+        if picture is not None:
+            print(picture.width, picture.height, len(picture.rgba))
+            move = {"kind": "move", "x": 80, "y": 40}
+            await writer.stdin(desktop, encode_desktop_input(move))
+            return picture
+```
+
+For a left click, send a `button` event with `button=0` and `down=True`,
+then one with `down=False`. A `key` event takes a physical `code` such as
+`KeyA` and `down`. A `wheel` event takes whole `x` and `y` notches, positive
+right and down. After a failed live read, restart with `after=None`.
+
+A `Picture` holds RGBA8 bytes in row order. For a held stop, unpack the
+nonempty result of `await client.stop_screen(sandbox, stop)` into
+`header, compressed`. Use `decode_stop_screen(compressed, header["size"])`
+or `decode_screen_file(data)` for an uncompressed framebuffer.
+
+```python
+from dvm import Film, FILM_FORMAT
+
+async def recorded_frame(client, sandbox, ns):
+    film = Film()
+    part, data = await client.film(sandbox)
+    if part["film"]["format"] != FILM_FORMAT:
+        raise ValueError("Unsupported film")
+    film.push(data, part["offset"])
+    return film.frame_at(ns)
+```
+
+Feed subsequent chunks from `await client.film(sandbox, film.read)`
+to the same reader while the film run stays the same. `film.frame_at(ns)`
+returns the latest complete `FilmFrame` at or before that nanosecond,
+or `None` before the first frame. Each frame has an index, event,
+recording time in `recording_ns` and a picture that can be absent.
 
 ## `Sandbox`
 

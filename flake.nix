@@ -69,6 +69,7 @@
             ''
               cp -r ${./python} $out
               chmod -R u+w $out
+              install -m444 dvm-run/tests/fixtures/desktop.film $out/tests/desktop.film
               cp target/release/lib_dvm.so $out/src/dvm/_dvm.so
             '';
         jsSdk =
@@ -79,6 +80,7 @@
             ''
               cp -r ${./js} $out
               chmod -R u+w $out
+              install -m444 dvm-run/tests/fixtures/desktop.film $out/test/desktop.film
               wasm-bindgen --target web --out-dir $out/src/wasm --out-name core target/wasm32-unknown-unknown/release/_dvm.wasm
             '';
         # A static program the platform mounts in each sandbox, at /.dvm.

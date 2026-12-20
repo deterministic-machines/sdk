@@ -3,7 +3,7 @@ title: TypeScript reference
 description: API reference for every class, method, and type exported by the dvm-run npm package.
 ---
 
-Reference for every export of the package (version 0.6.0), written by hand
+Reference for every export of the package, written by hand
 from `js/src` because this site's TypeDoc plugin does not support the
 TypeScript 7 version the package builds with. Each high-level sandbox call accepts a
 trailing options object with an `AbortSignal` under `signal`.
@@ -45,6 +45,70 @@ output. Pass each call event’s non-null `answers` to `await output.through(ans
 The `CommandOutput` reader delivers bytes to the `WriteOutput` callback
 in stream order. For raw frames, use
 `client.sandboxOutputAfter(id, offset, stderrOffset, signal)`.
+
+## Desktop input and pixels
+
+These helpers are available from source and require a release newer than 0.6.0.
+
+On a desktop image, start the desktop once. If the sandbox already has
+a running desktop, reuse the command ID from the call that matches
+`isDesktop(call)`. Only send input to a live desktop.
+
+```ts
+import { Client, LiveScreen, desktopRequest, encodeDesktopInput } from "dvm-run";
+
+const client = await Client.open();
+const id = 123;
+const input = client.commandInput(id);
+const desktop = await input.run(desktopRequest());
+const screen = new LiveScreen();
+let after: number | undefined;
+for (;;) {
+  const { part, records } = await client.liveScreen(id, after);
+  after = part.seq ?? undefined;
+  if (!records.length) continue;
+  const { picture } = screen.apply(records);
+  if (picture.kind === "refused") throw new Error(picture.reason);
+  if (picture.kind === "shown") {
+    console.log(picture.width, picture.height, picture.rgba.byteLength);
+    await input.stdin(desktop, encodeDesktopInput({ kind: "move", x: 80, y: 40 }));
+    break;
+  }
+}
+```
+
+`DesktopInput` also accepts a button with `button` 0, 1 or 2 (left,
+middle, right), a physical key with `code` such as `KeyA`, or a wheel with
+whole `x` and `y` notches, positive right and down. Send `down: true` and
+then `down: false` for a click or keystroke.
+
+Keep one `LiveScreen` per viewer. After a failed read, request a full
+screen again with no cursor. A `ScreenFrame` includes a `Picture` with
+kind `shown`, `none` or `refused`. Shown pixels are RGBA8 in row order.
+Copy `picture.rgba` to keep a snapshot. A canvas can redraw just
+`picture.rows.from` up to but excluding `picture.rows.to` when applying
+consecutive frames. For a held stop, pass a non-null `stopScreen` result
+to `decodeStopScreen`. Use `decodeScreenFile` for an uncompressed framebuffer.
+
+```ts
+import { Film, FILM_FORMAT } from "dvm-run";
+
+const film = new Film();
+const { part, bytes } = await client.film(id);
+if (part.film.format !== FILM_FORMAT) throw new Error("Unsupported film");
+film.push(bytes, part.offset);
+const frame = film.frameAt(1_500_000); // 1.5 seconds
+console.log(frame?.event, frame?.picture.kind);
+```
+
+Read the next chunk with `client.film(id, film.read)` and feed it to
+`push` with its offset. Start a fresh reader if the film run changes.
+`frameAt` gives the last complete `FilmFrame` at or before the time in
+microseconds, or `undefined` before the first. `pointAt` looks up the
+`FilmPoint` without drawing it. Pair its event with the screen's thread
+for branching. `film.history` gives a `FilmHistory` for a second reader.
+Use `new Film(history.through(length))` when the controller identifies
+that exact prefix as shared with a branch.
 
 ## `Sandbox`
 

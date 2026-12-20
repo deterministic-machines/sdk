@@ -26,7 +26,7 @@ pub fn credentials_path() -> PathBuf {
 }
 
 /// The key saved for the dvm.run at `api_url`, if there's one.
-pub(crate) fn saved_key(api_url: &str) -> Result<Option<String>> {
+pub(super) fn saved_key(api_url: &str) -> Result<Option<String>> {
     saved_key_in(&credentials_path(), api_url)
 }
 

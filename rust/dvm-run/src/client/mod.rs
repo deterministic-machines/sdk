@@ -11,9 +11,15 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 #[cfg(not(target_arch = "wasm32"))]
-use crate::credentials;
+mod credentials;
+#[cfg(not(target_arch = "wasm32"))]
+mod login;
 use crate::error::{Error, Result};
 use crate::runtime::sleep;
+#[cfg(not(target_arch = "wasm32"))]
+pub use credentials::{credentials_path, save_key};
+#[cfg(not(target_arch = "wasm32"))]
+pub use login::{LoggedIn, login};
 
 pub const DEFAULT_API_URL: &str = "https://dashboard.dvm.run";
 

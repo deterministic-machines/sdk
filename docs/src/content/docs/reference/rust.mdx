@@ -3,8 +3,7 @@ title: Rust reference
 description: Summary of the dvm-run crate's types and methods, plus links to generated rustdoc on docs.rs.
 ---
 
-This page summarizes the dvm-run crate from `rust/dvm-run/src` (version
-0.6.0). For the full generated API reference, see
+This page summarizes the dvm-run crate from `rust/dvm-run/src`. For the full generated API reference, see
 [dvm-run](https://docs.rs/dvm-run) and [dvm-api](https://docs.rs/dvm-api)
 on docs.rs, which are generated directly from each release.
 
@@ -14,6 +13,51 @@ with `client.sandboxes(None).await`. On a disconnect the next read reconnects.
 Refresh the snapshot on every `ControllerEvent::Ready`. Pass a run ID to
 `events` for its output and calls. API keys cannot manage keys, approve
 CLI logins, start checkout, or open the billing portal.
+
+## Desktop input and pixels
+
+These helpers are available from source and require a release newer than 0.6.0.
+
+For a desktop image, send `desktop_request()` to a command input writer
+once. An existing live desktop accepts input at its original command ID.
+`DesktopInput::encode` handles moves in screen pixels, buttons numbered
+0 to 2, physical key codes and whole wheel notches.
+
+```rust
+use dvm_run::{DesktopInput, desktop_request, screen::Screen};
+
+let input = client.command_input(id);
+let desktop = input.run(desktop_request(), None).await?;
+let mut screen = Screen::default();
+let mut after = None;
+loop {
+    let response = client.live_screen(id, after).await?;
+    after = response.header.seq;
+    screen.apply_live(&response.payload)?;
+    if let Some(picture) = screen.picture()? {
+        println!("{} × {}", picture.width, picture.height);
+        let event = DesktopInput::Move { x: 80, y: 40 };
+        input.stdin(desktop, event.encode()?).await?;
+        break;
+    }
+}
+```
+
+Keep the same screen between live reads. After an error, request another
+full screen with `after = None`. `picture()` gives a complete RGBA8
+`Picture`, while `changed_rows()` returns just the updated rows.
+`Screen::from_stop(&frame.payload, frame.header.size)` decodes a nonempty
+`stop_screen` reply. `Screen::from_file` takes an uncompressed framebuffer.
+
+For a recording, start with `screen::Film::default()`. Check the returned
+film format against `screen::FILM_FORMAT` and call
+`film.push(frame.header.offset, &frame.payload)` for each reply from
+`client.film`. Request the next chunk at `Some(film.read())`. Each reader
+belongs to one film run. `film.frame_at(ns)?` returns the most recent
+complete frame at or before that nanosecond, if any. Use its `screen`
+for the picture and `point.event` for the recorded event. A new reader
+can reuse a `FilmHistory` from the same film or a controller-confirmed
+branch prefix.
 
 ## `Client`
 

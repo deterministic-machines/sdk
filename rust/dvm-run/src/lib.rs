@@ -15,28 +15,25 @@ mod calls;
 mod client;
 mod command;
 mod controller;
-#[cfg(not(target_arch = "wasm32"))]
-mod credentials;
+mod desktop;
 mod error;
 mod events;
 mod input;
-#[cfg(not(target_arch = "wasm32"))]
-mod login;
 mod point;
 mod runtime;
 mod sandbox;
 mod sandbox_session;
+pub mod screen;
 
 pub use client::{Client, Controller, DEFAULT_API_URL};
-pub use controller::ScreenSize;
 #[cfg(not(target_arch = "wasm32"))]
-pub use credentials::{credentials_path, save_key};
+pub use client::{LoggedIn, credentials_path, login, save_key};
+pub use controller::ScreenSize;
+pub use desktop::{DesktopInput, desktop_request};
 pub use dvm_api as api;
 pub use error::{Error, Result};
 pub use events::Events;
 pub use input::Input;
-#[cfg(not(target_arch = "wasm32"))]
-pub use login::{LoggedIn, login};
 pub use sandbox::{
     Branch, Sandbox, SandboxBuilder, SandboxPoint, SeekBuilder, Service, StatBuilder, StepBuilder,
 };

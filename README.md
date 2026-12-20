@@ -66,7 +66,10 @@ field. Headers are at most 64 KiB excluding LF; payloads are at most
 the operations. All three clients use [the Rust codec](rust/dvm-api/src/protocol/frame.rs).
 
 A desktop sandbox also runs [`desktop-input`](rust/desktop-input/README.md),
-which takes a person's mouse and keys as lines on its stdin.
+which reads mouse and keyboard events from stdin. The Rust, Python and
+JavaScript SDKs share the [input encoder](rust/dvm-run/src/desktop.rs)
+and [screen decoder](rust/dvm-run/src/screen). They produce RGBA pixels
+from live updates, replay stops and recorded films.
 
 `POST /api/sandboxes/{id}/input?offset=N` appends a raw
 `application/octet-stream` body of at most 64 KiB. Offsets count the
