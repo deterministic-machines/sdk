@@ -100,6 +100,13 @@ class AsyncClient:
         that boot or a conflict, never a second one."""
         return await _call(self._client.reboot_sandbox, sandbox)
 
+    async def upgrade_sandbox(self, sandbox: int, release: str):
+        """Reboots the running session ``sandbox`` as :meth:`reboot_sandbox`
+        does, on ``release``, which must be the newer one its boots offer as
+        ``upgrade_to``. A retry naming the same release answers with that
+        boot or a conflict."""
+        return await _call(self._client.upgrade_sandbox, sandbox, release)
+
     async def delete_sandbox(self, sandbox: int):
         return await _call(self._client.delete_sandbox, sandbox)
 

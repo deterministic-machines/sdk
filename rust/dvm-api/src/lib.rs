@@ -36,8 +36,8 @@ pub use run::{
 };
 pub use sandbox::{
     BranchBatch, BranchMany, BranchSandbox, BranchedFrom, EnvironmentVariable, HistoryNode,
-    Sandbox, SandboxBoot, SandboxBoots, SandboxDraft, SandboxHistory, SandboxSpec, SandboxesPage,
-    SpecError, SpecField,
+    Sandbox, SandboxBoot, SandboxBoots, SandboxDraft, SandboxHistory, SandboxSpec, SandboxUpgrade,
+    SandboxesPage, SpecError, SpecField,
 };
 pub use sandbox_network::SandboxNetwork;
 pub use timestamp::Timestamp;
@@ -161,6 +161,7 @@ pub fn export_typescript(config: &ts_rs::Config) -> Result<(), ts_rs::ExportErro
     SandboxNetwork::export_all(config)?;
     SandboxRequest::export_all(config)?;
     SandboxSpec::export_all(config)?;
+    SandboxUpgrade::export_all(config)?;
     SandboxesPage::export_all(config)?;
     SeekSandbox::export_all(config)?;
     SeekTarget::export_all(config)?;
@@ -194,7 +195,8 @@ mod typescript_tests {
             "export type BranchBatch = { sandboxes: Array<SandboxId>, };",
             "export type SandboxHistory = { root: SandboxId, nodes: Array<HistoryNode>, };",
             "export type HistoryNode = { id: SandboxId, run: Run | null, branched_from: BranchedFrom | null, requested: BranchSandbox | null, length_us: number | null, };",
-            "export type SandboxBoots = { machine: SandboxId, current: SandboxId, boots: Array<SandboxBoot>, can_reboot: boolean, };",
+            "export type SandboxBoots = { machine: SandboxId, current: SandboxId, boots: Array<SandboxBoot>, can_reboot: boolean, upgrade_to?: string, };",
+            "export type SandboxUpgrade = { release: string, };",
             "export type SandboxBoot = { sandbox: SandboxId, release: string | null, };",
             "export type Evaluation = { label: string, passed: boolean, detail?: string, };",
             "export type SshAccess = { endpoint: SshEndpoint | null, keys: Array<SshKey>, };",

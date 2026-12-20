@@ -273,10 +273,21 @@ impl Sandbox {
     /// stays on its original recording and can no longer write to it.
     /// Once accepted, a reboot continues even if the caller stops waiting.
     pub async fn reboot(&self) -> Result<Sandbox> {
+        let next = self.calls.client.reboot_sandbox(self.calls.id).await?;
+        self.next_boot(next).await
+    }
+
+    /// Reboot as [`Sandbox::reboot`] does, on `release`, the newer release
+    /// [`Sandbox::boots`] offers as `upgrade_to`; dvm.run never picks one.
+    pub async fn upgrade(&self, release: &str) -> Result<Sandbox> {
         let client = &self.calls.client;
-        let created = client.reboot_sandbox(self.calls.id).await?;
-        let calls = SandboxCalls::new(client.clone(), created.id);
-        let live = calls.wait_until_live(created).await?;
+        let next = client.upgrade_sandbox(self.calls.id, release).await?;
+        self.next_boot(next).await
+    }
+
+    async fn next_boot(&self, accepted: dvm_api::Sandbox) -> Result<Sandbox> {
+        let calls = SandboxCalls::new(self.calls.client.clone(), accepted.id);
+        let live = calls.wait_until_live(accepted).await?;
         Ok(Self::new(calls, live, None))
     }
 

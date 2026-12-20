@@ -426,13 +426,15 @@ export type SandboxBoot = { sandbox: SandboxId, release: string | null, };
 /**
  * `GET /api/sandboxes/{id}/boots`: the machine a recording belongs to.
  * A machine is the chain of boots from its first recording, `machine`;
- * each reboot adds one, and a branch starts a machine of its own. The
- * `boots` still available run oldest first and include `id`. `current`
- * is the latest one admitted, which may be queued or have ended. A
- * reboot of `id` is possible only if `can_reboot`: never for an earlier
- * boot, nor for one whose release or files can't boot again.
+ * each reboot or upgrade adds one, and a branch starts a machine of its
+ * own. The `boots` still available run oldest first and include `id`.
+ * `current` is the latest one admitted, which may be queued or have
+ * ended. A reboot of `id` is possible only if `can_reboot`: never for an
+ * earlier boot, nor for one whose release or files can't boot again.
+ * `upgrade_to` is the newer release an upgrade of `id` must name, missing
+ * when there is none to offer it.
  */
-export type SandboxBoots = { machine: SandboxId, current: SandboxId, boots: Array<SandboxBoot>, can_reboot: boolean, };
+export type SandboxBoots = { machine: SandboxId, current: SandboxId, boots: Array<SandboxBoot>, can_reboot: boolean, upgrade_to?: string, };
 
 export type SandboxCall = { id: number, service?: string | null, request: CallRequest, input_offset: number, requested_at: Timestamp, started_at: Timestamp | null, ended_at: Timestamp | null, outcome: CallOutcome | null, sent_bytes: number, stdout_bytes: number, stderr_bytes: number, answers: OutputSpan | null, revision: number, };
 
@@ -536,6 +538,12 @@ export type SandboxStarted = { pid: number, argv: Array<string>, };
 export type SandboxStdin = { close?: boolean, };
 
 export type SandboxTimeline = { length_us: number, bucket_us: number, threads: Array<ThreadLane>, left_out: LeftOutThreads, output: Array<OutputMark>, input: Array<InputMark>, execs: Array<ExecEvent>, log_bytes?: number, log_parts?: LogParts, cores?: CoreTimeline, desktop_presses?: Array<DesktopPress>, };
+
+/**
+ * `POST /api/sandboxes/{id}/upgrade`: reboot `id` on `release`, which
+ * must be the release its [`SandboxBoots`] offers as `upgrade_to`.
+ */
+export type SandboxUpgrade = { release: string, };
 
 export type SandboxWrite = { path: string, mode?: number | null, last?: boolean, };
 

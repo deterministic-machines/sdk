@@ -189,6 +189,12 @@ export class Sandbox extends Commands<core.SandboxHandle> implements AsyncDispos
     return Sandbox.wrap(await call(this.handle.reboot("[]", signal), signal));
   }
 
+  /** Reboot as `reboot` does, on `release`, the newer release `boots` offers
+   * as `upgrade_to`; dvm.run never picks one. */
+  async upgrade(release: string, { signal }: CallOptions = {}): Promise<Sandbox> {
+    return Sandbox.wrap(await call(this.handle.upgrade(JSON.stringify([release]), signal), signal));
+  }
+
   /** Its run, with `evaluation` as its owner's verdict on its task in place
    * of any before. It must have ended. dvm.run never evaluates one itself,
    * and a branch starts without its parent's evaluation. */

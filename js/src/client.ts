@@ -79,6 +79,11 @@ export class Client {
    * conflict, never a second one. */
   rebootSandbox = (id: number): Promise<api.Sandbox> =>
     call(this.#core.reboot_sandbox(JSON.stringify([id])));
+  /** Reboots the running session `id` as `rebootSandbox` does, on `release`,
+   * which must be the newer one its boots offer as `upgrade_to`. A retry
+   * naming the same release answers with that boot or a conflict. */
+  upgradeSandbox = (id: number, release: string): Promise<api.Sandbox> =>
+    call(this.#core.upgrade_sandbox(JSON.stringify([id, release])));
   deleteSandbox = (id: number): Promise<void> => call(this.#core.delete_sandbox(JSON.stringify([id])));
   setNetwork = (id: number, network: api.SandboxNetwork): Promise<api.Sandbox> =>
     call(this.#core.set_network(JSON.stringify([id, network])));

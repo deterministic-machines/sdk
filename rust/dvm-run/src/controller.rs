@@ -181,6 +181,22 @@ impl Controller {
         )
         .await
     }
+    /// Reboots the running session `id` as [`Controller::reboot_sandbox`]
+    /// does, on `release`, which must be the newer one its boots offer as
+    /// `upgrade_to`. A retry naming the same release answers with that boot
+    /// or a conflict; a controller without upgrades answers not found.
+    pub async fn upgrade_sandbox(&self, id: SandboxId, release: &str) -> Result<Sandbox> {
+        let upgrade = SandboxUpgrade {
+            release: release.to_owned(),
+        };
+        self.json_idempotent(
+            Method::POST,
+            &format!("/sandboxes/{id}/upgrade"),
+            &[],
+            Some(&upgrade),
+        )
+        .await
+    }
     pub async fn delete_sandbox(&self, id: SandboxId) -> Result<()> {
         self.json(
             Method::DELETE,

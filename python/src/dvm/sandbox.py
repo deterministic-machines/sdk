@@ -265,6 +265,11 @@ class AsyncSandbox(_Commands):
         Once accepted, a reboot continues even if the caller stops waiting."""
         return await self._wrap(await call(self._handle.reboot))
 
+    async def upgrade(self, release: str) -> AsyncSandbox:
+        """Reboot as :meth:`reboot` does, on ``release``, the newer release
+        :meth:`boots` offers as ``upgrade_to``; dvm.run never picks one."""
+        return await self._wrap(await call(self._handle.upgrade, release))
+
     async def set_evaluation(
         self, label: str, passed: bool, *, detail: Optional[str] = None
     ) -> dict[str, Any]:
