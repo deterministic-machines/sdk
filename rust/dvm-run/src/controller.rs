@@ -164,7 +164,8 @@ impl Controller {
     pub async fn sandbox_history(&self, id: SandboxId) -> Result<SandboxHistory> {
         self.get(&format!("/sandboxes/{id}/history")).await
     }
-    /// The boots of the machine the recording `id` belongs to.
+    /// The boots of the machine the recording `id` belongs to, and the
+    /// newer release `id` can upgrade to, `upgrade_to`, when one is offered.
     pub async fn sandbox_boots(&self, id: SandboxId) -> Result<SandboxBoots> {
         self.get(&format!("/sandboxes/{id}/boots")).await
     }
@@ -181,10 +182,11 @@ impl Controller {
         )
         .await
     }
-    /// Reboots the running session `id` as [`Controller::reboot_sandbox`]
-    /// does, on `release`, which must be the newer one its boots offer as
-    /// `upgrade_to`. A retry naming the same release answers with that boot
-    /// or a conflict; a controller without upgrades answers not found.
+    /// Reboots the running session `id` onto `release`, the newer release
+    /// its boots offer as `upgrade_to`. Answers once dvm.run accepts, which
+    /// can take a while as the runner fetches the release. The same request
+    /// again answers with the same boot. Another release, or a reboot, is a
+    /// conflict.
     pub async fn upgrade_sandbox(&self, id: SandboxId, release: &str) -> Result<Sandbox> {
         let upgrade = SandboxUpgrade {
             release: release.to_owned(),

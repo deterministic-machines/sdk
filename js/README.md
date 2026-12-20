@@ -174,21 +174,30 @@ or compile the TypeScript example.
   belongs to: the chain of boots from its first recording, `machine`, to
   its latest, `current`, with the `boots` still available, oldest first,
   each with the dvm `release` that recorded it (`null` when unknown),
-  and whether this one `can_reboot`. A branch starts a machine of its
-  own.
-- `reboot()` reboots a running session: dvm.run shuts it down, saves its
-  files, and boots them on the same release as the machine's next boot,
-  recorded under its own ID, resolved once it runs live. Nothing moves
-  to the new one: this handle, its commands and its writes stay on their
-  own recording, so what they send after the reboot is refused. Aborting
-  `reboot()`'s signal leaves the new boot running. dvm.run accepts one
-  reboot of a recording at most, so a retried request answers with that
-  boot or a conflict; after a lost answer, `boots()` shows the machine's
-  `current` boot. A recording that can't reboot, such as an earlier boot
-  or one that isn't running, is refused with a conflict before anything
-  stops. `client.sandboxBoots(id)` and `client.rebootSandbox(id)` make
-  the same requests by ID; the latter answers at once, maybe still
-  queued.
+  whether this one `can_reboot`, and `upgrade_to`, the newer release it
+  can upgrade to, when dvm.run offers one. A branch starts a machine of
+  its own.
+- `reboot()` shuts down a running session and starts a new recording
+  on the same DVM release. Save your work first. Files persist, but
+  processes, connections and unsaved changes are lost. The call returns
+  a new handle once the new boot is live. The old handle stays on its
+  original recording and can no longer send commands.
+- `upgrade(release)` reboots onto the release that `boots()` offers as
+  `upgrade_to`. Pass that exact value. If the offer has changed, the
+  request fails before shutdown. Later reboots stay on the new release.
+  Earlier recordings still replay and branch on their original releases.
+
+  Once dvm.run accepts either request, cancelling the call won't undo it.
+  After a lost response, repeat the same request on the original ID to get
+  the same boot, or check `boots()` for the current ID. Changing the release
+  or switching operations returns a conflict.
+
+  Use `client.sandboxBoots(id)` to check boot history by ID.
+  `client.rebootSandbox(id)` and
+  `client.upgradeSandbox(id, release)` return when dvm.run accepts
+  the request. The runner may need to fetch the release first. The next
+  boot may still be queued when these calls return.
+
 - `setEvaluation({ label, passed, detail? })` records the owner's verdict
   on an ended sandbox's task and resolves to its `api.Run`, with the
   verdict as `evaluation`. `client.setEvaluation(id, evaluation)` does the

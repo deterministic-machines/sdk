@@ -205,6 +205,7 @@ branch starts a machine of its own.
 | `current` | its latest boot, which may be queued or have ended |
 | `boots` | `[{"sandbox", "release"}]`, the boots still available, oldest first, `id` among them; `release` is the dvm release that recorded one, or `null` |
 | `can_reboot` | whether `id` can be rebooted: never an earlier boot, nor one whose release or files can't boot again |
+| `upgrade_to` | the newer dvm release `id` can upgrade to, missing if none is offered |
 
 Each boot's own run, and its own branches, are read as for any other
 sandbox. Old links, input, replays and branches stay on the recording they
@@ -221,6 +222,23 @@ the new boot. dvm.run accepts one reboot of a recording at most: a repeated
 or concurrent request returns that same boot or a `409`. Refuses with `409`
 and a reason a recording that isn't a running session, isn't the
 machine's current boot, or can't boot again; nothing is stopped then.
+
+### `POST /sandboxes/{id}/upgrade`
+
+Send `{"release": "dvm-YYYY-MM-DD-N"}` with the release that
+`GET /sandboxes/{id}/boots` offers as `upgrade_to`. Reboots `id` onto that
+release as `POST /sandboxes/{id}/reboot` does. Returns the next boot's
+sandbox once dvm.run accepts the upgrade, which can take a while as the
+runner fetches the release. The new boot may still be `queued`.
+
+The machine keeps its ID and saved files. Each recording keeps the release
+that recorded it. Later reboots stay on the new release.
+
+Repeat the same request to get the same boot. Changing the release or
+switching to reboot returns `409`. A malformed release returns `400`. A
+release not offered to `id`, or a recording that can't reboot, returns
+`409` and nothing stops. A dvm.run from before upgrades returns `404` and
+reboots nothing.
 
 ## Login
 

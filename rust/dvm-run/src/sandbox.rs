@@ -263,7 +263,8 @@ impl Sandbox {
         self.calls.client.sandbox_history(self.calls.id).await
     }
 
-    /// The boots of the machine this recording belongs to.
+    /// The boots of the machine this recording belongs to, and the newer
+    /// release it can upgrade to, `upgrade_to`, when one is offered.
     pub async fn boots(&self) -> Result<SandboxBoots> {
         self.calls.client.sandbox_boots(self.calls.id).await
     }
@@ -277,8 +278,8 @@ impl Sandbox {
         self.next_boot(next).await
     }
 
-    /// Reboot as [`Sandbox::reboot`] does, on `release`, the newer release
-    /// [`Sandbox::boots`] offers as `upgrade_to`; dvm.run never picks one.
+    /// Reboot onto `release`, the newer release [`Sandbox::boots`] offers as
+    /// `upgrade_to`, as [`Sandbox::reboot`] does. dvm.run never picks one.
     pub async fn upgrade(&self, release: &str) -> Result<Sandbox> {
         let client = &self.calls.client;
         let next = client.upgrade_sandbox(self.calls.id, release).await?;
