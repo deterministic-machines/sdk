@@ -161,16 +161,10 @@ pub struct SandboxesPage {
 impl SandboxesPage {
     pub const SANDBOXES: usize = 50;
 
-    pub fn summaries(
-        &self,
-    ) -> impl Iterator<Item = (SandboxId, &'static str, &str, &ImageReference)> {
+    pub fn summaries(&self) -> impl Iterator<Item = (SandboxId, &'static str, &str, &str)> {
         self.sandboxes.iter().map(|sandbox| {
-            (
-                sandbox.id,
-                sandbox.run.state.kind(),
-                sandbox.spec.name(),
-                sandbox.spec.image(),
-            )
+            let (name, image) = sandbox.spec.summary();
+            (sandbox.id, sandbox.run.state.kind(), name, image)
         })
     }
 }
@@ -255,6 +249,10 @@ impl SandboxSpec {
     const NAME_LENGTH: usize = 63;
     /// Extra host memory reserved for dvm itself per VM.
     const DVM_OWN_MEMORY_MIB: u64 = 32;
+
+    fn summary(&self) -> (&str, &str) {
+        (&self.name, self.image.as_str())
+    }
 
     pub fn name(&self) -> &str {
         &self.name
@@ -567,6 +565,7 @@ mod tests {
     fn a_draft_becomes_a_spec_and_back() {
         let spec = SandboxSpec::try_from(draft()).unwrap();
         assert_eq!(spec.image().as_str(), "alpine:3.20");
+        assert_eq!(spec.summary(), (spec.name(), "alpine:3.20"));
         assert_eq!(SandboxDraft::from(spec), draft());
     }
 
