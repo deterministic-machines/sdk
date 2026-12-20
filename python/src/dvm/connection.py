@@ -26,7 +26,7 @@ def connect(api_key=None, api_url=None):
     url = (api_url or os.environ.get("DVM_API_URL") or DEFAULT_API_URL).rstrip("/")
     key = api_key or os.environ.get("DVM_API_KEY") or saved_key(url)
     if not key:
-        raise DvmError(f"no API key for {url}: run `dvm-run login`, or set DVM_API_KEY")
+        raise DvmError(f"no API key for {url}: run `dvm login`, or set DVM_API_KEY")
     return _dvm.open(url, key)
 
 

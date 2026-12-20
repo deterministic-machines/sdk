@@ -1,6 +1,6 @@
 [package]
 name = "dvm-run"
-version = "0.5.1"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Sandboxes whose every run replays: dvm.run's Rust SDK"
@@ -10,7 +10,7 @@ homepage = "https://dvm.run"
 keywords = ["sandbox", "replay", "deterministic", "agents"]
 
 [dependencies]
-dvm-api = { path = "../dvm-api", version = "0.5.1" }
+dvm-api = { path = "../dvm-api", version = "0.6.0" }
 reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls", "stream"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -31,4 +31,4 @@ gloo-timers = { version = "0.3", features = ["futures"] }
 [dev-dependencies]
 axum = "0.8"
 tempfile = "3"
-tokio = { version = "1", features = ["macros", "net", "process", "rt-multi-thread", "sync", "test-util"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "test-util"] }

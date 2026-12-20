@@ -6,10 +6,11 @@ dvm.run's Rust SDK, on tokio. The guides and the API are documented at
 
 ```sh
 cargo add dvm-run
-cargo install dvm-run && dvm-run login
+npm install -g dvm-run
+dvm login
 ```
 
-`dvm-run login` opens dvm.run in your browser, where you approve an API key
+`dvm login` opens dvm.run in your browser, where you approve an API key
 for this machine; it saves the key in `~/.config/dvm/credentials.json`, where
 the SDK finds it (the Python and JS SDKs too). Over SSH, open the link it
 prints wherever you like. Where no one is there to approve one, such as CI,
@@ -158,7 +159,7 @@ cleanup to finish.
   starts without its parent's. Whatever reads the owner's runs sees it,
   `history()` and `client.events(None)` included.
 - The address is `DVM_API_URL`, the key is `DVM_API_KEY`, else the key
-  `dvm-run login` saved for that address; both can be given in code.
+  `dvm login` saved for that address; both can be given in code.
 
 ```rust
 let point = sandbox.seek_at_ns(2_000_000_000).await?;

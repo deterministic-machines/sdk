@@ -26,7 +26,7 @@ enum Request {
         newest: Option<u64>,
         first: bool,
     },
-    Stdin(u64, Vec<u8>),
+    Stdin(u64, Option<Vec<u8>>),
 }
 
 impl Client {
@@ -59,7 +59,11 @@ impl Input {
     }
 
     pub async fn stdin(&self, id: u64, bytes: Vec<u8>) -> Result<()> {
-        self.send(Request::Stdin(id, bytes)).await.map(drop)
+        self.send(Request::Stdin(id, Some(bytes))).await.map(drop)
+    }
+
+    pub async fn close_stdin(&self, id: u64) -> Result<()> {
+        self.send(Request::Stdin(id, None)).await.map(drop)
     }
 
     async fn send(&self, request: Request) -> Result<Option<u64>> {
@@ -103,8 +107,10 @@ impl Queue {
                 ),
                 Request::Stdin(id, bytes) => (
                     id,
-                    SandboxRequestAction::Stdin(SandboxStdin::default()),
-                    bytes,
+                    SandboxRequestAction::Stdin(SandboxStdin {
+                        close: bytes.is_none(),
+                    }),
+                    bytes.unwrap_or_default(),
                 ),
             };
             last = Some(id);

@@ -33,6 +33,35 @@ test("the dashboard client reads the account, watches events and validates a for
   }
 });
 
+test("command output streams through EOF without mixing in another command", platform, async () => {
+  await withSandbox(Sandbox.create(IMAGE), async (sandbox) => {
+    const client = await Client.open();
+    const input = client.commandInput(sandbox.id);
+    const id = await input.run({ argv: ["cat"], stdin: true });
+    const seen: Uint8Array[] = [];
+    const output = client.commandOutput(sandbox.id, id, (bytes) => { seen.push(bytes); });
+    const a = Uint8Array.of(0, 255, 1);
+    const b = Uint8Array.of(2, 10);
+    await input.stdin(id, a);
+    let received = false;
+    for await (const event of client.events(sandbox.id)) {
+      if (event.kind !== "call" || event.call.id !== id) continue;
+      if (event.call.answers) await output.through(event.call.answers);
+      if (!received && Buffer.concat(seen).length === a.length) {
+        received = true;
+        await input.run({ argv: ["echo", "another command"] });
+        await input.stdin(id, b);
+        await input.closeStdin(id);
+      }
+      if (event.call.outcome) {
+        assert.deepEqual(event.call.outcome, { kind: "exited", code: 0 });
+        break;
+      }
+    }
+    assert.deepEqual(Buffer.concat(seen), Buffer.concat([a, b]));
+  });
+});
+
 test("a program returns its output and exit code and can seek", platform, async () => {
   const command = ["sh", "-c", "printf 'out\\377'; echo err >&2; exit 3"];
   await withSandbox(Sandbox.create(IMAGE, { command, seed: 7 }), async (sandbox) => {

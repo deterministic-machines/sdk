@@ -3,7 +3,7 @@ title: TypeScript reference
 description: API reference for every class, method, and type exported by the dvm-run npm package.
 ---
 
-Reference for every export of the package (version 0.5.1), written by hand
+Reference for every export of the package (version 0.6.0), written by hand
 from `js/src` because this site's TypeDoc plugin does not support the
 TypeScript 7 version the package builds with. Each high-level sandbox call accepts a
 trailing options object with an `AbortSignal` under `signal`.
@@ -32,6 +32,19 @@ interactive replay. Pass the stop number to `fileContents`, or
 `undefined` to read live files. Use `liveScreen`, `stopScreen` and `film`
 for the recorded display. The browser session is required to manage API
 keys, approve CLI logins, start checkout, or open the billing portal.
+
+For an interactive shell, send `shellRequest({ cols, rows })` through
+`client.commandInput(id).run(...)`. Use `isShell(call)` to recognize that
+command in the recording. A `ShellInput` takes the command ID, a function
+that opens a new input writer, and an error handler. Call `keys(bytes)` and
+`resize({ cols, rows })` to send input. Its `close()` detaches the writer.
+To close the guest input stream, call `closeStdin(commandId)` on the writer.
+
+Use `client.commandOutput(id, commandId, write, signal)` for one command’s
+output. Pass each call event’s non-null `answers` to `await output.through(answers)`.
+The `CommandOutput` reader delivers bytes to the `WriteOutput` callback
+in stream order. For raw frames, use
+`client.sandboxOutputAfter(id, offset, stderrOffset, signal)`.
 
 ## `Sandbox`
 
@@ -117,5 +130,17 @@ See [Errors](/reference/errors/) for details.
 
 ## Command line
 
-Run `npx dvm-run login [--api-url URL] [--no-browser]`
-([Getting in](/start/access/)).
+Install the CLI with `npm install -g dvm-run`. [Sign in](/start/access/)
+with `dvm login`. It accepts `--no-browser` and
+`--api-url URL`.
+
+```sh
+dvm ls
+dvm shell 123
+dvm exec 123 -- ls -la /tmp
+```
+
+Replace `123` with a running computer that accepts commands. A shell needs
+`/bin/bash` or `/bin/sh` in the image. Its input is recorded, even when
+the terminal hides it. Keep secrets out of the session. Use `--user NAME`
+with `shell` or `exec` to choose an account in the image.

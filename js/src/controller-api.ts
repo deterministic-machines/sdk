@@ -271,7 +271,7 @@ export type HistoryNode = { id: SandboxId, run: Run | null, branched_from: Branc
  *
  * Parsed by the grammar of distribution's `reference` package (IPv6 hosts
  * aside), so what passes is a reference and never anything else: no
- * spaces, and no leading `-` that `dvm run` would take for an option.
+ * spaces, and no leading `-` that `dvm-vmm run` would take for an option.
  */
 export type ImageReference = string;
 

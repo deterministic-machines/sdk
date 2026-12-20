@@ -199,6 +199,17 @@ impl Controller {
             result => result.map(Some),
         }
     }
+    /// One page of the run's raw streams at independent byte offsets.
+    /// For command sessions, stdout contains framed replies for all commands.
+    pub async fn sandbox_output_after(
+        &self,
+        id: SandboxId,
+        offset: u64,
+        stderr_offset: u64,
+    ) -> Result<OutputAfter> {
+        self.output_after(&format!("/sandboxes/{id}/output"), offset, stderr_offset)
+            .await
+    }
     pub async fn call_output(&self, id: SandboxId, call: u64) -> Result<CallOutput> {
         self.get(&format!("/sandboxes/{id}/calls/{call}/output"))
             .await

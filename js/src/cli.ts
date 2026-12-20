@@ -1,54 +1,81 @@
 #!/usr/bin/env node
-/** `dvm-run`, the SDK's command line, as the Python SDK's: `npx dvm-run
- * login`. */
 
 import { parseArgs } from "node:util";
 
-import { DEFAULT_API_URL } from "./connection.ts";
-import { DvmError } from "./errors.ts";
+import { Client } from "./client.ts";
+import { execute, shell } from "./cli-session.ts";
+import { apiUrlOf } from "./connection.ts";
 import { login } from "./login.ts";
 
-const USAGE = `usage: dvm-run login [--api-url URL] [--no-browser]
+const USAGE = `Usage: dvm COMMAND [--api-url URL]
 
-Get an API key for this machine, approved in your browser, and save it where
-the SDK finds it.
+  login [--no-browser]                    Sign in for the CLI and SDK
+  ls                                      List recent computers
+  shell ID [--user USER]                  Open an interactive terminal
+  exec ID [--user USER] -- PROGRAM [ARG…] Run a command and return its exit code
 
-  --api-url URL  the dvm.run to log in to: DVM_API_URL, else ${DEFAULT_API_URL}
-  --no-browser   only print the link to approve the login at`;
+Use the number shown in the dashboard. Shell and exec default to root.
+Use DVM_API_URL to select a controller and DVM_API_KEY for unattended use.`;
 
-async function main(args: string[]): Promise<number> {
-  let parsed;
+function usage(message?: string): never {
+  if (message) console.error("dvm:", message);
+  console.error(USAGE);
+  process.exit(2);
+}
+
+function parse(args: string[]) {
   try {
-    parsed = parseArgs({
+    return parseArgs({
       args,
       allowPositionals: true,
       options: {
         "api-url": { type: "string" },
         "no-browser": { type: "boolean" },
+        user: { type: "string", short: "u" },
         help: { type: "boolean", short: "h" },
       },
     });
   } catch (error) {
-    console.error(`dvm-run: ${(error as Error).message}\n\n${USAGE}`);
-    return 2;
+    usage((error as Error).message);
   }
-  const { values, positionals } = parsed;
+}
+
+async function main(args: string[]): Promise<number> {
+  const { values, positionals } = parse(args);
+  const [command, number, ...rest] = positionals;
+  const { user } = values;
+  const apiUrl = apiUrlOf(values["api-url"]);
   if (values.help) {
     console.log(USAGE);
     return 0;
   }
-  if (positionals.length !== 1 || positionals[0] !== "login") {
-    console.error(USAGE);
-    return 2;
+  if (values["no-browser"] && command !== "login") usage();
+  if (user !== undefined && (!user || !["shell", "exec"].includes(command ?? ""))) usage();
+  if (command === "login" && number === undefined) {
+    await login({ apiUrl, openBrowser: !values["no-browser"] });
+    return 0;
   }
-  try {
-    await login({ apiUrl: values["api-url"], openBrowser: !values["no-browser"] });
-  } catch (error) {
-    if (!(error instanceof DvmError)) throw error;
-    console.error(`dvm-run login: ${error.message}`);
-    return 1;
+  if (command === "ls" && number === undefined) {
+    const client = await Client.open({ apiUrl });
+    const { sandboxes } = await client.sandboxes();
+    console.log("ID\tSTATE\tNAME\tIMAGE");
+    const label = (text: string) => text.replace(/\p{Cc}/gu, " ");
+    for (const { id, run, spec } of sandboxes) {
+      console.log([id, run.state.kind, label(spec.name), label(spec.image)].join("\t"));
+    }
+    return 0;
   }
-  return 0;
+  const id = Number(number);
+  if (!number || !/^[1-9][0-9]*$/.test(number) || !Number.isSafeInteger(id)) usage();
+  if (command === "exec" && rest.length) return execute(id, rest, user, apiUrl);
+  if (rest.length) usage();
+  if (command === "shell") return shell(id, user, apiUrl);
+  usage();
 }
 
-process.exitCode = await main(process.argv.slice(2));
+try {
+  process.exitCode = await main(process.argv.slice(2));
+} catch (error) {
+  console.error("dvm:", (error as Error).message);
+  process.exitCode = 1;
+}

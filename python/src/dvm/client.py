@@ -1,6 +1,7 @@
 """Interactive sandbox, replay, account and billing operations."""
 
 from dvm.connection import call as _call, connect
+from dvm.point import Output
 
 
 class AsyncClient:
@@ -98,6 +99,11 @@ class AsyncClient:
     async def timeline(self, sandbox: int):
         return await _call(self._client.timeline, sandbox)
 
+    async def sandbox_output_after(self, sandbox: int, offset: int, stderr_offset: int) -> Output:
+        """One page of raw output. Command sessions frame all replies on stdout."""
+        _, stdout, stderr = await _call(self._client.sandbox_output_after, sandbox, offset, stderr_offset)
+        return Output(stdout, stderr)
+
     async def call_output(self, sandbox: int, call: int):
         return await _call(self._client.call_output, sandbox, call)
 
@@ -184,6 +190,9 @@ class CommandInput:
 
     async def stdin(self, command: int, data: bytes) -> None:
         await _call(self._handle.stdin, command, data=data)
+
+    async def close_stdin(self, command: int) -> None:
+        await _call(self._handle.close_stdin, command)
 
     async def flush(self) -> None:
         await _call(self._handle.flush)

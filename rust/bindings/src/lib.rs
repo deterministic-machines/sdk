@@ -163,6 +163,10 @@ expose! { Client(sdk::Client) as c {
     act(id:SandboxId,action:RunAction) => json(c.act(id,action).await?),
     stats(id:SandboxId) => json(c.stats(id).await?),
     timeline(id:SandboxId) => json(c.timeline(id).await?),
+    sandbox_output_after(id:SandboxId,offset:u64,stderr_offset:u64) => {
+        let output=c.sandbox_output_after(id,offset,stderr_offset).await?.output;
+        Ok(Reply::Output(None,output.stdout.into_bytes(),output.stderr.into_bytes()))
+    },
     call_output(id:SandboxId,call:u64) => json(c.call_output(id,call).await?),
     seek(id:SandboxId,seek:SeekSandbox,after:Option<u64>) => json(c.seek(id,&seek,after).await?),
     inspection(id:SandboxId) => json(c.inspection(id).await?),
@@ -251,6 +255,7 @@ expose! { Command(sdk::Command) as cmd {
 expose! { Input(sdk::Input) as input {
     run(run:SandboxRun,newest:Option<u64>) => json(input.run(run,newest).await?),
     run_first(run:SandboxRun) => json(input.run_first(run).await?),
+    close_stdin(id:u64) => json(input.close_stdin(id).await?),
     stdin(id:u64) [data] => json(input.stdin(id,data.unwrap_or_default()).await?),
     flush() => json(input.flush().await?),
 }}

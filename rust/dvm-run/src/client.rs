@@ -47,7 +47,7 @@ pub(crate) type Query<'a> = &'a [(&'a str, String)];
 
 impl Client {
     /// dvm.run at `DVM_API_URL`, else `https://dashboard.dvm.run`, with the key
-    /// in `DVM_API_KEY`, else the one `dvm-run login` saved for it.
+    /// in `DVM_API_KEY`, else the one `dvm login` saved for it.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn from_env() -> Result<Self> {
         let api_url = api_url_of(None);

@@ -4,7 +4,7 @@ description: Summary of the dvm-run crate's types and methods, plus links to gen
 ---
 
 This page summarizes the dvm-run crate from `rust/dvm-run/src` (version
-0.5.1). For the full generated API reference, see
+0.6.0). For the full generated API reference, see
 [dvm-run](https://docs.rs/dvm-run) and [dvm-api](https://docs.rs/dvm-api)
 on docs.rs, which are generated directly from each release.
 
@@ -19,7 +19,7 @@ CLI logins, start checkout, or open the billing portal.
 
 | Call | Returns | |
 | --- | --- | --- |
-| `Client::from_env()` | `Result<Client>` | `DVM_API_URL` or `https://dashboard.dvm.run`; `DVM_API_KEY` or the key `dvm-run login` saved. |
+| `Client::from_env()` | `Result<Client>` | `DVM_API_URL` or `https://dashboard.dvm.run`; `DVM_API_KEY` or the key `dvm login` saved. |
 | `Client::new(api_url, api_key)` | `Client` | |
 | `.api_url()` | `&str` | |
 | `.create_sandbox(image)` | `SandboxBuilder` | Await it for the `Sandbox`, once it runs, or has exited. |
@@ -98,10 +98,10 @@ See [Errors](/reference/errors/).
 
 ## Also exported
 
-`login` and `LoggedIn` (the flow behind `dvm-run login`), `save_key` and
+`login` and `LoggedIn` (the flow behind `dvm login`), `save_key` and
 `credentials_path` (for the saved credentials file), and `DEFAULT_API_URL`.
 
 ## Command line
 
-Install with `cargo install dvm-run`, then run
-`dvm-run login [--api-url URL] [--no-browser]` ([Getting in](/start/access/)).
+[Sign in with the shared CLI](/start/access/) using `dvm login`.
+The SDK also accepts `DVM_API_KEY` directly.

@@ -1,4 +1,4 @@
-//! The API keys `dvm-run login` saved, by the address of the dvm.run each is
+//! The API keys `dvm login` saved, by the address of the dvm.run each is
 //! for: `dvm/credentials.json` in `$XDG_CONFIG_HOME`, else in `~/.config`,
 //! readable by its user alone. The Python and JS SDKs read and write the
 //! same file.
@@ -68,7 +68,7 @@ fn saved_keys(path: &Path) -> Result<SavedKeys> {
     };
     serde_json::from_str(&text).map_err(|_| Error::Credentials {
         path: path.to_owned(),
-        problem: "isn't what `dvm-run login` writes: delete it, and log in again".to_owned(),
+        problem: "isn't what `dvm login` writes: delete it, and log in again".to_owned(),
     })
 }
 

@@ -1,8 +1,7 @@
-//! Logging in from a terminal (`dvm-run login`): dvm.run makes an API key
+//! Logging in from a terminal (`dvm login`): dvm.run makes an API key
 //! for the user who approves the login in their browser, and the terminal
 //! saves it where the SDK finds it, so no one copies a key. Over SSH, the
-//! user opens the link it prints wherever they like. The Python and JS
-//! SDKs' `dvm-run login` is the same.
+//! user opens the link it prints wherever they like.
 
 use std::process::{Command, Stdio};
 

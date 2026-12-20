@@ -13,6 +13,9 @@ test("the Wasm client preserves bytes, refusal details and the live event stream
         response.write(': heartbeat\r\n\r\ndata: {"ki');
         response.end('nd":"ready"}\r\n\r\n');
         break;
+      case "/api/sandboxes/7/output?offset=123&stderr_offset=42":
+        response.end(encodeFrame({ stdout: 2, stderr: 1, more: true, cut: true }, Uint8Array.of(255, 0, 10)));
+        break;
       case "/api/sandboxes/7/files/1/download":
         response.end(Buffer.from([0, 255, 10]));
         break;
@@ -33,6 +36,10 @@ test("the Wasm client preserves bytes, refusal details and the live event stream
   const address = server.address();
   assert.ok(address && typeof address !== "string");
   const client = await Client.open({ apiUrl: `http://127.0.0.1:${address.port}`, apiKey: "dvm_test" });
+  assert.deepEqual(await client.sandboxOutputAfter(7, 123, 42), {
+    stdout: Uint8Array.of(255, 0),
+    stderr: Uint8Array.of(10),
+  });
   assert.deepEqual(await client.fileContents(7, undefined, 1), Uint8Array.of(0, 255, 10));
   await assert.rejects(
     client.fileContents(7, 2, 1),
@@ -43,6 +50,7 @@ test("the Wasm client preserves bytes, refusal details and the live event stream
   await events.return(undefined);
   const cancelled = AbortSignal.abort(new Error("closed"));
   assert.equal((await client.events(7, cancelled).next()).done, true);
+  await assert.rejects(client.sandboxOutputAfter(7, 0, 0, cancelled), cancelled.reason);
   await assert.rejects(client.fileContents(7, undefined, 1, cancelled), cancelled.reason);
 });
 

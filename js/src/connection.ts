@@ -45,7 +45,7 @@ export async function connect({ apiKey, apiUrl }: ClientOptions): Promise<Native
     apiKey ||
     (typeof process !== "undefined" && process.env?.DVM_API_KEY) ||
     (await (await import("./credentials.ts")).savedKey(url));
-  if (!key) throw new DvmError(`no API key for ${url}: run \`dvm-run login\`, or set DVM_API_KEY`);
+  if (!key) throw new DvmError(`no API key for ${url}: run \`dvm login\`, or set DVM_API_KEY`);
   return open(url, key);
 }
 
