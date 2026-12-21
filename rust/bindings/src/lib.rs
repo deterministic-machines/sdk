@@ -175,6 +175,7 @@ expose! { Client(sdk::Client) as c {
         let output=c.sandbox_output_after(id,offset,stderr_offset).await?.output;
         Ok(Reply::Output(None,output.stdout.into_bytes(),output.stderr.into_bytes()))
     },
+    sandbox_calls(id:SandboxId) => json(c.sandbox_calls(id).await?),
     call_output(id:SandboxId,call:u64) => json(c.call_output(id,call).await?),
     seek(id:SandboxId,seek:SeekSandbox,after:Option<u64>) => json(c.seek(id,&seek,after).await?),
     inspection(id:SandboxId) => json(c.inspection(id).await?),

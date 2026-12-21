@@ -265,6 +265,10 @@ impl Controller {
         self.output_after(&format!("/sandboxes/{id}/output"), offset, stderr_offset)
             .await
     }
+    /// A snapshot of all calls in input order, including those still running.
+    pub async fn sandbox_calls(&self, id: SandboxId) -> Result<Vec<SandboxCall>> {
+        self.get(&format!("/sandboxes/{id}/calls")).await
+    }
     pub async fn call_output(&self, id: SandboxId, call: u64) -> Result<CallOutput> {
         self.get(&format!("/sandboxes/{id}/calls/{call}/output"))
             .await

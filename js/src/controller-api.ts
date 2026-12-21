@@ -448,7 +448,12 @@ export type SandboxBoot = { sandbox: SandboxId, release: string | null, };
  */
 export type SandboxBoots = { machine: SandboxId, current: SandboxId, boots: Array<SandboxBoot>, can_reboot: boolean, upgrade_to?: string, };
 
-export type SandboxCall = { id: number, service?: string | null, request: CallRequest, input_offset: number, requested_at: Timestamp, started_at: Timestamp | null, ended_at: Timestamp | null, outcome: CallOutcome | null, sent_bytes: number, stdout_bytes: number, stderr_bytes: number, answers: OutputSpan | null, revision: number, };
+export type SandboxCall = { id: number, service?: string | null, request: CallRequest, input_offset: number, requested_at: Timestamp, started_at: Timestamp | null, ended_at: Timestamp | null, outcome: CallOutcome | null, sent_bytes: number, stdout_bytes: number, stderr_bytes: number, answers: OutputSpan | null,
+/**
+ * Frame boundary within `answers` from which a terminal can resume
+ * without fetching the entire command. Absent on older recordings.
+ */
+recent_from?: number, revision: number, };
 
 /**
  * A prebuilt Compose project, without host paths or build instructions.

@@ -109,6 +109,9 @@ export class Client {
     );
     return { stdout, stderr };
   }
+  /** All calls in input order, including those still running. */
+  sandboxCalls = (id: number): Promise<api.SandboxCall[]> =>
+    call(this.#core.sandbox_calls(JSON.stringify([id])));
   callOutput = (id: number, callId: number): Promise<api.CallOutput> =>
     call(this.#core.call_output(JSON.stringify([id, callId])));
 
