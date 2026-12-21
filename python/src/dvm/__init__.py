@@ -9,6 +9,17 @@
 ``AsyncSandbox`` and ``AsyncSandboxPoint`` are the same, for asyncio.
 """
 
+from dvm._dvm import (
+    FILM_FORMAT,
+    Film,
+    FilmFrame,
+    LiveScreen,
+    Picture,
+    decode_screen_file,
+    decode_stop_screen,
+    desktop_request,
+)
+from dvm.desktop import encode_desktop_input
 from dvm.client import AsyncClient
 from dvm.blocking import Branch, Command, Sandbox, SandboxPoint, Service
 from dvm.errors import (
@@ -37,6 +48,15 @@ from dvm.sandbox_session import AsyncCommand, CommandResult
 __version__ = "0.6.0"
 
 __all__ = [
+    "FILM_FORMAT",
+    "Film",
+    "FilmFrame",
+    "LiveScreen",
+    "Picture",
+    "decode_screen_file",
+    "decode_stop_screen",
+    "desktop_request",
+    "encode_desktop_input",
     "ApiError",
     "AsyncBranch",
     "AsyncClient",

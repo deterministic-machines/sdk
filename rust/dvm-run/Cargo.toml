@@ -19,6 +19,7 @@ default = ["cli"]
 cli = ["dep:clap", "dep:rustix", "dep:windows-sys", "tokio/macros", "tokio/signal", "tokio/io-std", "tokio/io-util"]
 
 [dependencies]
+ruzstd = "0.9.1"
 dvm-api = { path = "../dvm-api", version = "0.6.0" }
 reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls", "stream"] }
 serde = { version = "1", features = ["derive"] }

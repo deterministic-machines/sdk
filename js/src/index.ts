@@ -48,3 +48,16 @@ export type * as api from "./controller-api.ts";
 export { CommandOutput, type WriteOutput } from "./command-output.ts";
 export { FrameReader, encodeFrame, readFrame, type Frame } from "./frame.ts";
 export { ShellInput, shellRequest, isShell } from "./shell.ts";
+export { desktopRequest, isDesktop, encodeDesktopInput, type DesktopInput } from "./desktop.ts";
+export {
+  FILM_FORMAT,
+  Film,
+  FilmHistory,
+  LiveScreen,
+  decodeScreenFile,
+  decodeStopScreen,
+  type FilmFrame,
+  type FilmPoint,
+  type ScreenFrame,
+  type Picture,
+} from "./screen.ts";

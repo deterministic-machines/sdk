@@ -1,3 +1,4 @@
+mod screen;
 use std::sync::Arc;
 
 use crate::{
@@ -12,6 +13,7 @@ use pyo3::{
 
 #[pymodule]
 fn _dvm(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    screen::register(module)?;
     module.add_function(wrap_pyfunction!(open, module)?)?;
     module.add("DEFAULT_API_URL", dvm_run::DEFAULT_API_URL)
 }
