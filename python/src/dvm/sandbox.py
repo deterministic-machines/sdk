@@ -76,7 +76,8 @@ class _Commands:
         stdin bytes are sent then closed; otherwise the handle owns stdin.
         A user, as `docker exec --user` names one ("name", "uid", "name:group"),
         runs it as that user; omitted, it runs as a Compose service's user, as
-        `docker exec` takes it, and otherwise as root.
+        `docker exec` takes it, or as the account the image made for the
+        sandbox's owner, and otherwise as root.
         """
         run = {"script": command} if isinstance(command, str) else {"argv": command}
         run.update(env=dict(env or {}), cwd=cwd, stdin=True, user=user)
@@ -251,6 +252,25 @@ class AsyncSandbox(_Commands):
         """The tree of branches it is in, as dvm.run gives it: its ``root``
         and ``nodes``."""
         return await call(self._handle.history)
+
+    async def boots(self) -> dict[str, Any]:
+        """The boots of the machine this recording belongs to, as dvm.run
+        gives them: its ``machine``, its ``current`` boot, its ``boots``
+        oldest first, whether this one ``can_reboot``, and ``upgrade_to``,
+        the newer release it can upgrade to, when one is offered."""
+        return await call(self._handle.boots)
+
+    async def reboot(self) -> AsyncSandbox:
+        """Reboot the running session from its saved files on the same release.
+        Return a new handle once the next boot is live. The previous handle
+        stays on its original recording and can no longer write to it.
+        Once accepted, a reboot continues even if the caller stops waiting."""
+        return await self._wrap(await call(self._handle.reboot))
+
+    async def upgrade(self, release: str) -> AsyncSandbox:
+        """Reboot onto ``release``, the newer release :meth:`boots` offers as
+        ``upgrade_to``, as :meth:`reboot` does. dvm.run never picks one."""
+        return await self._wrap(await call(self._handle.upgrade, release))
 
     async def set_evaluation(
         self, label: str, passed: bool, *, detail: Optional[str] = None

@@ -20,6 +20,11 @@ pub struct SandboxCall {
     pub stdout_bytes: u64,
     pub stderr_bytes: u64,
     pub answers: Option<OutputSpan>,
+    /// Frame boundary within `answers` from which a terminal can resume
+    /// without fetching the entire command. Absent on older recordings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub recent_from: Option<u64>,
     pub revision: u64,
 }
 
@@ -103,11 +108,17 @@ mod tests {
             stdout_bytes: 17,
             stderr_bytes: 4,
             answers: Some(OutputSpan { from: 10, to: 300 }),
+            recent_from: Some(250),
             revision: 4,
         };
         let encoded = serde_json::to_string(&call).unwrap();
         assert!(encoded.contains(r#""request":{"kind":"run","program":{"script":"ls -l"}"#));
         assert!(encoded.contains(r#""outcome":{"kind":"exited","code":2}"#));
         assert_eq!(serde_json::from_str::<SandboxCall>(&encoded).unwrap(), call);
+        let mut older = serde_json::to_value(call).unwrap();
+        older.as_object_mut().unwrap().remove("recent_from");
+        let decoded: SandboxCall = serde_json::from_value(older.clone()).unwrap();
+        assert_eq!(decoded.recent_from, None);
+        assert_eq!(serde_json::to_value(decoded).unwrap(), older);
     }
 }

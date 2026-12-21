@@ -167,15 +167,17 @@ impl Controller {
         path: &str,
         input: &dvm_api::SandboxInput,
         body: &[u8],
+        unanswered: &mut bool,
     ) -> Result<dvm_api::SandboxInputState> {
         let query = [("offset", input.offset.to_string())];
         let bytes = self
-            .send(
+            .attempts(
                 Method::POST,
                 path,
                 &query,
                 Some(("application/octet-stream", body)),
                 true,
+                unanswered,
             )
             .await?;
         serde_json::from_slice(&bytes)
@@ -269,6 +271,21 @@ impl Controller {
         body: Option<(&'static str, &[u8])>,
         idempotent: bool,
     ) -> Result<Vec<u8>> {
+        self.attempts(method, path, query, body, idempotent, &mut false)
+            .await
+    }
+
+    /// Sets `unanswered` when an attempt may have been taken without its
+    /// answer reaching us.
+    async fn attempts(
+        &self,
+        method: Method,
+        path: &str,
+        query: Query<'_>,
+        body: Option<(&'static str, &[u8])>,
+        idempotent: bool,
+        unanswered: &mut bool,
+    ) -> Result<Vec<u8>> {
         for delay in RETRY_DELAYS
             .into_iter()
             .map(Some)
@@ -285,6 +302,7 @@ impl Controller {
             let response = match request.send().await {
                 Ok(response) => response,
                 Err(error) => {
+                    *unanswered |= !unsent(&error);
                     if let Some(delay) = delay
                         && retryable_error(&error, idempotent, true)
                     {
@@ -302,6 +320,7 @@ impl Controller {
             let bytes = match response.bytes().await {
                 Ok(bytes) => bytes,
                 Err(error) => {
+                    *unanswered = true;
                     if let Some(delay) = delay
                         && retryable_error(&error, idempotent, false)
                     {
@@ -311,6 +330,7 @@ impl Controller {
                     return Err(Error::network(format!("reading {path}"), error));
                 }
             };
+            *unanswered |= matches!(status.as_u16(), 502..=504);
             if !status.is_success()
                 && let Some(delay) = delay
                 && retryable_status(status.as_u16(), idempotent)
@@ -326,6 +346,14 @@ impl Controller {
         }
         unreachable!()
     }
+}
+
+fn unsent(error: &reqwest::Error) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    let connect = error.is_connect();
+    #[cfg(target_arch = "wasm32")]
+    let connect = false;
+    error.is_builder() || connect
 }
 
 fn retryable_error(error: &reqwest::Error, idempotent: bool, sending: bool) -> bool {

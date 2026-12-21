@@ -113,6 +113,42 @@ impl CommandUser {
         }
         Ok(())
     }
+
+    /// `act`, with this user's access to files: its groups and its file
+    /// system ids, the server's own restored after. Only a root server can
+    /// take them, and only a single-threaded one may, as they are a thread's.
+    pub fn acting<T>(&self, act: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+        let own_groups = groups()?;
+        // SAFETY: plain syscalls; `groups` outlives each call.
+        let set = |groups: &[libc::gid_t], uid, gid| unsafe {
+            if libc::setgroups(groups.len(), groups.as_ptr()) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            libc::setfsgid(gid);
+            libc::setfsuid(uid);
+            Ok(())
+        };
+        set(&self.groups, self.uid, self.gid)?;
+        let acted = act();
+        let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+        set(&own_groups, uid, gid)?;
+        acted
+    }
+}
+
+fn groups() -> io::Result<Vec<libc::gid_t>> {
+    // SAFETY: the second call fills no more than the count the first gave.
+    unsafe {
+        let count = libc::getgroups(0, std::ptr::null_mut());
+        if count < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut groups = vec![0; count as usize];
+        if libc::getgroups(count, groups.as_mut_ptr()) < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(groups)
+    }
 }
 
 fn read_if_present(path: &str) -> Result<String, String> {

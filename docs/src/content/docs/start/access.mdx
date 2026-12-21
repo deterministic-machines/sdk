@@ -92,6 +92,89 @@ Each invocation starts a new shell. The recording includes input even
 when the terminal hides it. Keep secrets out of the session. Type `exit`
 to close it. For a single command, use `dvm exec 123 -- ls -la`.
 
+## Reboot or upgrade a computer
+
+For a running single-image command session, save your work and run
+`dvm reboot 123`. Processes end and the computer starts from its saved
+files on the same dvm release. The CLI prints the new recording’s ID.
+Use that ID to reconnect. The old ID still opens the earlier recording.
+
+Run `dvm boots 123` to list the machine’s recordings, oldest first. If
+dvm.run offers a newer release, it also prints the upgrade command, such
+as `dvm upgrade 123 --to dvm-2026-12-20-1`. An upgrade reboots onto that
+release. Later reboots stay on it.
+
+## Connect with your own SSH client
+
+If the dashboard shows **SSH** on a running computer, you can use your SSH
+client without installing the dvm CLI or creating an API key.
+
+1. Open **Account → SSH keys**. Choose **Import from GitHub**, review the
+   fingerprints, and import the keys you want to use. You can also choose
+   **Add key** and paste the contents of a public key file such as
+   `~/.ssh/id_ed25519.pub`. Keep the private key on your device.
+2. Choose **SSH** on the computer and copy the command into your terminal.
+   The username identifies the computer. Use the exact host and port shown.
+3. On first connection, compare the fingerprint your client displays with
+   the host key fingerprint under **Account → SSH keys** before accepting it.
+
+The Computer Use desktop opens your shell as the desktop user. To reuse the
+connection, add an alias to `~/.ssh/config` using the host, port and user
+from your command. For example, if the command is
+`ssh -p 44694 c-123@ssh.dvm.run`, add
+
+```text
+Host dvm-123
+  HostName ssh.dvm.run
+  Port 44694
+  User c-123
+```
+
+You can use the alias with SSH, SFTP, SCP and VS Code.
+
+```sh
+ssh dvm-123
+ssh dvm-123 'pwd && whoami'
+sftp dvm-123
+scp ./report.csv dvm-123:report.csv
+scp dvm-123:report.csv ./download.csv
+```
+
+Use a current OpenSSH client with SCP in its default SFTP mode. File
+transfers and tunnels need a computer started with the new guest tools.
+Older computers keep their original tools.
+
+### Forward a port
+
+To open a web app running on port 8000 inside the computer, run this on
+your laptop and visit `http://localhost:8080`.
+
+```sh
+ssh -N -L 8080:127.0.0.1:8000 dvm-123
+```
+
+Keep the command running while you use the app. Press Ctrl+C to stop it.
+Local and dynamic forwarding can reach only `127.0.0.1`, `::1` and
+`localhost` inside the computer. Remote and agent forwarding are disabled.
+
+### Connect with VS Code
+
+1. Start a Computer Use desktop and save its SSH config entry as above.
+2. Install the **Remote - SSH** extension in VS Code. Set
+   `remote.SSH.localServerDownload` to `always` to transfer VS Code Server
+   from your laptop. Leave the remote server in TCP listening mode.
+3. Run **Remote-SSH: Connect to Host…** and choose the computer's alias.
+   Open `/home/user` to work with the files on the desktop.
+
+<Aside type="caution">
+The recording includes terminal input, even hidden passwords, plus file
+contents and forwarded traffic. Keep secrets out of the session. Removing
+a key from **SSH keys** closes its sessions and prevents new connections
+with that key. GitHub imports are a one-time copy. If you remove a key on
+GitHub, remove it from **SSH keys** here too.
+</Aside>
+
+
 ## How SDKs resolve the API URL and key
 
 API URL order:

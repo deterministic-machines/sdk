@@ -141,6 +141,33 @@ scope end a sandbox that hasn't ended is stopped.
   gives it: its `root`, and its `nodes`, each with its `id`, its `run`
   (`None` for an ancestor that can't be selected), `branched_from`, the
   point `requested`, and `length_us`, each `None` when unknown.
+- `boots()` returns the machine a sandbox belongs to: the chain of boots
+  from its first recording, `machine`, to its latest, `current`, with
+  the `boots` still available, oldest first, each with the dvm `release`
+  that recorded it (`None` when unknown), whether this one `can_reboot`,
+  and `upgrade_to`, the newer release it can upgrade to, when dvm.run
+  offers one. A branch starts a machine of its own.
+- `reboot()` shuts down a running session and starts a new recording
+  on the same DVM release. Save your work first. Files persist, but
+  processes, connections and unsaved changes are lost. The call returns
+  a new handle once the new boot is live. The old handle stays on its
+  original recording and can no longer send commands.
+- `upgrade(release)` reboots onto the release that `boots()` offers as
+  `upgrade_to`. Pass that exact value. If the offer has changed, the
+  request fails before shutdown. Later reboots stay on the new release.
+  Earlier recordings still replay and branch on their original releases.
+
+  Once dvm.run accepts either request, cancelling the call won't undo it.
+  After a lost response, repeat the same request on the original ID to get
+  the same boot, or check `boots()` for the current ID. Changing the release
+  or switching operations returns a conflict.
+
+  Use `AsyncClient.sandbox_boots(id)` to check boot history by ID.
+  `AsyncClient.reboot_sandbox(id)` and
+  `AsyncClient.upgrade_sandbox(id, release)` return when dvm.run accepts
+  the request. The runner may need to fetch the release first. The next
+  boot may still be queued when these calls return.
+
 - `set_evaluation(label, passed, *, detail=None)` records the owner's
   verdict on an ended sandbox's task and returns its run as dvm.run gives
   it, with the verdict as `evaluation`. `AsyncClient.set_evaluation(id,

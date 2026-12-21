@@ -107,7 +107,8 @@ files at each run, without NSS. A uid not in `/etc/passwd` gets group 0
 and home `/`. The command's groups are its group and every group that
 lists the user by name. `HOME`, and `USER` for a named user, are the
 user's unless `env` sets them. Without `user` the command runs as the
-channel's USER, if it has one, otherwise as the server's own user.
+channel's USER or the account (below), if there is one, otherwise as the
+server's own user.
 Switching needs the server to run as root (dvm.run starts it with
 `--user 0:0`); otherwise only the server's own user works.
 An unknown user or group, or a failed switch, still starts the command,
@@ -116,6 +117,25 @@ which writes the reason to stderr and exits 126.
 ```json
 {"id":3,"run":{"argv":["id"],"user":"nobody"}}
 ```
+
+## Accounts
+
+`sandbox-server --account LOGIN`, which dvm.run gives each single-image
+sandbox that takes commands its owner's GitHub login, lets the image give
+the person an account of its own. Before it serves, the server runs the
+image's `/usr/local/sbin/dvm-account LOGIN`, if it exists, as its own
+user, with stdin `/dev/null`. The hook makes the account as the image
+sees fit, and prints its user name and a newline. That user must be in
+`/etc/passwd`. A hook that fails, or prints anything else, ends the
+server with an error, its stderr in it. Without the hook nothing changes.
+
+The server then works in the account's home, where a command without
+`cwd` starts. A command without `user` runs as the account, and file
+transfers act as it: the server takes its groups and file system ids
+around each open, so a written file is the account's, and a path the
+account can't reach gets EACCES. `--rebootable` and its options come before
+`--account`. A Compose channel has no account; its file transfers run as
+root.
 
 The command inherits the server's environment with the additions and
 uses that environment's `PATH` to find its program. With no `PATH` it
@@ -248,7 +268,8 @@ written bytes remain. It is not a command exit notification.
 
 ## Lifetime
 
-EOF on the server's stdin ends the requests, not the server: it stops
+Without `--rebootable` (below), EOF on the server's stdin ends the
+requests, not the server: it stops
 reading stdin, and its commands keep running and answering, file reads
 finish. Only the host ends it. SIGTERM or SIGINT sends SIGKILL to every
 tracked command's process group and to each command process not yet
@@ -259,6 +280,24 @@ subreaper on the host. Under dvm, exiting PID 1 ends its
 namespace. The Compose supervisor's exit ends the whole run. On the host,
 an orphan that left the tracked groups outlives the server, and whoever
 inherits the killed processes reaps them.
+
+### Rebootable sessions
+
+Started as `sandbox-server --rebootable`, a single-image server also ends
+at EOF on its stdin, so that DVM can save the files its commands leave.
+dvm.run starts it so only for a session it can reboot, and gives it EOF
+only when a reboot was asked for; no request stops it. At EOF a frame cut
+short gets its usual error, and every unfinished write an error under its
+own id. File reads in progress finish. Every command's process group, and
+each command process not yet reaped, gets SIGTERM. Commands keep
+answering until they are reaped and their pipes end. After a grace of
+10 seconds on the monotonic clock, which under dvm is the guest's own,
+recorded time, whatever is left gets SIGKILL, and the server stops waiting
+for pipes that a process outside the commands' groups holds open. Once
+every command is reaped it flushes its answers and exits 0. `--rebootable
+--grace-ms MS` sets another grace. Top-level and named `stop` requests
+are answered as without the option, and SIGTERM, SIGINT and a closed
+stdout end it as before.
 
 The server uses fork, execve, wait4, kill, pipes, epoll, signalfd, and
 ordinary file syscalls. At reap it snapshots unread pipe bytes with
@@ -288,7 +327,7 @@ nix develop -c timeout -k 5 120 cargo test --manifest-path rust/Cargo.toml --loc
 ```
 
 Host tests launch the built server through pipes and check protocol
-ordering. The three ignored tests require KVM, `alpine:3.20`,
+ordering. The five ignored tests require KVM, `alpine:3.20`,
 `python:3.12-slim`, `apache/kafka-native:4.3.1` and DVM interface 15 or
 later, from a DVM that gives each channel its service's user.
 
@@ -303,4 +342,8 @@ inputs, then replays on one vCPU and compares protocol bytes and exit
 status. The single-image case covers signals, detached descendants and
 user selection. The Compose case checks isolation, literal environment
 values, stopping main during a command, and continued access to a peer.
-The users case checks each service's default user and a run's own.
+The users case checks each service's default user and a run's own. The
+account case gives alpine a hook that adds the account, and checks its
+commands and its written and refused files. The
+rebootable case closes stdin with a command that handles SIGTERM and one
+that ignores it, and checks the grace and exit replay too.

@@ -36,7 +36,8 @@ pub use run::{
 };
 pub use sandbox::{
     BranchBatch, BranchMany, BranchSandbox, BranchedFrom, EnvironmentVariable, HistoryNode,
-    Sandbox, SandboxDraft, SandboxHistory, SandboxSpec, SandboxesPage, SpecError, SpecField,
+    Sandbox, SandboxBoot, SandboxBoots, SandboxDraft, SandboxHistory, SandboxSpec, SandboxUpgrade,
+    SandboxesPage, SpecError, SpecField,
 };
 pub use sandbox_network::SandboxNetwork;
 pub use timestamp::Timestamp;
@@ -137,10 +138,13 @@ pub fn export_typescript(config: &ts_rs::Config) -> Result<(), ts_rs::ExportErro
     FileStatus::export_all(config)?;
     FileTime::export_all(config)?;
     FileType::export_all(config)?;
+    GitHubSshKeys::export_all(config)?;
     ImageReference::export_all(config)?;
+    ImportGitHubSshKeys::export_all(config)?;
     InspectionWatches::export_all(config)?;
     Me::export_all(config)?;
     NewApiKey::export_all(config)?;
+    NewSshKey::export_all(config)?;
     OutputStream::export_all(config)?;
     PathDirectoryEntry::export_all(config)?;
     Run::export_all(config)?;
@@ -150,6 +154,8 @@ pub fn export_typescript(config: &ts_rs::Config) -> Result<(), ts_rs::ExportErro
     RunState::export_all(config)?;
     Sandbox::export_all(config)?;
     SandboxAnswer::export_all(config)?;
+    SandboxBoot::export_all(config)?;
+    SandboxBoots::export_all(config)?;
     SandboxDraft::export_all(config)?;
     SandboxId::export_all(config)?;
     SandboxInput::export_all(config)?;
@@ -157,9 +163,13 @@ pub fn export_typescript(config: &ts_rs::Config) -> Result<(), ts_rs::ExportErro
     SandboxNetwork::export_all(config)?;
     SandboxRequest::export_all(config)?;
     SandboxSpec::export_all(config)?;
+    SandboxUpgrade::export_all(config)?;
     SandboxesPage::export_all(config)?;
     SeekSandbox::export_all(config)?;
     SeekTarget::export_all(config)?;
+    SshAccess::export_all(config)?;
+    SshEndpoint::export_all(config)?;
+    SshKey::export_all(config)?;
     StopEvent::export_all(config)?;
     SyscallName::export_all(config)?;
     Timestamp::export_all(config)?;
@@ -187,7 +197,11 @@ mod typescript_tests {
             "export type BranchBatch = { sandboxes: Array<SandboxId>, };",
             "export type SandboxHistory = { root: SandboxId, nodes: Array<HistoryNode>, };",
             "export type HistoryNode = { id: SandboxId, run: Run | null, branched_from: BranchedFrom | null, requested: BranchSandbox | null, length_us: number | null, };",
+            "export type SandboxBoots = { machine: SandboxId, current: SandboxId, boots: Array<SandboxBoot>, can_reboot: boolean, upgrade_to?: string, };",
+            "export type SandboxUpgrade = { release: string, };",
+            "export type SandboxBoot = { sandbox: SandboxId, release: string | null, };",
             "export type Evaluation = { label: string, passed: boolean, detail?: string, };",
+            "export type SshAccess = { endpoint: SshEndpoint | null, keys: Array<SshKey>, };",
             "export type Me = ",
             "export type SandboxRequest = ",
             "export type SandboxAnswer = ",

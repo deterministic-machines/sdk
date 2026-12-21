@@ -2,7 +2,7 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use dvm_run::api::SandboxId;
+use dvm_run::api::{Sandbox, SandboxId};
 use dvm_run::{Client, login, save_key};
 
 mod session;
@@ -32,6 +32,31 @@ enum Action {
     Ls,
     /// Start a new recorded terminal. Even hidden input is recorded.
     Shell(Computer),
+    /// List the boots of a computer's machine, oldest first.
+    Boots {
+        #[arg(value_parser = computer_id)]
+        id: SandboxId,
+    },
+    /// Reboot a running session from its saved files on the same release.
+    /// Prints the new recording ID. Running processes end.
+    Reboot {
+        #[arg(value_parser = computer_id)]
+        id: SandboxId,
+    },
+    /// Reboot a running session from its saved files on a newer release,
+    /// the one `dvm boots` offers. Prints the new recording ID. Running
+    /// processes end.
+    Upgrade {
+        #[arg(value_parser = computer_id)]
+        id: SandboxId,
+        /// The offered release, such as dvm-2026-12-20-1.
+        #[arg(
+            long = "to",
+            value_name = "RELEASE",
+            value_parser = clap::builder::NonEmptyStringValueParser::new()
+        )]
+        release: String,
+    },
     /// Run a program and return its exit code.
     Exec {
         #[command(flatten)]
@@ -47,7 +72,7 @@ struct Computer {
     /// Computer number shown in the dashboard.
     #[arg(value_parser = computer_id)]
     id: SandboxId,
-    /// Guest account (defaults to root).
+    /// Guest account (defaults to the one the image made for you, else root).
     #[arg(long, short, value_parser = clap::builder::NonEmptyStringValueParser::new())]
     user: Option<String>,
 }
@@ -60,6 +85,21 @@ fn computer_id(s: &str) -> std::result::Result<SandboxId, &'static str> {
         return Ok(SandboxId::new(n));
     }
     Err("expected a positive computer number")
+}
+
+/// Whether a release dvm.run names can be suggested as a command to paste.
+fn pastable(release: &str) -> bool {
+    release.strip_prefix("dvm-").is_some_and(|rest| {
+        !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
+}
+
+fn requested(what: &str, id: SandboxId, next: &Sandbox) {
+    let state = next.run.state.kind();
+    println!(
+        "{what} requested for {id}. Recording {} is {state}.",
+        next.id
+    );
 }
 
 fn main() -> ExitCode {
@@ -100,16 +140,40 @@ async fn run(cli: Cli) -> Result<u8> {
             let page = client()?.sandboxes(None).await?;
             let mut out = io::stdout().lock();
             writeln!(out, "ID\tSTATE\tNAME\tIMAGE")?;
-            for vm in page.sandboxes {
-                let name = vm.spec.name().replace(char::is_control, " ");
-                writeln!(
-                    out,
-                    "{}\t{}\t{name}\t{}",
-                    vm.id,
-                    vm.run.state.kind(),
-                    vm.spec.image()
-                )?;
+            for (id, state, name, image) in page.summaries() {
+                let name = name.replace(char::is_control, " ");
+                writeln!(out, "{id}\t{state}\t{name}\t{image}")?;
             }
+        }
+        Action::Boots { id } => {
+            let machine = client()?.sandbox_boots(id).await?;
+            let mut out = io::stdout().lock();
+            writeln!(out, "ID\tRELEASE\tBOOT")?;
+            for boot in machine.boots {
+                let release = boot.release.as_deref().unwrap_or("-");
+                let release = release.replace(char::is_control, " ");
+                let role = if boot.sandbox == machine.current {
+                    "current"
+                } else {
+                    "earlier"
+                };
+                writeln!(out, "{}\t{release}\t{role}", boot.sandbox)?;
+            }
+            if let Some(release) = machine.upgrade_to {
+                if pastable(&release) {
+                    eprintln!("Release {release} is offered: dvm upgrade {id} --to {release}");
+                } else {
+                    eprintln!("Release {release:?} is offered.");
+                }
+            }
+        }
+        Action::Reboot { id } => {
+            let next = client()?.reboot_sandbox(id).await?;
+            requested("Reboot", id, &next);
+        }
+        Action::Upgrade { id, release } => {
+            let next = client()?.upgrade_sandbox(id, &release).await?;
+            requested(&format!("Upgrade to {release}"), id, &next);
         }
         Action::Shell(computer) => {
             let size = terminal::size()?;

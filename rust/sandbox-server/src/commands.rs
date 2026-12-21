@@ -255,13 +255,26 @@ impl Commands {
         Ok(())
     }
 
-    pub fn shutdown(&self) {
+    /// Sends `signal` to every tracked command's process group, and to each
+    /// command process not yet reaped, in case it left its group.
+    pub fn signal_all(&self, signal: i32) {
         for command in self.commands.values() {
-            unsafe { libc::kill(-command.pid, libc::SIGKILL) };
-            if !command.exited {
-                unsafe { libc::kill(command.pid, libc::SIGKILL) };
+            unsafe { libc::kill(-command.pid, signal) };
+            // A second SIGTERM could interrupt the command's own cleanup.
+            if !command.exited && unsafe { libc::getpgid(command.pid) } != command.pid {
+                unsafe { libc::kill(command.pid, signal) };
             }
         }
+    }
+
+    /// Every command reaped and its pipes ended.
+    pub fn is_empty(&self) -> bool {
+        self.commands.is_empty()
+    }
+
+    /// Every command reaped, though a descendant may still hold its pipes.
+    pub fn all_exited(&self) -> bool {
+        self.commands.values().all(|command| command.exited)
     }
 }
 

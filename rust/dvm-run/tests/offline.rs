@@ -782,6 +782,296 @@ async fn a_branch_stopped_or_dropped_before_its_ready_is_stopped_once() {
     assert_eq!(stopped.recv().await, Some(6));
 }
 
+/// Machine 1: its first boot, 1, a running session until its reboot is
+/// accepted, then stopped; 2, the boot after it, queued when the reboot
+/// answers, then running; and any other, an earlier boot, which can't
+/// reboot. The first reboot of 1 is lost to a gateway. Each reboot asked
+/// for goes on `reboots`, and the id each input reaches on `inputs`.
+fn rebooting(reboots: Arc<AtomicUsize>, inputs: tokio::sync::mpsc::UnboundedSender<i64>) -> Router {
+    use axum::body::Bytes;
+    use axum::extract::{Path, Query};
+    use axum::response::IntoResponse;
+    use dvm_run::api::{SandboxInput, SandboxInputState};
+
+    let session = |id: i64, state: RunState, version: u64| {
+        let draft = SandboxDraft {
+            image: "alpine:3.20".to_owned(),
+            ..SandboxDraft::default()
+        };
+        let Json(mut session) = sandbox(state);
+        session.id = SandboxId::new(id);
+        session.run.id = RunId::new(id);
+        session.run.version = version;
+        session.spec = SandboxSpec::try_from(draft).unwrap();
+        Json(session)
+    };
+    let accepted = reboots.clone();
+    Router::new()
+        .route(
+            "/api/sandboxes/{id}",
+            get(
+                move |Path(id): Path<i64>, Query(query): Query<HashMap<String, String>>| async move {
+                    match (id, query.contains_key("newer_than")) {
+                        (1, _) if accepted.load(Ordering::SeqCst) < 2 => {
+                            session(1, RunState::Running, 1)
+                        }
+                        (1, _) => session(1, RunState::Stopped, 3),
+                        (2, false) => session(2, RunState::Queued, 1),
+                        (2, true) => session(2, RunState::Running, 2),
+                        (id, _) => session(id, RunState::Stopped, 3),
+                    }
+                },
+            ),
+        )
+        .route(
+            "/api/sandboxes/{id}/boots",
+            get(|Path(id): Path<i64>| async move {
+                Json(serde_json::json!({
+                    "machine": 1,
+                    "current": 2,
+                    "boots": [
+                        {"sandbox": 1, "release": "0.9.1"},
+                        {"sandbox": 2, "release": "0.9.1"},
+                    ],
+                    "can_reboot": id == 2,
+                }))
+            }),
+        )
+        .route(
+            "/api/sandboxes/{id}/reboot",
+            post(move |Path(id): Path<i64>, body: Bytes| {
+                assert!(body.is_empty());
+                let attempt = reboots.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    match (id, attempt) {
+                        (1, 0) => StatusCode::BAD_GATEWAY.into_response(),
+                        (1, _) => (StatusCode::CREATED, session(2, RunState::Queued, 1))
+                            .into_response(),
+                        _ => (
+                            StatusCode::CONFLICT,
+                            Json(ApiError {
+                                message: "sandbox 9 is an earlier boot of its machine".to_owned(),
+                            }),
+                        )
+                            .into_response(),
+                    }
+                }
+            }),
+        )
+        .route(
+            "/api/sandboxes/{id}/input",
+            post(
+                move |Path(id): Path<i64>, Query(input): Query<SandboxInput>, body: Bytes| {
+                    inputs.send(id).unwrap();
+                    async move {
+                        if id == 1 {
+                            return Err(StatusCode::CONFLICT);
+                        }
+                        Ok(Json(SandboxInputState {
+                            length: input.offset + body.len() as u64,
+                        }))
+                    }
+                },
+            ),
+        )
+        .route(
+            "/api/sandboxes/{id}/output",
+            get(std::future::pending::<Vec<u8>>),
+        )
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reboot_is_retried_answers_a_new_handle_and_leaves_the_old_one_on_its_recording() {
+    use dvm_run::api::{SandboxBoot, SandboxBoots};
+    use tokio::sync::mpsc::unbounded_channel;
+
+    let reboots = Arc::new(AtomicUsize::new(0));
+    let (inputs, mut reached) = unbounded_channel();
+    let client = controller(rebooting(reboots.clone(), inputs)).await;
+    let first = client.connect_sandbox(SandboxId::new(1)).await.unwrap();
+    assert_eq!(first.state().await.unwrap(), RunState::Running);
+
+    let next = first.reboot().await.unwrap();
+    assert_eq!(reboots.load(Ordering::SeqCst), 2);
+    assert_eq!(next.id(), SandboxId::new(2));
+    assert_eq!(first.id(), SandboxId::new(1));
+
+    let boots = |can_reboot| SandboxBoots {
+        machine: SandboxId::new(1),
+        current: SandboxId::new(2),
+        boots: [1, 2]
+            .map(|id| SandboxBoot {
+                sandbox: SandboxId::new(id),
+                release: Some("0.9.1".to_owned()),
+            })
+            .into(),
+        can_reboot,
+        upgrade_to: None,
+    };
+    assert_eq!(first.boots().await.unwrap(), boots(false));
+    assert_eq!(next.boots().await.unwrap(), boots(true));
+    assert_eq!(
+        client.sandbox_boots(SandboxId::new(2)).await.unwrap(),
+        boots(true)
+    );
+
+    assert!(matches!(
+        first.write_file("/notes", b"late").await,
+        Err(Error::SandboxEnded { sandbox, state: RunState::Stopped }) if sandbox == SandboxId::new(1)
+    ));
+    assert_eq!(reached.try_recv(), Ok(1));
+    assert!(reached.try_recv().is_err());
+    let write = tokio::spawn(next.write_file("/notes", b"kept").into_future());
+    assert_eq!(reached.recv().await, Some(2));
+    write.abort();
+
+    let earlier = client.connect_sandbox(SandboxId::new(9)).await.unwrap();
+    assert!(matches!(
+        earlier.reboot().await,
+        Err(Error::Conflict { reason }) if reason == "sandbox 9 is an earlier boot of its machine"
+    ));
+    assert!(matches!(
+        client.reboot_sandbox(SandboxId::new(9)).await,
+        Err(Error::Conflict { .. })
+    ));
+    assert_eq!(reboots.load(Ordering::SeqCst), 4);
+}
+
+const OFFERED: &str = "dvm-2026-12-20-1";
+
+/// Machine 1, whose boot 1 is a running session on dvm-2026-12-05-1 that
+/// is offered an upgrade, and whose boot 2 is queued when the upgrade
+/// answers, then running. The first upgrade to the offered release is
+/// lost to a gateway, and any other release is refused. Each release asked
+/// for goes on `upgrades`.
+fn upgrading(upgrades: tokio::sync::mpsc::UnboundedSender<String>) -> Router {
+    use axum::extract::{Path, Query};
+    use axum::response::IntoResponse;
+    use dvm_run::api::SandboxUpgrade;
+
+    let session = |id: i64, state: RunState, version: u64| {
+        let Json(mut session) = sandbox(state);
+        session.id = SandboxId::new(id);
+        session.run.id = RunId::new(id);
+        session.run.version = version;
+        Json(session)
+    };
+    let accepted = Arc::new(AtomicUsize::new(0));
+    Router::new()
+        .route(
+            "/api/sandboxes/{id}",
+            get(
+                move |Path(id): Path<i64>, Query(query): Query<HashMap<String, String>>| async move {
+                    match (id, query.contains_key("newer_than")) {
+                        (1, _) => session(1, RunState::Running, 1),
+                        (_, false) => session(id, RunState::Queued, 1),
+                        (_, true) => session(id, RunState::Running, 2),
+                    }
+                },
+            ),
+        )
+        .route(
+            "/api/sandboxes/{id}/boots",
+            get(|Path(id): Path<i64>| async move {
+                let mut boots = serde_json::json!({
+                    "machine": 1,
+                    "current": 2,
+                    "boots": [
+                        {"sandbox": 1, "release": "dvm-2026-12-05-1"},
+                        {"sandbox": 2, "release": OFFERED},
+                    ],
+                    "can_reboot": id == 2,
+                });
+                if id == 1 {
+                    boots["upgrade_to"] = OFFERED.into();
+                }
+                Json(boots)
+            }),
+        )
+        .route(
+            "/api/sandboxes/{id}/upgrade",
+            post(move |Json(upgrade): Json<SandboxUpgrade>| {
+                let offered = upgrade.release == OFFERED;
+                upgrades.send(upgrade.release).unwrap();
+                let attempt = offered.then(|| accepted.fetch_add(1, Ordering::SeqCst));
+                async move {
+                    match attempt {
+                        Some(0) => StatusCode::BAD_GATEWAY.into_response(),
+                        Some(_) => (StatusCode::CREATED, session(2, RunState::Queued, 1))
+                            .into_response(),
+                        None => (
+                            StatusCode::CONFLICT,
+                            Json(ApiError {
+                                message: "dvm-2026-12-05-1 isn't offered to sandbox 1".to_owned(),
+                            }),
+                        )
+                            .into_response(),
+                    }
+                }
+            }),
+        )
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_upgrade_sends_only_the_release_named_is_retried_and_answers_its_boot() {
+    let (upgrades, mut asked) = tokio::sync::mpsc::unbounded_channel();
+    let client = controller(upgrading(upgrades)).await;
+    let first = client.connect_sandbox(SandboxId::new(1)).await.unwrap();
+    let offered = first.boots().await.unwrap().upgrade_to.unwrap();
+    assert_eq!(offered, OFFERED);
+
+    assert!(matches!(
+        first.upgrade("dvm-2026-12-05-1").await,
+        Err(Error::Conflict { reason }) if reason == "dvm-2026-12-05-1 isn't offered to sandbox 1"
+    ));
+    let next = first.upgrade(&offered).await.unwrap();
+    assert_eq!(
+        (first.id(), next.id()),
+        (SandboxId::new(1), SandboxId::new(2))
+    );
+    for release in ["dvm-2026-12-05-1", OFFERED, OFFERED] {
+        assert_eq!(asked.try_recv().unwrap(), release);
+    }
+    assert!(asked.try_recv().is_err());
+
+    let boots = next.boots().await.unwrap();
+    assert_eq!((boots.current, boots.upgrade_to), (next.id(), None));
+    let again = client.upgrade_sandbox(first.id(), OFFERED).await.unwrap();
+    assert_eq!(again.id, next.id());
+    assert_eq!(asked.try_recv().unwrap(), OFFERED);
+}
+
+#[tokio::test]
+async fn a_controller_without_upgrades_refuses_one_and_reboots_nothing() {
+    let rebooted = Arc::new(AtomicUsize::new(0));
+    let reboots = rebooted.clone();
+    let client = controller(
+        Router::new()
+            .route(
+                "/api/sandboxes/1",
+                get(|| async { sandbox(RunState::Running) }),
+            )
+            .route(
+                "/api/sandboxes/1/reboot",
+                post(move || async move {
+                    reboots.fetch_add(1, Ordering::SeqCst);
+                    StatusCode::CREATED
+                }),
+            ),
+    )
+    .await;
+    let first = client.connect_sandbox(SandboxId::new(1)).await.unwrap();
+    assert!(matches!(
+        first.upgrade(OFFERED).await,
+        Err(Error::NotFound { .. })
+    ));
+    assert!(matches!(
+        client.upgrade_sandbox(first.id(), OFFERED).await,
+        Err(Error::NotFound { .. })
+    ));
+    assert_eq!(rebooted.load(Ordering::SeqCst), 0);
+}
+
 #[tokio::test(start_paused = true)]
 async fn idempotent_calls_retry_transient_transport_body_and_gateway_errors() {
     use axum::body::Body;

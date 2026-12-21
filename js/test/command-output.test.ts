@@ -83,3 +83,30 @@ test("cancellation stops a page between writes and partial or missing frames fai
   const missing = new CommandOutput(page(new Uint8Array()), 8, 5, () => assert.fail());
   await assert.rejects(missing.through({ from: 0, to: 20 }), /Missing/);
 });
+
+test("a terminal resumes at a frame boundary and follows new answers once", async () => {
+  const start = 100_000;
+  const bytes = Buffer.concat([other, first, last]);
+  const offsets: number[] = [];
+  const seen: number[] = [];
+  const client = {
+    async sandboxOutputAfter(_id: number, at: number) {
+      offsets.push(at);
+      return { stdout: bytes.subarray(at - start), stderr: new Uint8Array() };
+    },
+  };
+  const open = () => new CommandOutput(client, 8, 5, (data) => { seen.push(...data); });
+  const answers = { from: 0, to: start + other.length + first.length };
+  const output = open();
+  await output.resume({ answers, recent_from: start });
+  await output.through(answers);
+  await output.through({ from: 0, to: start + bytes.length });
+  assert.deepEqual(offsets, [start, answers.to]);
+  assert.deepEqual(seen, [0, 255, 1, 12]);
+
+  const older = open();
+  await older.resume({ answers });
+  assert.equal(offsets.length, 2);
+  await older.through({ from: 0, to: start + bytes.length });
+  assert.deepEqual(offsets, [start, answers.to, answers.to]);
+});

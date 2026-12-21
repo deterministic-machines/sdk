@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use dvm_api::{
     BranchMany, BranchSandbox, BranchedFrom, EnvironmentVariable, Evaluation, Run, RunAction,
-    RunOutput, RunState, SandboxDraft, SandboxHistory, SandboxId, SandboxNetwork, SandboxSpec,
-    SeekTarget,
+    RunOutput, RunState, SandboxBoots, SandboxDraft, SandboxHistory, SandboxId, SandboxNetwork,
+    SandboxSpec, SeekTarget,
 };
 
 use crate::command::{CommandLine, RunBuilder, StartBuilder, WriteFileBuilder, no_commands};
@@ -261,6 +261,35 @@ impl Sandbox {
     /// The tree of branches it is in.
     pub async fn history(&self) -> Result<SandboxHistory> {
         self.calls.client.sandbox_history(self.calls.id).await
+    }
+
+    /// The boots of the machine this recording belongs to, and the newer
+    /// release it can upgrade to, `upgrade_to`, when one is offered.
+    pub async fn boots(&self) -> Result<SandboxBoots> {
+        self.calls.client.sandbox_boots(self.calls.id).await
+    }
+
+    /// Reboot the running session from its saved files on the same release.
+    /// Return a new handle once the next boot is live. The previous handle
+    /// stays on its original recording and can no longer write to it.
+    /// Once accepted, a reboot continues even if the caller stops waiting.
+    pub async fn reboot(&self) -> Result<Sandbox> {
+        let next = self.calls.client.reboot_sandbox(self.calls.id).await?;
+        self.next_boot(next).await
+    }
+
+    /// Reboot onto `release`, the newer release [`Sandbox::boots`] offers as
+    /// `upgrade_to`, as [`Sandbox::reboot`] does. dvm.run never picks one.
+    pub async fn upgrade(&self, release: &str) -> Result<Sandbox> {
+        let client = &self.calls.client;
+        let next = client.upgrade_sandbox(self.calls.id, release).await?;
+        self.next_boot(next).await
+    }
+
+    async fn next_boot(&self, accepted: dvm_api::Sandbox) -> Result<Sandbox> {
+        let calls = SandboxCalls::new(self.calls.client.clone(), accepted.id);
+        let live = calls.wait_until_live(accepted).await?;
+        Ok(Self::new(calls, live, None))
     }
 
     /// Its run, with `evaluation` as its owner's verdict on its task in

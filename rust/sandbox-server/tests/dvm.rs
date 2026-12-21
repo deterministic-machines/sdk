@@ -1,5 +1,6 @@
 mod support;
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -230,4 +231,112 @@ fn a_compose_command_runs_as_its_services_user() {
             );
         }
     });
+}
+
+/// Its stdin's EOF ends a rebootable server after its commands, with the
+/// grace measured in the guest's time, the same way on replay.
+#[test]
+#[ignore = "needs KVM, DVM and SANDBOX_SERVER"]
+fn a_rebootable_session_ends_at_eof_and_replays_identical_answers() {
+    record_and_replay(
+        |command, server| {
+            command
+                .arg("--volume")
+                .arg(format!("{}:/.dvm:ro", server.parent().unwrap().display()))
+                .args(["--entrypoint", "/.dvm/sandbox-server", "alpine:3.20"])
+                .args(["--rebootable", "--grace-ms", "100"]);
+        },
+        |server| {
+            for (id, script) in [
+                (
+                    1,
+                    "trap 'echo bye; exit 3' TERM; echo ready; read -r unused",
+                ),
+                (2, "trap '' TERM; echo ready; exec cat"),
+            ] {
+                server.send(json!({"id":id,"run":{"script":script,"stdin":true}}));
+                let mut answers = Vec::new();
+                while output(&answers, "stdout") != b"ready\n" {
+                    let answer = server.next();
+                    assert_eq!(answer["id"], id, "{answer}");
+                    answers.push(answer);
+                }
+            }
+            let (status, answers) = server.finish_answers();
+            assert!(status.success(), "{}", server.diagnostics());
+            let of = |id: u64| {
+                answers
+                    .iter()
+                    .filter(|answer| answer["id"] == id)
+                    .cloned()
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(output(&of(1), "stdout"), b"bye\n");
+            assert_eq!(of(1).last().unwrap()["exited"]["code"], 3);
+            assert_eq!(of(2).last().unwrap()["exited"]["code"], 137);
+        },
+    );
+}
+
+/// The image's hook makes the login's account, which a request that names
+/// no user acts as: its commands, and the files it reads and writes.
+#[test]
+#[ignore = "needs KVM, DVM and SANDBOX_SERVER"]
+fn the_images_account_for_a_login_is_the_default_user() {
+    record_and_replay(
+        |command, server| {
+            let hooks = server.with_file_name("sbin");
+            std::fs::create_dir(&hooks).unwrap();
+            let hook = hooks.join("dvm-account");
+            std::fs::write(
+                &hook,
+                "#!/bin/sh\nadduser -D -u 1000 \"$1\" && echo \"$1\"\n",
+            )
+            .unwrap();
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+            command
+                .arg("--volume")
+                .arg(format!("{}:/.dvm:ro", server.parent().unwrap().display()))
+                .arg("--volume")
+                .arg(format!("{}:/usr/local/sbin:ro", hooks.display()))
+                .args(["--entrypoint", "/.dvm/sandbox-server", "alpine:3.20"])
+                .args(["--account", "octocat"]);
+        },
+        |server| {
+            let show = "printf '%s %s %s %s' \"$(id -un)\" \"$(id -u)\" \"$HOME\" \"$PWD\"";
+            for (id, user, expected) in [
+                (1, None, "octocat 1000 /home/octocat /home/octocat"),
+                (2, Some("root"), "root 0 /root /home/octocat"),
+            ] {
+                let mut run = json!({"argv":["/bin/sh","-c",show]});
+                if let Some(user) = user {
+                    run["user"] = json!(user);
+                }
+                server.send(json!({"id":id,"run":run}));
+                let answers = server.through_exit(id);
+                ordered(&answers, 0);
+                assert_eq!(output(&answers, "stdout"), expected.as_bytes());
+            }
+            server.send_bytes(
+                json!({"id":3,"write":{"path":"/home/octocat/note","last":true}}),
+                b"mine",
+            );
+            assert_eq!(server.next(), json!({"id":3,"written":true}));
+            server.send_bytes(
+                json!({"id":4,"write":{"path":"/root/note","last":true}}),
+                b"root's",
+            );
+            let refused = server.next();
+            assert_eq!(refused["id"], 4);
+            assert!(
+                refused["error"].as_str().unwrap().contains("os error 13"),
+                "{refused}"
+            );
+            let owner = "stat -c '%U:%G' /home/octocat/note; test ! -e /root/note";
+            server.send(json!({"id":5,"run":{"argv":["/bin/sh","-c",owner],"user":"root"}}));
+            let answers = server.through_exit(5);
+            ordered(&answers, 0);
+            assert_eq!(output(&answers, "stdout"), b"octocat:octocat\n");
+        },
+    );
 }

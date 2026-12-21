@@ -48,6 +48,13 @@ export class Client {
   createApiKey = (name: string): Promise<api.CreatedApiKey> =>
     call(this.#core.create_api_key(JSON.stringify([name])));
   revokeApiKey = (id: number): Promise<void> => call(this.#core.revoke_api_key(JSON.stringify([id])));
+  sshAccess = (): Promise<api.SshAccess> => call(this.#core.ssh_access("[]"));
+  githubSshKeys = (): Promise<api.GitHubSshKeys> => call(this.#core.github_ssh_keys("[]"));
+  importGithubSshKeys = (fingerprints: readonly string[]): Promise<api.SshKey[]> =>
+    call(this.#core.import_github_ssh_keys(JSON.stringify([fingerprints])));
+  addSshKey = (label: string, publicKey: string): Promise<api.SshKey> =>
+    call(this.#core.add_ssh_key(JSON.stringify([label, publicKey])));
+  removeSshKey = (id: number): Promise<void> => call(this.#core.remove_ssh_key(JSON.stringify([id])));
   cliLogin = (token: string): Promise<api.CliLogin> => call(this.#core.cli_login(JSON.stringify([token])));
   approveCliLogin = (token: string): Promise<void> =>
     call(this.#core.approve_cli_login(JSON.stringify([token])));
@@ -66,6 +73,23 @@ export class Client {
     call(this.#core.branch_many(JSON.stringify([id, request])));
   sandboxHistory = (id: number): Promise<api.SandboxHistory> =>
     call(this.#core.sandbox_history(JSON.stringify([id])));
+  /** The boots of the machine the recording `id` belongs to, and the newer
+   * release `id` can upgrade to, `upgrade_to`, when one is offered. */
+  sandboxBoots = (id: number): Promise<api.SandboxBoots> =>
+    call(this.#core.sandbox_boots(JSON.stringify([id])));
+  /** Reboots the running session `id`: the machine's next boot, from the
+   * files it saved, on the same release; it may still be queued. dvm.run takes one
+   * reboot of a recording at most, so a retry answers with that boot or a
+   * conflict, never a second one. */
+  rebootSandbox = (id: number): Promise<api.Sandbox> =>
+    call(this.#core.reboot_sandbox(JSON.stringify([id])));
+  /** Reboots the running session `id` onto `release`, the newer release its
+   * boots offer as `upgrade_to`. Answers once dvm.run accepts, which can
+   * take a while as the runner fetches the release. The same request again
+   * answers with the same boot. Another release, or a reboot, is a
+   * conflict. */
+  upgradeSandbox = (id: number, release: string): Promise<api.Sandbox> =>
+    call(this.#core.upgrade_sandbox(JSON.stringify([id, release])));
   deleteSandbox = (id: number): Promise<void> => call(this.#core.delete_sandbox(JSON.stringify([id])));
   setNetwork = (id: number, network: api.SandboxNetwork): Promise<api.Sandbox> =>
     call(this.#core.set_network(JSON.stringify([id, network])));
@@ -85,6 +109,9 @@ export class Client {
     );
     return { stdout, stderr };
   }
+  /** All calls in input order, including those still running. */
+  sandboxCalls = (id: number): Promise<api.SandboxCall[]> =>
+    call(this.#core.sandbox_calls(JSON.stringify([id])));
   callOutput = (id: number, callId: number): Promise<api.CallOutput> =>
     call(this.#core.call_output(JSON.stringify([id, callId])));
 

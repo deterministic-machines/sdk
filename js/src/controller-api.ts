@@ -258,6 +258,13 @@ export type FormCheck = { "kind": "valid", draft: SandboxDraft, command_line: st
  */
 export type FormField = "name" | "image" | "entrypoint" | "command" | "environment" | "cpus" | "memory" | "seed" | "network";
 
+export type GitHubSshKey = { label: string, fingerprint: string, };
+
+/**
+ * The signed-in GitHub account's public authentication keys, before import.
+ */
+export type GitHubSshKeys = { login: string, keys: Array<GitHubSshKey>, unsupported: number, };
+
 /**
  * A sandbox of a [`SandboxHistory`]. Without a run, it's an ancestor that
  * can't be selected. Where it was branched from, the point that was asked
@@ -274,6 +281,11 @@ export type HistoryNode = { id: SandboxId, run: Run | null, branched_from: Branc
  * spaces, and no leading `-` that `dvm-vmm run` would take for an option.
  */
 export type ImageReference = string;
+
+/**
+ * Import only these fingerprints, provided GitHub still lists them.
+ */
+export type ImportGitHubSshKeys = { fingerprints: Array<string>, };
 
 export type InputMark = { at_us: number, stdin: number, };
 
@@ -345,6 +357,12 @@ export type NativeFrame = { address: string, module?: StackModule, function?: st
  */
 export type NewApiKey = { name: string, };
 
+/**
+ * A key to add: `POST /api/ssh-keys`, its `public_key` one line of
+ * `authorized_keys` with no options, such as `~/.ssh/id_ed25519.pub`.
+ */
+export type NewSshKey = { label: string, public_key: string, };
+
 export type OutputMark = { at_us: number, stdout: number, stderr: number, };
 
 export type OutputSpan = { from: number, to: number, };
@@ -411,7 +429,31 @@ export type Sandbox = { id: SandboxId, owner: string | null, spec: SandboxSpec, 
 
 export type SandboxAnswer = { id?: number | null, } & ({ "started": SandboxStarted } | { "stdout": boolean } | { "stderr": boolean } | { "exited": SandboxExited } | { "written": boolean } | { "data": boolean } | { "end": boolean } | { "error": string } | { "aborted": string });
 
-export type SandboxCall = { id: number, service?: string | null, request: CallRequest, input_offset: number, requested_at: Timestamp, started_at: Timestamp | null, ended_at: Timestamp | null, outcome: CallOutcome | null, sent_bytes: number, stdout_bytes: number, stderr_bytes: number, answers: OutputSpan | null, revision: number, };
+/**
+ * One boot of a [`SandboxBoots`]: its recording, and the DVM release
+ * that recorded it, when known. Its run says how it went.
+ */
+export type SandboxBoot = { sandbox: SandboxId, release: string | null, };
+
+/**
+ * `GET /api/sandboxes/{id}/boots`: the machine a recording belongs to.
+ * A machine is the chain of boots from its first recording, `machine`;
+ * each reboot or upgrade adds one, and a branch starts a machine of its
+ * own. The `boots` still available run oldest first and include `id`.
+ * `current` is the latest one admitted, which may be queued or have
+ * ended. A reboot of `id` is possible only if `can_reboot`: never for an
+ * earlier boot, nor for one whose release or files can't boot again.
+ * `upgrade_to` is the newer release an upgrade of `id` must name, missing
+ * when there is none to offer it.
+ */
+export type SandboxBoots = { machine: SandboxId, current: SandboxId, boots: Array<SandboxBoot>, can_reboot: boolean, upgrade_to?: string, };
+
+export type SandboxCall = { id: number, service?: string | null, request: CallRequest, input_offset: number, requested_at: Timestamp, started_at: Timestamp | null, ended_at: Timestamp | null, outcome: CallOutcome | null, sent_bytes: number, stdout_bytes: number, stderr_bytes: number, answers: OutputSpan | null,
+/**
+ * Frame boundary within `answers` from which a terminal can resume
+ * without fetching the entire command. Absent on older recordings.
+ */
+recent_from?: number, revision: number, };
 
 /**
  * A prebuilt Compose project, without host paths or build instructions.
@@ -514,6 +556,12 @@ export type SandboxStdin = { close?: boolean, };
 
 export type SandboxTimeline = { length_us: number, bucket_us: number, threads: Array<ThreadLane>, left_out: LeftOutThreads, output: Array<OutputMark>, input: Array<InputMark>, execs: Array<ExecEvent>, log_bytes?: number, log_parts?: LogParts, cores?: CoreTimeline, desktop_presses?: Array<DesktopPress>, };
 
+/**
+ * `POST /api/sandboxes/{id}/upgrade`: reboot `id` on `release`, which
+ * must be the release its [`SandboxBoots`] offers as `upgrade_to`.
+ */
+export type SandboxUpgrade = { release: string, };
+
 export type SandboxWrite = { path: string, mode?: number | null, last?: boolean, };
 
 export type SandboxesPage = { sandboxes: Array<Sandbox>, older: boolean, };
@@ -521,6 +569,29 @@ export type SandboxesPage = { sandboxes: Array<Sandbox>, older: boolean, };
 export type SeekSandbox = { target: SeekTarget, watch_points?: WatchPoints, };
 
 export type SeekTarget = { "kind": "end" } | { "kind": "at_ns", ns: number, } | { "kind": "event", thread: number, event: number, };
+
+/**
+ * `GET /api/ssh-keys`: the user's keys, newest first, and the endpoint,
+ * `None` while this deployment serves no SSH.
+ */
+export type SshAccess = { endpoint: SshEndpoint | null, keys: Array<SshKey>, };
+
+/**
+ * Where SSH reaches a running computer, and its host key's fingerprint.
+ */
+export type SshEndpoint = { host: string, port: number, fingerprint: string, };
+
+/**
+ * One of a user's SSH public keys, which open a shell on their running
+ * computers. The controller keeps its fingerprint and label, never the
+ * private key.
+ */
+export type SshKey = { id: number, label: string,
+/**
+ * `SHA256:` and the key's unpadded base64 digest, as `ssh-keygen -l`
+ * prints it.
+ */
+fingerprint: string, };
 
 export type StackFrame = { "native": NativeFrame } | { "python": PythonFrame };
 

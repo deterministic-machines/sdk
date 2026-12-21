@@ -193,6 +193,53 @@ is set at the switch. Refuses with `409` and a reason a sandbox that hasn't
 ended, can't be replayed, or was recorded by a dvm release that can't
 branch.
 
+### `GET /sandboxes/{id}/boots`
+
+Returns the machine the recording `id` belongs to. A machine is the chain
+of boots that starts at its first recording; each reboot adds one, and a
+branch starts a machine of its own.
+
+| Field | Meaning |
+| --- | --- |
+| `machine` | the first recording of the machine, which never changes |
+| `current` | its latest boot, which may be queued or have ended |
+| `boots` | `[{"sandbox", "release"}]`, the boots still available, oldest first, `id` among them; `release` is the dvm release that recorded one, or `null` |
+| `can_reboot` | whether `id` can be rebooted: never an earlier boot, nor one whose release or files can't boot again |
+| `upgrade_to` | the newer dvm release `id` can upgrade to, missing if none is offered |
+
+Each boot's own run, and its own branches, are read as for any other
+sandbox. Old links, input, replays and branches stay on the recording they
+name.
+
+### `POST /sandboxes/{id}/reboot`
+
+With no body, reboots the running session `id`: shuts it down, saves its
+persistent files, and boots them on the same dvm release as the machine's
+next boot, which launches only once `id` has exited. Returns the next
+boot's sandbox at once, as `POST /sandboxes/{id}/branch` does; it may still be
+`queued`. Input sent to `id` after the reboot is refused, never passed to
+the new boot. dvm.run accepts one reboot of a recording at most: a repeated
+or concurrent request returns that same boot or a `409`. Refuses with `409`
+and a reason a recording that isn't a running session, isn't the
+machine's current boot, or can't boot again; nothing is stopped then.
+
+### `POST /sandboxes/{id}/upgrade`
+
+Send `{"release": "dvm-YYYY-MM-DD-N"}` with the release that
+`GET /sandboxes/{id}/boots` offers as `upgrade_to`. Reboots `id` onto that
+release as `POST /sandboxes/{id}/reboot` does. Returns the next boot's
+sandbox once dvm.run accepts the upgrade, which can take a while as the
+runner fetches the release. The new boot may still be `queued`.
+
+The machine keeps its ID and saved files. Each recording keeps the release
+that recorded it. Later reboots stay on the new release.
+
+Repeat the same request to get the same boot. Changing the release or
+switching to reboot returns `409`. A malformed release returns `400`. A
+release not offered to `id`, or a recording that can't reboot, returns
+`409` and nothing stops. A dvm.run from before upgrades returns `404` and
+reboots nothing.
+
 ## Login
 
 `dvm login` calls these endpoints without an API key:

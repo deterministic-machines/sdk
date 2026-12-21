@@ -77,6 +77,26 @@ impl Controller {
         self.json(Method::DELETE, &format!("/keys/{id}"), &[], None::<&()>)
             .await
     }
+    pub async fn ssh_access(&self) -> Result<SshAccess> {
+        self.get("/ssh-keys").await
+    }
+    pub async fn github_ssh_keys(&self) -> Result<GitHubSshKeys> {
+        self.get("/ssh-keys/github").await
+    }
+    /// Returns only newly added keys. Existing keys keep their labels.
+    pub async fn import_github_ssh_keys(&self, fingerprints: Vec<String>) -> Result<Vec<SshKey>> {
+        let selected = ImportGitHubSshKeys { fingerprints };
+        self.json(Method::POST, "/ssh-keys/github", &[], Some(&selected))
+            .await
+    }
+    pub async fn add_ssh_key(&self, label: String, public_key: String) -> Result<SshKey> {
+        let key = NewSshKey { label, public_key };
+        self.json(Method::POST, "/ssh-keys", &[], Some(&key)).await
+    }
+    pub async fn remove_ssh_key(&self, id: i64) -> Result<()> {
+        self.json(Method::DELETE, &format!("/ssh-keys/{id}"), &[], None::<&()>)
+            .await
+    }
     pub async fn cli_login(&self, token: &str) -> Result<CliLogin> {
         self.get(&login_path(token)?).await
     }
@@ -153,6 +173,41 @@ impl Controller {
     pub async fn sandbox_history(&self, id: SandboxId) -> Result<SandboxHistory> {
         self.get(&format!("/sandboxes/{id}/history")).await
     }
+    /// The boots of the machine the recording `id` belongs to, and the
+    /// newer release `id` can upgrade to, `upgrade_to`, when one is offered.
+    pub async fn sandbox_boots(&self, id: SandboxId) -> Result<SandboxBoots> {
+        self.get(&format!("/sandboxes/{id}/boots")).await
+    }
+    /// Reboots the running session `id`: the machine's next boot, from the
+    /// files it saved, on the same release; it may still be queued. dvm.run takes
+    /// one reboot of a recording at most, so a retry is safe: it answers
+    /// with that boot or a conflict, never a second one.
+    pub async fn reboot_sandbox(&self, id: SandboxId) -> Result<Sandbox> {
+        self.json_idempotent(
+            Method::POST,
+            &format!("/sandboxes/{id}/reboot"),
+            &[],
+            None::<&()>,
+        )
+        .await
+    }
+    /// Reboots the running session `id` onto `release`, the newer release
+    /// its boots offer as `upgrade_to`. Answers once dvm.run accepts, which
+    /// can take a while as the runner fetches the release. The same request
+    /// again answers with the same boot. Another release, or a reboot, is a
+    /// conflict.
+    pub async fn upgrade_sandbox(&self, id: SandboxId, release: &str) -> Result<Sandbox> {
+        let upgrade = SandboxUpgrade {
+            release: release.to_owned(),
+        };
+        self.json_idempotent(
+            Method::POST,
+            &format!("/sandboxes/{id}/upgrade"),
+            &[],
+            Some(&upgrade),
+        )
+        .await
+    }
     pub async fn delete_sandbox(&self, id: SandboxId) -> Result<()> {
         self.json(
             Method::DELETE,
@@ -209,6 +264,10 @@ impl Controller {
     ) -> Result<OutputAfter> {
         self.output_after(&format!("/sandboxes/{id}/output"), offset, stderr_offset)
             .await
+    }
+    /// A snapshot of all calls in input order, including those still running.
+    pub async fn sandbox_calls(&self, id: SandboxId) -> Result<Vec<SandboxCall>> {
+        self.get(&format!("/sandboxes/{id}/calls")).await
     }
     pub async fn call_output(&self, id: SandboxId, call: u64) -> Result<CallOutput> {
         self.get(&format!("/sandboxes/{id}/calls/{call}/output"))
