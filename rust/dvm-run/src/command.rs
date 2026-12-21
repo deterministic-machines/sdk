@@ -120,7 +120,8 @@ impl StartBuilder {
     }
     /// As `docker exec --user`: a name or uid, optionally `:group` or `:gid`.
     /// Omitted, the command runs as a Compose service's user, as
-    /// `docker exec` takes it, and otherwise as root.
+    /// `docker exec` takes it, or as the account the image made for the
+    /// sandbox's owner, and otherwise as root.
     pub fn user(mut self, user: impl Into<String>) -> Self {
         self.run.user = Some(user.into());
         self

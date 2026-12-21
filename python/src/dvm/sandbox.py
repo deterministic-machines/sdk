@@ -76,7 +76,8 @@ class _Commands:
         stdin bytes are sent then closed; otherwise the handle owns stdin.
         A user, as `docker exec --user` names one ("name", "uid", "name:group"),
         runs it as that user; omitted, it runs as a Compose service's user, as
-        `docker exec` takes it, and otherwise as root.
+        `docker exec` takes it, or as the account the image made for the
+        sandbox's owner, and otherwise as root.
         """
         run = {"script": command} if isinstance(command, str) else {"argv": command}
         run.update(env=dict(env or {}), cwd=cwd, stdin=True, user=user)

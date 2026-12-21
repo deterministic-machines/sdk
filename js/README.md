@@ -40,8 +40,9 @@ dvm exec 123 --user user -- sh -c 'echo "$HOME"'
 the image and works without a desktop, SSH server or guest network.
 `exec` passes the arguments after `--` directly to the program with stdin
 closed, streams stdout and stderr separately and returns the exit code.
-Both run as root by default in a single-image session. Terminal input is
-recorded even when the shell hides it. Keep secrets out of the recording.
+Both run as root by default in a single-image session, or as the account
+its image makes for the sandbox's owner, if it makes one. Terminal input
+is recorded even when the shell hides it. Keep secrets out of the recording.
 
 ## Running commands
 

@@ -48,6 +48,9 @@ fn its_own_arguments_are_checked() {
         &["--rebootable", "--grace-ms", "soon"],
         &["--rebootable", "--grace-ms", "1", "extra"],
         &["--rebootable", "--channel"],
+        &["--account"],
+        &["--account", "octocat", "--rebootable"],
+        &["--rebootable", "--grace-ms", "1", "--account"],
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_sandbox-server"))
             .args(args)

@@ -43,9 +43,10 @@ set `DVM_API_KEY`.
 A sandbox captures its execution from start to end so you can seek back
 and inspect its state later. With no command or entrypoint it runs the
 sandbox server and takes commands; the image's own command does not run.
-Commands run as root, in the image's environment and working directory,
-with any environment you supply; a command's `user` runs it as another of
-the image's users. With a command or entrypoint it is one run of that
+Commands run as root, or as the account the image makes for the
+sandbox's owner if it makes one, in the image's environment and working
+directory, with any environment you supply; a command's `user` runs it as
+another of the image's users. With a command or entrypoint it is one run of that
 program, and the new command and file methods fail locally without sending
 a request.
 

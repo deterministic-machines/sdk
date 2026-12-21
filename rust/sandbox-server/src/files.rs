@@ -6,11 +6,14 @@ use std::os::unix::fs::OpenOptionsExt;
 
 use dvm_api::{SandboxAnswerKind, SandboxWrite};
 
+use crate::command_user::CommandUser;
 use crate::transport::Answers;
 
 pub struct Files {
     writes: BTreeMap<u64, FileWrite>,
     reads: BTreeMap<u64, File>,
+    /// Whom a transfer opens its file as, if not the server's own user.
+    owner: Option<String>,
 }
 
 struct FileWrite {
@@ -19,10 +22,11 @@ struct FileWrite {
 }
 
 impl Files {
-    pub fn new() -> Self {
+    pub fn new(owner: Option<String>) -> Self {
         Self {
             writes: BTreeMap::new(),
             reads: BTreeMap::new(),
+            owner,
         }
     }
 
@@ -50,14 +54,16 @@ impl Files {
                 ));
             }
             None => FileWrite {
-                file: OpenOptions::new()
-                    .write(true)
-                    .create(true)
-                    .truncate(true)
-                    .mode(piece.mode.unwrap_or(0o644))
-                    // A FIFO path must not block the request loop while opening.
-                    .custom_flags(libc::O_NONBLOCK)
-                    .open(&piece.path)?,
+                file: self.open(|| {
+                    OpenOptions::new()
+                        .write(true)
+                        .create(true)
+                        .truncate(true)
+                        .mode(piece.mode.unwrap_or(0o644))
+                        // A FIFO path must not block the request loop while opening.
+                        .custom_flags(libc::O_NONBLOCK)
+                        .open(&piece.path)
+                })?,
                 path: piece.path,
             },
         };
@@ -71,15 +77,26 @@ impl Files {
     }
 
     pub fn read(&mut self, id: u64, path: &str) -> io::Result<()> {
-        require_regular_file(std::fs::metadata(path)?.file_type())?;
-        // The path may become a FIFO between stat and open.
-        let file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(path)?;
+        let file = self.open(|| {
+            require_regular_file(std::fs::metadata(path)?.file_type())?;
+            // The path may become a FIFO between stat and open.
+            OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(path)
+        })?;
         require_regular_file(file.metadata()?.file_type())?;
         self.reads.insert(id, file);
         Ok(())
+    }
+
+    fn open(&self, open: impl FnOnce() -> io::Result<File>) -> io::Result<File> {
+        match &self.owner {
+            None => open(),
+            Some(owner) => CommandUser::of_image(owner)
+                .map_err(io::Error::other)?
+                .acting(open),
+        }
     }
 
     pub fn advance_reads(&mut self, answers: &mut Answers) -> bool {
