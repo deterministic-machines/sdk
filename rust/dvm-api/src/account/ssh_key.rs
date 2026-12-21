@@ -24,6 +24,32 @@ pub struct NewSshKey {
     pub public_key: String,
 }
 
+/// The signed-in GitHub account's public authentication keys, before import.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+pub struct GitHubSshKeys {
+    pub login: String,
+    pub keys: Vec<GitHubSshKey>,
+    pub unsupported: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+pub struct GitHubSshKey {
+    pub label: String,
+    pub fingerprint: String,
+}
+
+/// Import only these fingerprints, provided GitHub still lists them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+pub struct ImportGitHubSshKeys {
+    pub fingerprints: Vec<String>,
+}
+
 /// Where SSH reaches a running computer, and its host key's fingerprint.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]

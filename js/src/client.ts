@@ -49,6 +49,9 @@ export class Client {
     call(this.#core.create_api_key(JSON.stringify([name])));
   revokeApiKey = (id: number): Promise<void> => call(this.#core.revoke_api_key(JSON.stringify([id])));
   sshAccess = (): Promise<api.SshAccess> => call(this.#core.ssh_access("[]"));
+  githubSshKeys = (): Promise<api.GitHubSshKeys> => call(this.#core.github_ssh_keys("[]"));
+  importGithubSshKeys = (fingerprints: readonly string[]): Promise<api.SshKey[]> =>
+    call(this.#core.import_github_ssh_keys(JSON.stringify([fingerprints])));
   addSshKey = (label: string, publicKey: string): Promise<api.SshKey> =>
     call(this.#core.add_ssh_key(JSON.stringify([label, publicKey])));
   removeSshKey = (id: number): Promise<void> => call(this.#core.remove_ssh_key(JSON.stringify([id])));

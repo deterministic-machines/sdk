@@ -109,8 +109,10 @@ release. Later reboots stay on it.
 If the dashboard shows **SSH** on a running computer, you can use your SSH
 client without installing the dvm CLI or creating an API key.
 
-1. Open **Account → SSH keys**. Add a label and the contents of a public key
-   file such as `~/.ssh/id_ed25519.pub`. Keep the private key on your device.
+1. Open **Account → SSH keys**. Choose **Import from GitHub**, review the
+   fingerprints, and import the keys you want to use. You can also choose
+   **Add key** and paste the contents of a public key file such as
+   `~/.ssh/id_ed25519.pub`. Keep the private key on your device.
 2. Choose **SSH** on the computer and copy the command into your terminal.
    The username identifies the computer. Use the exact host and port shown.
 3. On first connection, compare the host key fingerprint with the one in the
@@ -158,7 +160,8 @@ Local and dynamic forwarding can reach only `127.0.0.1`, `::1` and
 The recording includes terminal input, even hidden passwords, plus file
 contents and forwarded traffic. Keep secrets out of the session. Removing
 a key from **SSH keys** closes its sessions and prevents new connections
-with that key.
+with that key. GitHub imports are a one-time copy. If you remove a key on
+GitHub, remove it from **SSH keys** here too.
 </Aside>
 
 

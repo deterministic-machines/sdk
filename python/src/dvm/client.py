@@ -47,6 +47,12 @@ class AsyncClient:
     async def ssh_access(self):
         return await _call(self._client.ssh_access)
 
+    async def github_ssh_keys(self):
+        return await _call(self._client.github_ssh_keys)
+
+    async def import_github_ssh_keys(self, fingerprints: list[str]):
+        return await _call(self._client.import_github_ssh_keys, fingerprints)
+
     async def add_ssh_key(self, label: str, public_key: str):
         return await _call(self._client.add_ssh_key, label, public_key)
 

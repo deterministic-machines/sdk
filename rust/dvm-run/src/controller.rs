@@ -80,6 +80,15 @@ impl Controller {
     pub async fn ssh_access(&self) -> Result<SshAccess> {
         self.get("/ssh-keys").await
     }
+    pub async fn github_ssh_keys(&self) -> Result<GitHubSshKeys> {
+        self.get("/ssh-keys/github").await
+    }
+    /// Returns only newly added keys. Existing keys keep their labels.
+    pub async fn import_github_ssh_keys(&self, fingerprints: Vec<String>) -> Result<Vec<SshKey>> {
+        let selected = ImportGitHubSshKeys { fingerprints };
+        self.json(Method::POST, "/ssh-keys/github", &[], Some(&selected))
+            .await
+    }
     pub async fn add_ssh_key(&self, label: String, public_key: String) -> Result<SshKey> {
         let key = NewSshKey { label, public_key };
         self.json(Method::POST, "/ssh-keys", &[], Some(&key)).await

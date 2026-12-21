@@ -258,6 +258,13 @@ export type FormCheck = { "kind": "valid", draft: SandboxDraft, command_line: st
  */
 export type FormField = "name" | "image" | "entrypoint" | "command" | "environment" | "cpus" | "memory" | "seed" | "network";
 
+export type GitHubSshKey = { label: string, fingerprint: string, };
+
+/**
+ * The signed-in GitHub account's public authentication keys, before import.
+ */
+export type GitHubSshKeys = { login: string, keys: Array<GitHubSshKey>, unsupported: number, };
+
 /**
  * A sandbox of a [`SandboxHistory`]. Without a run, it's an ancestor that
  * can't be selected. Where it was branched from, the point that was asked
@@ -274,6 +281,11 @@ export type HistoryNode = { id: SandboxId, run: Run | null, branched_from: Branc
  * spaces, and no leading `-` that `dvm-vmm run` would take for an option.
  */
 export type ImageReference = string;
+
+/**
+ * Import only these fingerprints, provided GitHub still lists them.
+ */
+export type ImportGitHubSshKeys = { fingerprints: Array<string>, };
 
 export type InputMark = { at_us: number, stdin: number, };
 

@@ -147,6 +147,8 @@ expose! { Client(sdk::Client) as c {
     create_api_key(name:String) => json(c.create_api_key(name).await?),
     revoke_api_key(id:i64) => json(c.revoke_api_key(id).await?),
     ssh_access() => json(c.ssh_access().await?),
+    github_ssh_keys() => json(c.github_ssh_keys().await?),
+    import_github_ssh_keys(fingerprints:Vec<String>) => json(c.import_github_ssh_keys(fingerprints).await?),
     add_ssh_key(label:String,public_key:String) => json(c.add_ssh_key(label,public_key).await?),
     remove_ssh_key(id:i64) => json(c.remove_ssh_key(id).await?),
     cli_login(token:String) => json(c.cli_login(&token).await?),

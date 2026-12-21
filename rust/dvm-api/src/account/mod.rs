@@ -12,6 +12,8 @@ pub use billing::{Billing, BillingRedirect, Subscription, SubscriptionStatus};
 pub use cli_login::{CliLogin, CollectCliLogin, NewCliLogin, StartedCliLogin};
 pub use credit::{Account, UserCredit};
 pub use plan::{Plan, PlanName};
-pub use ssh_key::{NewSshKey, SshAccess, SshEndpoint, SshKey};
+pub use ssh_key::{
+    GitHubSshKey, GitHubSshKeys, ImportGitHubSshKeys, NewSshKey, SshAccess, SshEndpoint, SshKey,
+};
 pub use user::{Me, UserLimits};
 pub use waitlist::{WaitlistDetails, Waitlisted};
