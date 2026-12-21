@@ -1,3 +1,4 @@
+mod account;
 mod command_user;
 mod commands;
 mod files;
@@ -8,26 +9,27 @@ mod transport;
 
 use std::time::Duration;
 
-use request_loop::Lifetime;
+use request_loop::{DefaultUser, Lifetime};
 
 /// How long a rebootable server's commands get to exit after SIGTERM.
 const STOP_GRACE: Duration = Duration::from_secs(10);
 
 fn main() {
     std::panic::set_hook(Box::new(|_| {}));
-    let mut args = std::env::args().skip(1);
-    let invalid = || std::io::Error::other("invalid sandbox-server arguments");
-    let result = match args.next().as_deref() {
-        Some("--services") => services::serve(args.collect()),
-        Some("--channel") if args.len() <= 1 => {
-            request_loop::serve(true, args.next(), Lifetime::Host)
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = match args.as_slice() {
+        [flag, services @ ..] if flag == "--services" => services::serve(services.to_vec()),
+        [flag, user @ ..] if flag == "--channel" && user.len() <= 1 => {
+            let user = user.first().cloned();
+            let user = user.map_or(DefaultUser::Server, DefaultUser::Service);
+            request_loop::serve(true, user, Lifetime::Host)
         }
-        Some("--rebootable") => match grace(args.collect()) {
-            Some(grace) => request_loop::serve(false, None, Lifetime::UntilEof { grace }),
-            None => Err(invalid()),
+        args => match single_image(args) {
+            Some((lifetime, login)) => {
+                account_of(login).and_then(|user| request_loop::serve(false, user, lifetime))
+            }
+            None => Err(std::io::Error::other("invalid sandbox-server arguments")),
         },
-        None => request_loop::serve(false, None, Lifetime::Host),
-        Some(_) => Err(invalid()),
     };
     if let Err(error) = result {
         let answer = dvm_api::SandboxAnswer {
@@ -40,12 +42,28 @@ fn main() {
     }
 }
 
-/// `--rebootable`'s own arguments: nothing, or `--grace-ms MS` in place of
-/// the default grace.
-fn grace(args: Vec<String>) -> Option<Duration> {
-    match args.as_slice() {
-        [] => Some(STOP_GRACE),
-        [flag, ms] if flag == "--grace-ms" => ms.parse().ok().map(Duration::from_millis),
-        _ => None,
-    }
+/// A single-image server's own arguments: `--rebootable`, optionally
+/// with `--grace-ms MS` in place of the default grace, then `--account
+/// LOGIN`, each if given.
+fn single_image(args: &[String]) -> Option<(Lifetime, Option<&str>)> {
+    let (rest, login) = match args {
+        [rest @ .., flag, login] if flag == "--account" => (rest, Some(login.as_str())),
+        rest => (rest, None),
+    };
+    let grace = match rest {
+        [] => return Some((Lifetime::Host, login)),
+        [flag] if flag == "--rebootable" => STOP_GRACE,
+        [flag, option, ms] if flag == "--rebootable" && option == "--grace-ms" => {
+            Duration::from_millis(ms.parse().ok()?)
+        }
+        _ => return None,
+    };
+    Some((Lifetime::UntilEof { grace }, login))
+}
+
+/// Whom a request that names no user acts as: `login`'s account, if the
+/// image makes one.
+fn account_of(login: Option<&str>) -> std::io::Result<DefaultUser> {
+    let account = login.map(account::of_login).transpose()?.flatten();
+    Ok(account.map_or(DefaultUser::Server, DefaultUser::Account))
 }

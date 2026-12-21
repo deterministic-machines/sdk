@@ -189,6 +189,30 @@ fn a_channel_user_is_the_default_and_a_run_user_overrides_it() {
     );
 }
 
+/// An image without the account hook, as the host is, makes no account:
+/// requests act as the server's own user.
+#[test]
+fn a_login_without_the_images_hook_leaves_the_servers_user() {
+    let [_, uid, _, _] = own_user();
+    for args in [
+        &["--account", "octocat"][..],
+        &["--rebootable", "--account", "octocat"],
+    ] {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_sandbox-server"));
+        command.args(args).env("HOME", "/server");
+        let mut server = Session::host_command(command, std::process::Stdio::piped());
+        let show = "printf '%s %s' \"$(id -u)\" \"$HOME\"";
+        server.send(json!({"id":1,"run":{"argv":["/bin/sh","-c",show]}}));
+        let answers = server.through_exit(1);
+        ordered(&answers, 0);
+        assert_eq!(
+            output(&answers, "stdout"),
+            format!("{uid} /server").as_bytes()
+        );
+        assert!(server.terminate().success(), "{}", server.diagnostics());
+    }
+}
+
 #[test]
 fn an_unknown_user_exits_126_with_the_reason() {
     let mut server = Session::host();

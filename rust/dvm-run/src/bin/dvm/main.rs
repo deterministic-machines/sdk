@@ -72,7 +72,7 @@ struct Computer {
     /// Computer number shown in the dashboard.
     #[arg(value_parser = computer_id)]
     id: SandboxId,
-    /// Guest account (defaults to root).
+    /// Guest account (defaults to the one the image made for you, else root).
     #[arg(long, short, value_parser = clap::builder::NonEmptyStringValueParser::new())]
     user: Option<String>,
 }

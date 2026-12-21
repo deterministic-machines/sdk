@@ -16,18 +16,34 @@ pub enum Lifetime {
     UntilEof { grace: Duration },
 }
 
+/// Whom a request that names no user acts as.
+pub enum DefaultUser {
+    /// The server's own user.
+    Server,
+    /// A Compose service's user, for its commands: its file transfers are
+    /// the server's.
+    Service(String),
+    /// The person's account in the image, for commands and file transfers.
+    Account(String),
+}
+
 struct Requests {
     last_id: Option<u64>,
     files: Files,
 }
 
-pub fn serve(channel: bool, user: Option<String>, lifetime: Lifetime) -> io::Result<()> {
+pub fn serve(channel: bool, user: DefaultUser, lifetime: Lifetime) -> io::Result<()> {
+    let (commands_user, files_owner) = match user {
+        DefaultUser::Server => (None, None),
+        DefaultUser::Service(user) => (Some(user), None),
+        DefaultUser::Account(user) => (Some(user.clone()), Some(user)),
+    };
     let mut poller = Poller::new()?;
-    let mut commands = Commands::new(user)?;
+    let mut commands = Commands::new(commands_user)?;
     let mut answers = Answers::default();
     let mut requests = Requests {
         last_id: None,
-        files: Files::new(),
+        files: Files::new(files_owner),
     };
     let result = (|| {
         let mut reading_file = false;
