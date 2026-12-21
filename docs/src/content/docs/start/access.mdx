@@ -115,12 +115,22 @@ client without installing the dvm CLI or creating an API key.
    `~/.ssh/id_ed25519.pub`. Keep the private key on your device.
 2. Choose **SSH** on the computer and copy the command into your terminal.
    The username identifies the computer. Use the exact host and port shown.
-3. On first connection, compare the host key fingerprint with the one in the
-   dashboard before accepting it.
+3. On first connection, compare the fingerprint your client displays with
+   the host key fingerprint under **Account → SSH keys** before accepting it.
 
 The Computer Use desktop opens your shell as the desktop user. To reuse the
-connection details, expand **Set up VS Code, SFTP and SCP** and paste the
-entry into `~/.ssh/config`. The alias for computer 123 is `dvm-123`.
+connection, add an alias to `~/.ssh/config` using the host, port and user
+from your command. For example, if the command is
+`ssh -p 44694 c-123@ssh.dvm.run`, add
+
+```text
+Host dvm-123
+  HostName ssh.dvm.run
+  Port 44694
+  User c-123
+```
+
+You can use the alias with SSH, SFTP, SCP and VS Code.
 
 ```sh
 ssh dvm-123
