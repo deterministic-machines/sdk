@@ -1,5 +1,5 @@
 import type { Client } from "./client.ts";
-import type { OutputSpan } from "./controller-api.ts";
+import type { OutputSpan, SandboxCall } from "./controller-api.ts";
 import { FrameReader } from "./frame.ts";
 import { DvmError } from "./errors.ts";
 
@@ -30,6 +30,14 @@ export class CommandOutput {
     this.#id = id;
     this.#write = write;
     this.#signal = signal;
+  }
+
+  /** Start at the most recent complete frames, then follow with through().
+   * Older servers have no safe boundary inside a long span. */
+  resume({ answers, recent_from }: Pick<SandboxCall, "answers" | "recent_from">): Promise<void> {
+    if (!answers) return Promise.resolve();
+    const { from, to } = answers;
+    return this.through({ from: recent_from ?? (to - from > 16384 ? to : from), to });
   }
 
   through(span: OutputSpan): Promise<void> {
