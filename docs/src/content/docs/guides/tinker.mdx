@@ -1,0 +1,117 @@
+---
+title: Tinker Cookbook
+description: Run the Tinker Cookbook Harbor RL recipe with a recorded dvm.run sandbox for each attempt.
+---
+
+The [Harbor RL recipe](https://tinker-docs.thinkingmachines.ai/cookbook/recipes/harbor-rl/#run-without-a-harbor-server)
+can run each attempt in a fresh dvm.run VM. The Cookbook handles model calls,
+tool use and grading. The Python SDK runs the commands and keeps a recording
+you can [inspect](/guides/inspect/) after the VM stops.
+
+## Connect the recipe
+
+Install `dvm-run` in your Cookbook environment and [sign in](/start/access/)
+with `dvm login` or set `DVM_API_KEY`. Only the `dvm.tinker` module needs
+the Cookbook. This integration is tested with `tinker-cookbook==0.8.5`.
+
+Use the recipe's direct mode. In your existing evaluation script, pass the
+factory along with the evaluation configuration and list of Harbor tasks.
+
+```python
+from dvm.tinker import create_dvm_sandbox
+from tinker_cookbook.recipes.harbor_rl.eval import run_eval
+
+results = await run_eval(eval_config, tasks, sandbox_factory=create_dvm_sandbox)
+```
+
+The training entry point takes the same factory.
+
+```python
+from tinker_cookbook.recipes.harbor_rl.train import cli_main
+
+await cli_main(train_config, tasks, sandbox_factory=create_dvm_sandbox)
+```
+
+Harbor server and Hub jobs manage their own environments. To run the
+Harbor CLI directly, use the [Harbor provider](/guides/harbor/).
+
+## Prepare a task
+
+The factory reads `task.toml` beside the task's `environment/` directory.
+Only `docker_image` is required.
+
+```toml
+[environment]
+docker_image = "python:3.13-slim"
+cpus = 1
+memory_mb = 1024
+workdir = "/tmp"
+```
+
+Use a public prebuilt Linux image containing Bash, standard core utilities
+and your task's starting files. The factory disables guest networking and
+uses a single VM for the agent and verifier. Tasks requiring a separate
+verifier are rejected. The factory skips local Dockerfiles, build contexts
+and Compose services. Explicit tool working directories override `workdir`.
+
+## Inspect a rollout
+
+To record the sandbox ID with each task, wrap the factory and pass
+`record_attempt` as `sandbox_factory`. The Cookbook calls `cleanup()` at the
+end of each attempt. The recording stays available under the same ID.
+
+```python
+async def record_attempt(env_dir, timeout):
+    sandbox = await create_dvm_sandbox(env_dir, timeout)
+    print(env_dir.parent.name, sandbox.sandbox_id)
+    return sandbox
+
+results = await run_eval(eval_config, tasks, sandbox_factory=record_attempt)
+```
+
+For a task that writes `reward.txt`, use the printed ID to check what the
+verifier wrote at the end of the recording.
+
+```python
+from dvm import AsyncSandbox
+
+recording = await AsyncSandbox.connect(int(sandbox_id))
+try:
+    point = await recording.seek()
+    print(await point.read_file("/logs/verifier/reward.txt"))
+finally:
+    await recording.close()
+```
+
+For custom setup, wrap a live SDK command sandbox with
+`DvmSandbox` from `dvm.tinker`. It takes ownership of the VM. In your own
+loop, always call `cleanup()` in a `finally` block.
+
+```python
+from dvm import AsyncSandbox
+from dvm.tinker import DvmSandbox
+
+vm = await AsyncSandbox.create("python:3.13-slim", network="none")
+sandbox = DvmSandbox(vm, timeout=600)
+try:
+    await sandbox.write_file("/tmp/answer", "42")
+    result = await sandbox.run_command("cat /tmp/answer")
+    print(sandbox.sandbox_id, result.exit_code, result.stdout)
+finally:
+    await sandbox.cleanup()
+```
+
+## Results and timeouts
+
+- Each command starts a new Bash process. Files persist between commands.
+  Guest failures return the exit code, stdout and stderr in a `SandboxResult`.
+- Output defaults to 128 KiB per stream, applied after the SDK collects the
+  output. File reads limit bytes in the guest. Both decode UTF-8 with
+  replacement. Writes accept text or bytes and can mark files executable.
+- Command and file deadlines include dispatch. A timeout kills the process
+  group and returns exit code 124. Cancellation also kills the group. If
+  termination cannot be confirmed, the adapter stops the VM.
+- The host event loop enforces the lifetime from the moment the adapter
+  takes ownership, including time waiting for the model. Keep the worker
+  running. Heartbeats check state without extending the lifetime. Using
+  an ended sandbox raises `SandboxTerminatedError`.

@@ -24,6 +24,7 @@ const sections = [
       "guides/environment",
       "guides/inspect",
       "guides/harbor",
+      "guides/tinker",
     ],
   },
   {

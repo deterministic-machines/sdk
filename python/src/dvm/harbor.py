@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import io
 import re
-import signal
 import tarfile
 from contextlib import asynccontextmanager
 from pathlib import Path, PurePosixPath
@@ -23,8 +22,9 @@ from harbor.environments.capabilities import (
 from harbor.models.task.config import NetworkMode, NetworkPolicy
 from harbor.models.trial.paths import EnvironmentPaths
 
-from dvm import AsyncSandbox, AsyncService, CommandResult
+from dvm import AsyncSandbox, AsyncService
 from dvm._compose import load_project, project_paths
+from dvm.sandbox_session import _run_cancellable
 
 SANDBOX_NAME_LENGTH = 63
 
@@ -158,7 +158,7 @@ class DvmEnvironment(BaseEnvironment):
         command: str,
         cwd: str | None = None,
         env: dict[str, str] | None = None,
-        timeout_sec: int | float | None = None,
+        timeout_sec: float | None = None,
         user: str | int | None = None,
     ) -> ExecResult:
         return await self.service_exec(command, cwd=cwd, env=env, timeout_sec=timeout_sec, user=user)
@@ -183,7 +183,7 @@ class DvmEnvironment(BaseEnvironment):
         service: str | None = None,
         cwd: str | None = None,
         env: dict[str, str] | None = None,
-        timeout_sec: int | float | None = None,
+        timeout_sec: float | None = None,
         user: str | int | None = None,
     ) -> ExecResult:
         sandbox = await self._service(service)
@@ -191,37 +191,22 @@ class DvmEnvironment(BaseEnvironment):
             user = self._resolve_user(user)
             cwd = cwd if cwd is not None else self.task_env_config.workdir
             env = self._merge_env(env)
-        options = dict(cwd=cwd, env=env, user=str(user) if user is not None else None)
+        account = str(user) if user is not None else None
         if timeout_sec is None:
-            result = await sandbox.run(command, **options)
+            result = await sandbox.run(command, cwd=cwd, env=env, user=account)
         else:
-            result = await self._run_with_timeout(sandbox, command, options, timeout_sec)
+            if timeout_sec <= 0:
+                raise TimeoutError("dvm.run command timeout must be positive")
+            result = await _run_cancellable(
+                sandbox.start(command, stdin=b"", cwd=cwd, env=env, user=account),
+                asyncio.timeout(timeout_sec),
+                lambda: self.stop(delete=False),
+            )
         return ExecResult(
             stdout=result.stdout.decode("utf-8", errors="replace"),
             stderr=result.stderr.decode("utf-8", errors="replace"),
             return_code=result.exit_code,
         )
-
-    async def _run_with_timeout(
-        self, sandbox: AsyncSandbox | AsyncService, command: str, options: dict, timeout_sec: float,
-    ) -> CommandResult:
-        if timeout_sec <= 0:
-            raise TimeoutError("dvm.run command timeout must be positive")
-        started = asyncio.create_task(sandbox.start(command, stdin=b"", **options))
-        try:
-            async with asyncio.timeout(timeout_sec):
-                handle = await asyncio.shield(started)
-                return await handle.wait()
-        except (TimeoutError, asyncio.CancelledError):
-            # Shield dispatch so a deadline cannot lose the handle to a live command.
-            try:
-                async with asyncio.timeout(30):
-                    handle = await started
-                    await handle.signal(signal.SIGKILL)
-                    await handle.wait()
-            except Exception:
-                await self.stop(delete=False)
-            raise
 
     async def _checked_run(self, command: list[str], sandbox: AsyncSandbox | AsyncService | None = None) -> None:
         result = await (sandbox or self._running_sandbox()).run(command, user="root")

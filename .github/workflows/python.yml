@@ -28,3 +28,9 @@ jobs:
       - run: pytest -q
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv run --no-project --python ${{ matrix.python }} --with harbor --with pytest --with-editable . pytest -q tests/test_harbor.py tests/test_harbor_platform.py
+      - name: Test the Tinker Cookbook integration
+        if: matrix.python == '3.12'
+        run: |
+          uv venv --python ${{ matrix.python }} .venv
+          uv pip install --python .venv/bin/python --torch-backend cpu tinker-cookbook==0.8.5 pytest -e .
+          .venv/bin/python -m pytest -q tests/test_tinker.py tests/test_tinker_platform.py
