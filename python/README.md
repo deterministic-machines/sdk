@@ -315,6 +315,25 @@ name the already published images in `task.toml`: set
 verifier image must already contain its tests; Harbor treats them as
 bundled.
 
+## Tinker Cookbook
+
+For the [Harbor RL recipe](https://tinker-docs.thinkingmachines.ai/cookbook/recipes/harbor-rl/#run-without-a-harbor-server)
+in direct mode, install `dvm-run` in the Cookbook environment and pass the
+SDK's factory to evaluation or training. Only `dvm.tinker` imports the
+Cookbook. Tested with `tinker-cookbook==0.8.5`.
+
+```python
+from dvm.tinker import create_dvm_sandbox
+from tinker_cookbook.recipes.harbor_rl.eval import run_eval
+
+results = await run_eval(config, tasks, sandbox_factory=create_dvm_sandbox)
+```
+
+Each attempt gets a fresh, recorded VM from the task's prebuilt
+`[environment].docker_image`. The agent and verifier share the VM, with
+guest networking disabled. For custom setup and timeouts, see the
+[Tinker guide](../docs/src/content/docs/guides/tinker.mdx).
+
 ## Tests
 
 From the repository root, the Nix shell supplies Python, pytest and uv:
@@ -324,10 +343,22 @@ nix develop -c bash -c 'cd python && pytest -q'
 nix develop -c bash -c 'cd python && uv run --no-project --with harbor --with pytest --with-editable . pytest -q'
 ```
 
-The first command skips the Harbor modules when Harbor is absent. The
-second runs them in a uv-managed environment without adding Harbor to the
-SDK's dependencies. To run only the oracle and inspection test, set
-`DVM_API_URL` and `DVM_API_KEY`, then run:
+The first command skips integrations whose dependencies are absent. The
+second runs the Harbor tests. For Tinker on Linux with CPU PyTorch, run
+these commands in the Nix shell.
+
+```sh
+cd python
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python --torch-backend cpu tinker-cookbook==0.8.5 pytest -e .
+.venv/bin/python -m pytest -q tests/test_tinker*.py
+```
+
+With `DVM_API_URL` and `DVM_API_KEY` set, the Tinker tests also exercise
+the Cookbook's Bash tool and verifier in real sandboxes and read the
+recorded reward after cleanup. They need no model credentials. With the
+same variables set, run the Harbor oracle and inspection test from the
+repository root.
 
 ```sh
 nix develop -c bash -c 'cd python && uv run --no-project --with harbor --with pytest --with-editable . pytest -q tests/test_harbor_platform.py'

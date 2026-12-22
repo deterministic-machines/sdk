@@ -2,6 +2,7 @@
 
 import json
 import os
+from types import EllipsisType
 from typing import Any
 
 from dvm import _dvm
@@ -50,7 +51,7 @@ def _failure(details):
     return (NetworkError if details.get("network") else DvmError)(message)
 
 
-async def call(method, *args, data=...) -> Any:
+async def call(method, *args, data: bytes | None | EllipsisType = ...) -> Any:
     encoded = json.dumps(args, allow_nan=False)
     try:
         return await (method(encoded) if data is ... else method(encoded, data))
