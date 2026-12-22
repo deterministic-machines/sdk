@@ -55,7 +55,7 @@ class Controller(ThreadingHTTPServer):
     answers, then running; and any other, an earlier boot that can't
     reboot. Its first reboot of 1 is lost to a
     gateway. Each reboot asked for goes on ``reboots``, and the sandbox each
-    input reaches on ``inputs``."""
+    input reaches on ``inputs``: none to 2 is answered, so no other follows."""
 
     daemon_threads = True
 
@@ -126,8 +126,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.server.input_reached(sandbox)
             if sandbox == 1:
                 return self._json({"message": "sandbox 1 has ended"}, 409)
-            offset = int(parse_qs(url.query)["offset"][0])
-            return self._json({"length": offset + len(body)})
+            return self.rfile.read(1)
         raise AssertionError(self.path)
 
 
