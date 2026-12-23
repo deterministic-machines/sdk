@@ -24,6 +24,10 @@ release and prints the new recording's ID. `dvm boots 123` lists the
 machine's boots and any newer release dvm.run offers.
 `dvm upgrade 123 --to <release>` reboots onto that release.
 
+`dvm build .#default` builds a flake's package on dvm.run, with its inputs
+fetched first and no network from then on, and links `./result` to it.
+See [Nix builds](https://docs.dvm.run/guides/build/).
+
 Cargo targets the host by default. For a static Linux build, install
 the musl C toolchain (`musl-tools` on Ubuntu) and select the musl target.
 On Arm64, substitute `aarch64` for `x86_64`.

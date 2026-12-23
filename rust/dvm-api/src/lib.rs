@@ -1,6 +1,7 @@
 //! dvm.run's REST API types and checked request drafts.
 
 mod account;
+mod build;
 mod capacity;
 mod compose;
 mod file_changes;
@@ -12,10 +13,10 @@ mod playback;
 mod protocol;
 mod run;
 mod sandbox;
-mod sandbox_network;
 mod timestamp;
 
 pub use account::*;
+pub use build::*;
 pub use capacity::Capacity;
 pub use compose::{
     ComposeCondition, ComposeDependency, ComposeHealthCheck, ComposeService, SandboxCompose,
@@ -34,12 +35,12 @@ pub use run::{
     ByteChunk, Evaluation, InvalidRunAction, OutputStream, Run, RunAction, RunId, RunOutput,
     RunState, SandboxId,
 };
+pub use sandbox::SandboxNetwork;
 pub use sandbox::{
     BranchBatch, BranchMany, BranchSandbox, BranchedFrom, EnvironmentVariable, HistoryNode,
     Sandbox, SandboxBoot, SandboxBoots, SandboxDraft, SandboxHistory, SandboxSpec, SandboxUpgrade,
     SandboxesPage, SpecError, SpecField,
 };
-pub use sandbox_network::SandboxNetwork;
 pub use timestamp::Timestamp;
 
 use serde::{Deserialize, Serialize};
@@ -118,6 +119,10 @@ pub fn export_typescript(config: &ts_rs::Config) -> Result<(), ts_rs::ExportErro
     Waitlisted::export_all(config)?;
     WatchedEvent::export_all(config)?;
     WatchedEvents::export_all(config)?;
+    Build::export_all(config)?;
+    BuildLogPart::export_all(config)?;
+    BuildsPage::export_all(config)?;
+    NewBuild::export_all(config)?;
     ApiError::export_all(config)?;
     ApiKey::export_all(config)?;
     BranchBatch::export_all(config)?;

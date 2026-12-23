@@ -54,6 +54,7 @@ fn sandbox(state: RunState) -> Json<Sandbox> {
         spec: SandboxSpec::try_from(draft).unwrap(),
         run: run(state),
         branched_from: None,
+        build: None,
     })
 }
 
@@ -1132,6 +1133,7 @@ async fn idempotent_calls_retry_transient_transport_body_and_gateway_errors() {
                     spec: SandboxSpec::try_from(draft).unwrap(),
                     run: run(RunState::Exited { code: 0 }),
                     branched_from: None,
+                    build: None,
                 })
             }),
         )

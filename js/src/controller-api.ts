@@ -79,6 +79,84 @@ export type BranchSandbox = { thread: number, event: number, };
 export type BranchedFrom = { sandbox: SandboxId, thread: number, event: number, recording_ns: number | null, switched_at: Timestamp | null, };
 
 /**
+ * A package's build. dvm.run fetches what it needs in one recorded boot,
+ * `inputs`, and builds it in the machine's next, `recording`, which has no
+ * network from its start.
+ */
+export type Build = { id: BuildId, installable: Installable, source: BuildSource | null, state: BuildState, inputs: SandboxId | null, recording: SandboxId | null, derivation: string | null, outputs: Array<BuildOutput>, artifact: BuildArtifact | null, created_at: Timestamp, ended_at: Timestamp | null, version: number, cpus: number, memory_mib: number, };
+
+/**
+ * `GET /api/builds/{id}/artifact`: a gzipped tar with each output under its
+ * [`BuildOutput::link`].
+ */
+export type BuildArtifact = {
+/**
+ * Its file's name, from the derivation's: `hello-2.12.3.tar.gz`.
+ */
+name: string, bytes: number,
+/**
+ * In hex.
+ */
+sha256: string, };
+
+export type BuildId = number;
+
+/**
+ * What `GET /api/builds/{id}/log?offset=` heads its bytes with. While the
+ * build goes on, an answer waits a while for bytes past the offset.
+ */
+export type BuildLogPart = {
+/**
+ * Whether to ask again: past these bytes there are more, or may be.
+ */
+more: boolean, };
+
+/**
+ * One of the derivation's outputs, as Nix names it.
+ */
+export type BuildOutput = { name: string, path: string,
+/**
+ * The SHA-256 of its NAR: `sha256-<base64>`.
+ */
+nar_hash: string, nar_bytes: number,
+/**
+ * The store paths outside this build's outputs it still refers to,
+ * which the artifact doesn't have.
+ */
+references: Array<string>, };
+
+/**
+ * Where a source sent with a build came from. The flake reads it as
+ * `self.rev`, `self.revCount` and `self.lastModified`, as it would of the
+ * checkout itself.
+ */
+export type BuildSource = {
+/**
+ * What to call it: its directory's name.
+ */
+name: string, commit: string | null,
+/**
+ * How many commits led to `commit`; `None` in a shallow clone.
+ */
+commits: number | null,
+/**
+ * Whether its files differ from `commit`'s, which `self.rev` then
+ * isn't.
+ */
+dirty: boolean,
+/**
+ * Seconds since the Unix epoch.
+ */
+modified: number, };
+
+export type BuildState = { "kind": "preparing" } | { "kind": "building" } | { "kind": "succeeded" } | { "kind": "failed", reason: string, } | { "kind": "stopped" };
+
+/**
+ * A page of a user's builds, newest first.
+ */
+export type BuildsPage = { builds: Array<Build>, more: boolean, };
+
+/**
  * Raw bytes serialized as base64 in JSON payloads.
  */
 export type ByteChunk = string;
@@ -315,6 +393,14 @@ seek_id?: number, thread: number, process: number, operations: number, event: nu
 
 export type InspectionWatches = { watch_points?: WatchPoints, };
 
+/**
+ * One package of a flake: `github:owner/repo/<commit>#package`, or, of the
+ * source sent with the build, `.#package` or `./directory#package`. It
+ * names one content for good: a remote flake must name a whole commit.
+ * Without `#package` it is the flake's `default`.
+ */
+export type Installable = string;
+
 export type LaneActivity = { bucket: number, operations: number, };
 
 export type LeftOutThreads = { threads: number, timeouts: number, };
@@ -356,6 +442,13 @@ export type NativeFrame = { address: string, module?: StackModule, function?: st
  * A key to make: `POST /api/keys`.
  */
 export type NewApiKey = { name: string, };
+
+/**
+ * `POST /api/builds?build=<this, as JSON>`: a package to build. The body is
+ * the `source` a local installable is of, a gzipped tar of its files, and
+ * otherwise empty.
+ */
+export type NewBuild = { installable: Installable, source?: BuildSource, cpus: number, memory_mib: number, };
 
 /**
  * A key to add: `POST /api/ssh-keys`, its `public_key` one line of
@@ -425,7 +518,11 @@ export type RunStage = { "stage": "queued", ahead: number, reason: QueueReason, 
 
 export type RunState = { "kind": "queued" } | { "kind": "running" } | { "kind": "paused" } | { "kind": "exited", code: number, } | { "kind": "stopped" } | { "kind": "failed", reason: string, };
 
-export type Sandbox = { id: SandboxId, owner: string | null, spec: SandboxSpec, run: Run, branched_from: BranchedFrom | null, };
+export type Sandbox = { id: SandboxId, owner: string | null, spec: SandboxSpec, run: Run, branched_from: BranchedFrom | null,
+/**
+ * The build it is a boot of, which alone drives it.
+ */
+build?: BuildId, };
 
 export type SandboxAnswer = { id?: number | null, } & ({ "started": SandboxStarted } | { "stdout": boolean } | { "stderr": boolean } | { "exited": SandboxExited } | { "written": boolean } | { "data": boolean } | { "end": boolean } | { "error": string } | { "aborted": string });
 

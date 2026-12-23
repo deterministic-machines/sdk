@@ -5,6 +5,7 @@ use clap::{Parser, Subcommand};
 use dvm_run::api::{Sandbox, SandboxId};
 use dvm_run::{Client, login, save_key};
 
+mod build;
 mod session;
 mod terminal;
 
@@ -57,6 +58,9 @@ enum Action {
         )]
         release: String,
     },
+    /// Build a flake's package on dvm.run, recorded and without a network.
+    /// Prints where it was put; the log goes to stderr.
+    Build(build::Options),
     /// Run a program and return its exit code.
     Exec {
         #[command(flatten)]
@@ -179,6 +183,7 @@ async fn run(cli: Cli) -> Result<u8> {
             let size = terminal::size()?;
             return session::shell(&client()?, computer, size).await;
         }
+        Action::Build(options) => return build::build(client, options).await,
         Action::Exec { computer, argv } => return session::exec(&client()?, computer, argv).await,
     }
     Ok(0)

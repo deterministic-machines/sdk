@@ -28,6 +28,8 @@ pub mod screen;
 pub use client::{Client, Controller, DEFAULT_API_URL};
 #[cfg(not(target_arch = "wasm32"))]
 pub use client::{LoggedIn, credentials_path, login, save_key};
+#[cfg(not(target_arch = "wasm32"))]
+pub use controller::ArtifactDownload;
 pub use controller::ScreenSize;
 pub use desktop::{DesktopInput, desktop_request};
 pub use dvm_api as api;

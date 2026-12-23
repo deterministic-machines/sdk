@@ -21,7 +21,9 @@ fn one_command_describes_its_interface() {
     let output = run(&["--help"]);
     assert!(output.status.success());
     let help = String::from_utf8(output.stdout).unwrap();
-    for command in ["login", "ls", "exec", "shell", "boots", "reboot", "upgrade"] {
+    for command in [
+        "login", "ls", "exec", "shell", "boots", "reboot", "upgrade", "build",
+    ] {
         assert!(help.contains(command));
     }
 }

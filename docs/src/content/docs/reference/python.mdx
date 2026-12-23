@@ -38,9 +38,18 @@ for interactive replay. Pass the stop number to `file_contents`, or
 `None` to read live files. API keys cannot manage keys, approve CLI
 logins, start checkout, or open the billing portal.
 
+## Nix builds
+
+Use [`dvm build`](/guides/build/) from a checkout or CI. In Python,
+`await client.create_build(request, source)` takes a dictionary with the
+[build fields](/reference/http/#builds) and a gzipped tarball as `bytes`.
+Omit `source` for a pinned remote flake. Use `builds` to list builds,
+`build` to follow a version and `build_log` to read from a byte offset.
+Use `stop_build` to cancel or `delete_build` to remove a finished build.
+
 ## Desktop input and pixels
 
-These helpers are available from source and require a release newer than 0.6.0.
+These helpers require dvm-run 0.7.0 or later.
 
 Use a sandbox with a desktop image. Start the desktop once or reuse
 its existing command ID. Screen reads work with any desktop that

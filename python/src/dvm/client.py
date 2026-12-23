@@ -130,6 +130,31 @@ class AsyncClient:
     async def act(self, sandbox: int, action: str):
         return await _call(self._client.act, sandbox, action)
 
+    async def create_build(self, build: dict, source: bytes | None = None):
+        """Queues a build. ``source`` is the gzipped tar a local installable
+        is of. Not retried once it may have reached dvm.run: a lost answer
+        can hide a build it made."""
+        return await _call(self._client.create_build, build, data=source)
+
+    async def builds(self, before: int | None = None):
+        return await _call(self._client.builds, before)
+
+    async def build(self, build: int, newer_than: int | None = None):
+        """The build at once, or once it is newer than the version last
+        seen."""
+        return await _call(self._client.build, build, newer_than)
+
+    async def build_log(self, build: int, offset: int):
+        """Read from ``offset``, waiting for new log bytes while the build runs."""
+        return await _call(self._client.build_log, build, offset)
+
+    async def stop_build(self, build: int):
+        return await _call(self._client.stop_build, build)
+
+    async def delete_build(self, build: int):
+        """Deletes the build, its artifact and its recordings."""
+        return await _call(self._client.delete_build, build)
+
     async def stats(self, sandbox: int):
         return await _call(self._client.stats, sandbox)
 
