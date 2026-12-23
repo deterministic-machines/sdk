@@ -23,6 +23,10 @@ impl Client {
         let (id, stop, file, name) = decode(args).map_err(|e| JsError::new(&e.to_string()))?;
         Ok(self.0.file_download_url(id, stop, file, name))
     }
+    pub fn artifact_url(&self, args: &str) -> Result<String, JsValue> {
+        let (id,) = decode(args).map_err(|e| JsError::new(&e.to_string()))?;
+        Ok(self.0.build_artifact_url(id))
+    }
     pub fn changes_url(&self, args: &str) -> Result<String, JsValue> {
         let (id, export) = decode(args).map_err(|e| JsError::new(&e.to_string()))?;
         Ok(self.0.file_changes_download_url(id, export))

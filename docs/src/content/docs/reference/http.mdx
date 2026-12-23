@@ -240,6 +240,67 @@ release not offered to `id`, or a recording that can't reboot, returns
 `409` and nothing stops. A dvm.run from before upgrades returns `404` and
 reboots nothing.
 
+## Builds
+
+[Nix builds](/guides/build/) of a flake's package.
+
+### `POST /builds?build=<json>`
+
+Queues a build and returns `201` with it. `build` is URL-encoded JSON:
+
+| Field | Type | |
+| --- | --- | --- |
+| `installable` | string | the package, such as `github:owner/repo/<commit>#package` |
+| `cpus`, `memory_mib` | integers | the machine's size |
+| `source` | `{"name", "commit", "commits", "dirty", "modified"}` | where an uploaded source came from; `commit` and `commits` may be `null`, `modified` is in seconds since 1970 |
+
+A local `installable` (`.#package`, `./directory#package`) needs `source`,
+with a gzipped tar of its files as the body, at most 64 MiB. A remote one has
+neither.
+
+A build has these fields:
+
+| Field | |
+| --- | --- |
+| `id`, `installable`, `source`, `cpus`, `memory_mib` | as asked |
+| `state` | `{"kind": …}`: `preparing`, `building`, `succeeded`, `stopped`, or `failed` with `reason` |
+| `inputs`, `recording` | the sandboxes that fetched its inputs and built it, or `null` |
+| `derivation` | what it built, once known |
+| `outputs` | each output's `name`, `path`, `nar_hash`, `nar_bytes` and the `references` the artifact doesn't have |
+| `artifact` | `{"name", "bytes", "sha256"}` once it succeeded |
+| `version` | grows with every change |
+
+### `GET /builds?before=<id>`
+
+Returns `{"builds": […], "more": <bool>}`, newest first, 50 at a time.
+
+### `GET /builds/{id}`
+
+Returns the build. With `?newer_than=<version>`, waits until it changes or
+about 30 seconds elapse. An ended build is returned at once.
+
+### `GET /builds/{id}/log?offset=<n>`
+
+Returns a [frame](/reference/wire/) with the header `{"more": <bool>}` and the
+log's bytes from `offset`. While the build goes on, waits up to about 30
+seconds for some. Ask again from after them while `more` is true.
+
+### `GET /builds/{id}/artifact`
+
+Downloads the outputs as a gzipped tar: `result` for the `out` output and
+`result-<name>` for each other. Returns `409` unless the build succeeded.
+
+### `POST /builds/{id}/stop`
+
+Stops the build and returns it. One that ended stays as it ended.
+
+### `DELETE /builds/{id}`
+
+Deletes an ended build with its log, outputs and recordings, and returns
+`204`, or `409` while it goes on. A build's sandboxes can be read and inspected
+as any other, but writing to, rebooting or deleting one returns `409`: only
+its build does that.
+
 ## Login
 
 `dvm login` calls these endpoints without an API key:

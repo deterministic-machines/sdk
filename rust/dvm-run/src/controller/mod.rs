@@ -3,6 +3,10 @@ use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use reqwest::Method;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
+mod builds;
+#[cfg(not(target_arch = "wasm32"))]
+pub use builds::ArtifactDownload;
+
 use crate::client::Query;
 use crate::{Controller, Error, Result};
 

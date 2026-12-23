@@ -25,6 +25,10 @@ Run `dvm login` and `dvm ls`, then open a terminal with `dvm shell 123`.
 Use your computer's ID in place of `123`. The CLI and all three SDKs share
 the saved credentials.
 
+`dvm build .#default` builds a flake's package on dvm.run and links
+`./result` to it, from a checkout or CI:
+[Nix builds](https://docs.dvm.run/guides/build/).
+
 The [CLI](rust/dvm-run/src/bin/dvm) is written in Rust. The Python wheels
 and npm package ship the same executable for each platform. Linux builds
 use static musl on x86-64 and Arm64. macOS supports Intel and Apple
@@ -55,7 +59,7 @@ current origin's cookie. The controller still requires a browser session
 to manage API keys, approve logins, or open a billing checkout or portal.
 Operator and runner operations are private.
 
-The release tags are `python-v0.6.0`, `js-v0.6.0` and `rust-v0.6.0`.
+The release tags are `python-v0.7.0`, `js-v0.7.0` and `rust-v0.7.0`.
 
 ## Bytes on the wire
 

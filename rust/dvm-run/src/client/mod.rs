@@ -26,6 +26,7 @@ pub const DEFAULT_API_URL: &str = "https://dashboard.dvm.run";
 /// The controller answers a `?newer_than=` read within 30 s, and keeps a
 /// quiet event stream alive with comments more often than this.
 const QUIET_LIMIT: Duration = Duration::from_secs(60);
+const UPLOAD_LIMIT: Duration = Duration::from_secs(15 * 60);
 const RETRY_DELAYS: [Duration; 4] = [
     Duration::from_millis(100),
     Duration::from_millis(250),
@@ -247,20 +248,28 @@ impl Controller {
         output: Option<dvm_api::RunId>,
     ) -> Result<reqwest::Response> {
         let path = dvm_api::ControllerEvent::path(output);
-        let response = self
-            .authorized(self.http.get(format!("{}{path}", self.url)), &[])
-            .send()
-            .await
-            .map_err(|e| Error::network("opening event stream", e))?;
-        let status = response.status();
-        if status.is_success() {
-            return Ok(response);
-        }
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|e| Error::network("reading event refusal", e))?;
-        Err(refusal(status, &bytes))
+        let events = self.http.get(format!("{}{path}", self.url));
+        accepted(self.authorized(events, &[]), &path).await
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) async fn download(&self, path: &str) -> Result<reqwest::Response> {
+        accepted(self.request(Method::GET, path, &[]), path).await
+    }
+
+    pub(crate) async fn upload<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: Query<'_>,
+        body: Vec<u8>,
+    ) -> Result<T> {
+        let request = self
+            .request(Method::POST, path, query)
+            .timeout(UPLOAD_LIMIT)
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .body(body);
+        let answer = accepted(request, path).await?.json().await;
+        answer.map_err(|error| Error::Unexpected(format!("{path}'s answer: {error}")))
     }
 
     async fn send(
@@ -346,6 +355,22 @@ impl Controller {
         }
         unreachable!()
     }
+}
+
+async fn accepted(request: RequestBuilder, path: &str) -> Result<reqwest::Response> {
+    let response = request
+        .send()
+        .await
+        .map_err(|error| Error::network(format!("couldn't reach {path}"), error))?;
+    let status = response.status();
+    if status.is_success() {
+        return Ok(response);
+    }
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|error| Error::network(format!("reading {path}"), error))?;
+    Err(refusal(status, &bytes))
 }
 
 fn unsent(error: &reqwest::Error) -> bool {

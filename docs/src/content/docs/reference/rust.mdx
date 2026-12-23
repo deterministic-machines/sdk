@@ -14,9 +14,19 @@ Refresh the snapshot on every `ControllerEvent::Ready`. Pass a run ID to
 `events` for its output and calls. API keys cannot manage keys, approve
 CLI logins, start checkout, or open the billing portal.
 
+## Nix builds
+
+Use [`dvm build`](/guides/build/) from a checkout or CI. In Rust,
+`client.create_build(&request, source)` accepts a `dvm_run::api::NewBuild`
+and a gzipped source tarball. Pass `Vec::new()` for a pinned remote flake.
+Use `builds` to list builds, `build` to follow a version and `build_log` to
+read from a byte offset. After success, `download_build(id)` returns an
+`ArtifactDownload` on native targets. Read its `chunk()` until it returns
+`None`. Use `stop_build` to cancel or `delete_build` to remove a finished build.
+
 ## Desktop input and pixels
 
-These helpers are available from source and require a release newer than 0.6.0.
+These helpers require dvm-run 0.7.0 or later.
 
 For a desktop image, send `desktop_request()` to a command input writer
 once. An existing live desktop accepts input at its original command ID.

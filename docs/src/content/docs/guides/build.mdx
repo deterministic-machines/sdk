@@ -1,0 +1,119 @@
+---
+title: Nix builds
+description: Build a flake's package on dvm.run from a checkout or CI, get the exact Nix outputs, and keep a recording of the build.
+---
+
+`dvm build` builds a package of a Nix flake on dvm.run. You need the
+[`dvm` CLI](/start/access/) and an account, but no Nix, VM or cache of your
+own.
+
+```sh
+dvm build .#default
+```
+
+It prints the build's log, then downloads the package, links `./result` to it
+and prints that path. The build is also on the dashboard's
+[Build page](https://dashboard.dvm.run/build), where you can follow its log,
+download its outputs and open its recording.
+
+## What to build
+
+| Package | Source |
+| --- | --- |
+| `.#package`, `./directory#package` | the checkout you are in |
+| `github:owner/repo/<commit>#package` | a public GitHub repository, also `gitlab:` and `sourcehut:` |
+| `git+https://host/repo?rev=<commit>#package` | any public Git repository |
+
+Without `#package`, it is the flake's default package. A remote flake must
+name a whole 40-character commit, so that a build always says what it built.
+
+From a Git checkout, `dvm build` uploads the files Git tracks as they are on
+disk, uncommitted changes included. Run `git add` on a new file first. As
+with Nix itself, `self.rev` is set only if nothing differs from the commit.
+Outside Git it uploads the whole directory. A source may be at most 64 MiB
+compressed. `.git` is not uploaded.
+
+## How it is built
+
+A build is one machine that boots twice:
+
+1. **Fetch the inputs.** With the network, Nix evaluates the flake and
+   fetches what the package's derivation needs.
+2. **Build.** The machine reboots with no network at all, and Nix builds that
+   derivation, never taking the result itself from a cache.
+
+Both boots are recorded. [Seek to any point](/guides/inspect/) of the second
+one to see the files and processes as the package was built.
+
+## Outputs
+
+The outputs are the files Nix made, with their executable bits and symbolic
+links. They are kept in your cache, in `~/.cache/dvm/builds` or under
+`$XDG_CACHE_HOME`. `./result` is a link to the `out` output, and any other is
+linked to beside it, such as `./result-dev`.
+
+Building again moves the links to the new files. `dvm build` only ever
+replaces links: if a file or directory is in the way, it says so and
+leaves it alone. The files of earlier builds stay in the cache. Delete them when
+no link leads to them any more.
+
+To copy or release the outputs, save them with `--archive`. The file appears,
+or replaces an earlier one, only once the whole download is checked.
+
+| Option | |
+| --- | --- |
+| `--out PATH` | link to the package here instead of `./result` |
+| `--archive FILE` | save all the outputs as one `.tar.gz` instead |
+| `--cpus N`, `--memory MIB` | the machine's size, 2 vCPUs and 4096 MiB unless told |
+
+The command exits with 0 once the outputs are saved, and with 1 if the build
+fails. Ctrl-C stops the build.
+
+The log ends with each output's store path and NAR hash, which `nix
+path-info --json` gives for the same package built elsewhere. A package that
+needs other store paths to run, such as a shared libc, is not made
+standalone: `dvm build` lists the paths it refers to. Build a static package
+to release one file.
+
+## In CI
+
+Make a key on the [API keys page](https://dashboard.dvm.run/keys) and add it
+to the repository's secrets as `DVM_API_KEY`. For a GitHub release:
+
+```yaml
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - run: npm install -g dvm-run
+      - run: dvm build .#default --archive my-tool-x86_64-linux.tar.gz
+        env:
+          DVM_API_KEY: ${{ secrets.DVM_API_KEY }}
+      - run: gh release create "$GITHUB_REF_NAME" my-tool-x86_64-linux.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}
+```
+
+The build goes on if the CI job loses its connection for a while, and the
+command follows it again.
+
+## Limits
+
+- Packages are built for `x86_64-linux`.
+- `flake.lock` must be complete. Nothing updates it.
+- Every input must be public. For a private repository, build from its
+  checkout.
+- A flake's `nixConfig`, such as its own caches, is ignored, and importing
+  from a derivation is refused.
+- Dependencies missing from `cache.nixos.org` are built too, in the second
+  boot. Those that download a fixed hash run in the first.
+- The outputs may be at most 512 MiB compressed.
+- Each boot runs as a sandbox: it draws credit and counts toward your
+  [plan's limits](/concepts/plans/).

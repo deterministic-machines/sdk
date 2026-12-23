@@ -46,9 +46,19 @@ The `CommandOutput` reader delivers bytes to the `WriteOutput` callback
 in stream order. For raw frames, use
 `client.sandboxOutputAfter(id, offset, stderrOffset, signal)`.
 
+## Nix builds
+
+Use [`dvm build`](/guides/build/) from a checkout or CI. In TypeScript,
+`client.createBuild(request, source)` accepts a `NewBuild` and a gzipped
+tarball as a `Uint8Array`. Omit `source` for a pinned remote flake. Use
+`builds` to list builds, `build` to follow a version and `buildLog` to read
+from a byte offset. Download the artifact from `buildArtifactUrl(id)` using
+the signed-in browser session or an authenticated request. Use `stopBuild`
+to cancel or `deleteBuild` to remove a finished build.
+
 ## Desktop input and pixels
 
-These helpers are available from source and require a release newer than 0.6.0.
+These helpers require dvm-run 0.7.0 or later.
 
 On a desktop image, start the desktop once. If the sandbox already has
 a running desktop, reuse the command ID from the call that matches

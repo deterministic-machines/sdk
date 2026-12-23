@@ -1,3 +1,6 @@
+mod network;
+pub use network::SandboxNetwork;
+
 use std::collections::HashSet;
 use std::fmt;
 use std::ops::RangeInclusive;
@@ -5,7 +8,7 @@ use std::ops::RangeInclusive;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Capacity, ImageReference, Run, RunState, SandboxCompose, SandboxId, SandboxNetwork, Timestamp,
+    BuildId, Capacity, ImageReference, Run, RunState, SandboxCompose, SandboxId, Timestamp,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +21,10 @@ pub struct Sandbox {
     pub run: Run,
     #[serde(default)]
     pub branched_from: Option<BranchedFrom>,
+    /// The build it is a boot of, which alone drives it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub build: Option<BuildId>,
 }
 
 /// The sandbox one was branched from, and the point of its recording the
@@ -136,7 +143,10 @@ pub struct SandboxBoot {
 
 impl Sandbox {
     pub fn accepts_shells(&self) -> bool {
-        self.run.state == RunState::Running && self.is_live() && self.spec.takes_commands()
+        self.build.is_none()
+            && self.run.state == RunState::Running
+            && self.is_live()
+            && self.spec.takes_commands()
     }
 
     /// The process started and a branch, if any, switched to live.
@@ -671,6 +681,7 @@ mod tests {
             spec: SandboxSpec::try_from(draft()).unwrap(),
             run: run(1, RunState::Queued, 1),
             branched_from: None,
+            build: None,
         };
         assert_eq!(sandbox.run.clone().active_version(), Ok(1));
         assert!(sandbox.take(&run(1, RunState::Running, 2)));
@@ -704,6 +715,7 @@ mod tests {
                 evaluation: None,
             },
             branched_from: None,
+            build: None,
         };
         assert!(
             sandbox(RunState::Stopped, false, false)

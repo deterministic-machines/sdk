@@ -20,6 +20,7 @@ const sections = [
     pages: [
       "guides/sessions",
       "guides/programs",
+      "guides/build",
       "guides/network",
       "guides/environment",
       "guides/inspect",

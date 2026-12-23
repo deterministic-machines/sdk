@@ -175,6 +175,12 @@ expose! { Client(sdk::Client) as c {
         let output=c.sandbox_output_after(id,offset,stderr_offset).await?.output;
         Ok(Reply::Output(None,output.stdout.into_bytes(),output.stderr.into_bytes()))
     },
+    create_build(build:NewBuild) [source] => json(c.create_build(&build,source.unwrap_or_default()).await?),
+    builds(before:Option<BuildId>) => json(c.builds(before).await?),
+    build(id:BuildId,newer_than:Option<u64>) => json(c.build(id,newer_than).await?),
+    build_log(id:BuildId,offset:u64) => frame(c.build_log(id,offset).await?),
+    stop_build(id:BuildId) => json(c.stop_build(id).await?),
+    delete_build(id:BuildId) => json(c.delete_build(id).await?),
     sandbox_calls(id:SandboxId) => json(c.sandbox_calls(id).await?),
     call_output(id:SandboxId,call:u64) => json(c.call_output(id,call).await?),
     seek(id:SandboxId,seek:SeekSandbox,after:Option<u64>) => json(c.seek(id,&seek,after).await?),

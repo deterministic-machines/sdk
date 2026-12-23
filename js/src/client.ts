@@ -115,6 +115,29 @@ export class Client {
   callOutput = (id: number, callId: number): Promise<api.CallOutput> =>
     call(this.#core.call_output(JSON.stringify([id, callId])));
 
+  /** Queues a build. `source` is the gzipped tar a local installable is of.
+   * Not retried once it may have reached dvm.run: a lost answer can hide a
+   * build it made. */
+  createBuild = (build: api.NewBuild, source?: Uint8Array): Promise<api.Build> =>
+    call(this.#core.create_build(JSON.stringify([build]), undefined, source));
+  builds = (before?: number): Promise<api.BuildsPage> => call(this.#core.builds(JSON.stringify([before])));
+  /** The build at once, or once it is newer than the version last seen. */
+  build = (id: number, newerThan?: number, signal?: AbortSignal): Promise<api.Build> =>
+    call(this.#core.build(JSON.stringify([id, newerThan]), signal), signal);
+  /** Read from `offset`, waiting for new log bytes while the build runs. */
+  buildLog = async (
+    id: number,
+    offset: number,
+    signal?: AbortSignal,
+  ): Promise<{ part: api.BuildLogPart; bytes: Bytes }> => {
+    const [part, bytes] = await call(this.#core.build_log(JSON.stringify([id, offset]), signal), signal);
+    return { part, bytes };
+  };
+  stopBuild = (id: number): Promise<api.Build> => call(this.#core.stop_build(JSON.stringify([id])));
+  /** Deletes the build, its artifact and its recordings. */
+  deleteBuild = (id: number): Promise<void> => call(this.#core.delete_build(JSON.stringify([id])));
+  buildArtifactUrl = (id: number): string => this.#core.artifact_url(JSON.stringify([id]));
+
   seek = (
     id: number,
     target: api.SeekTarget,
