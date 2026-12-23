@@ -13,8 +13,8 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use dvm_run::api::{
-    Build, BuildArtifact, BuildId, BuildLogPart, BuildOutput, BuildState, NewBuild, SandboxId,
-    Timestamp, encode_frame,
+    Build, BuildArtifact, BuildId, BuildLogPart, BuildOutput, BuildState, EarlierBuild, NewBuild,
+    SandboxId, Timestamp, encode_frame,
 };
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
@@ -93,12 +93,18 @@ fn build(request: &NewBuild, state: BuildState, archive: &[u8]) -> Build {
         capacity: request.capacity,
         inputs: Some(SandboxId::new(8)),
         recording: (!state.is_active()).then(|| SandboxId::new(9)),
+        started_from: None,
         derivation: None,
+        reused: None,
         outputs: if succeeded {
             vec![output("out"), output("doc")]
         } else {
             Vec::new()
         },
+        earlier: (succeeded && request.rebuild).then(|| EarlierBuild {
+            id: BuildId::new(3),
+            same: archive == artifact(),
+        }),
         artifact: succeeded.then(|| BuildArtifact {
             name: "tool.tar.gz".to_owned(),
             bytes: archive.len() as u64,
@@ -148,7 +154,10 @@ async fn serving(state: BuildState, made: Vec<u8>, served: Vec<u8>) -> Platform 
         )
         .route(
             "/api/builds/4",
-            get(move || async move { Json(build(&reading.lock().unwrap()[0].0, state, &made)) }),
+            get(move || async move {
+                let asked = reading.lock().unwrap();
+                Json(build(&asked.last().unwrap().0, state, &made))
+            }),
         )
         .route("/api/builds/4/artifact", get(move || async move { served }));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -281,9 +290,14 @@ async fn a_checkout_is_sent_as_git_tracks_it_and_its_outputs_are_unpacked() {
     fs::write(root.join("secret"), "untracked").unwrap();
     fs::remove_file(root.join("gone")).unwrap();
     let saved = platform
-        .dvm(root, &["./nix#tool", "--archive", "tool.tar.gz"])
+        .dvm(
+            root,
+            &["./nix#tool", "--rebuild", "--archive", "tool.tar.gz"],
+        )
         .await;
     assert!(saved.status.success(), "{saved:?}");
+    let log = String::from_utf8(saved.stderr).unwrap();
+    assert!(log.contains("Build 3 made the same bytes"), "{log}");
     assert_eq!(fs::read(root.join("tool.tar.gz")).unwrap(), artifact());
     let (request, source) = platform.asked().remove(1);
     assert_eq!(request.installable.to_string(), "./nix#tool");
@@ -404,6 +418,23 @@ async fn a_download_that_is_not_whole_changes_nothing() {
         let kept = platform.cache.path().join("dvm/builds");
         assert!(!kept.exists() || names(&kept).is_empty());
     }
+}
+
+#[tokio::test]
+async fn a_rebuild_that_made_other_bytes_fails_with_them_saved() {
+    let other = b"other".to_vec();
+    let platform = serving(BuildState::Succeeded, other.clone(), other.clone()).await;
+    let directory = tempfile::tempdir().unwrap();
+    let remote = format!("github:o/r/{COMMIT}");
+    let arguments = [&remote, "--rebuild", "--archive", "tool.tar.gz"];
+    let failed = platform.dvm(directory.path(), &arguments).await;
+    assert_eq!(failed.status.code(), Some(1));
+    let log = String::from_utf8(failed.stderr).unwrap();
+    assert!(log.contains("build 3 made other bytes"), "{log}");
+    assert_eq!(
+        fs::read(directory.path().join("tool.tar.gz")).unwrap(),
+        other
+    );
 }
 
 #[tokio::test]
