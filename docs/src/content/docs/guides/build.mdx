@@ -37,13 +37,35 @@ compressed. `.git` is not uploaded.
 
 A build is one machine that boots twice:
 
-1. **Fetch the inputs.** With the network, Nix evaluates the flake and
-   fetches what the package's derivation needs.
+1. **Prepare.** With the network, Nix evaluates the flake and fetches what
+   the package's derivation needs. Then the network goes, and Nix builds the
+   dependencies that `cache.nixos.org` doesn't have.
 2. **Build.** The machine reboots with no network at all, and Nix builds that
-   derivation, never taking the result itself from a cache.
+   one derivation, never taking the result itself from a cache.
 
 Both boots are recorded. [Seek to any point](/guides/inspect/) of the second
 one to see the files and processes as the package was built.
+
+A derivation sees the directories, users and environment it would see in
+Nix's own sandbox. A reproducible package has the same NAR hash here as from
+`nix build` on your machine.
+
+## Building again
+
+A build starts from the files your last one saved, so it fetches and builds
+only what is new. There is no cache to set up, name or clear. If one of your
+builds made the same derivation already, nothing is built: the new build has
+that one's recording and outputs.
+
+To check that a package is reproducible, build it from nothing:
+
+```sh
+dvm build .#default --rebuild
+```
+
+It fails if your last build of the same derivation made other bytes. The
+outputs are saved all the same, to compare them. This needs dvm-run 0.8.0 or
+later.
 
 ## Outputs
 
@@ -64,10 +86,11 @@ or replaces an earlier one, only once the whole download is checked.
 | --- | --- |
 | `--out PATH` | link to the package here instead of `./result` |
 | `--archive FILE` | save all the outputs as one `.tar.gz` instead |
+| `--rebuild` | use nothing earlier builds made or saved, and fail if the bytes differ from theirs |
 | `--cpus N`, `--memory MIB` | the machine's size, 2 vCPUs and 4096 MiB unless told |
 
 The command exits with 0 once the outputs are saved, and with 1 if the build
-fails. Ctrl-C stops the build.
+or its comparison fails. Ctrl-C stops the build.
 
 The log ends with each output's store path and NAR hash, which `nix
 path-info --json` gives for the same package built elsewhere. A package that
@@ -112,8 +135,6 @@ command follows it again.
   checkout.
 - A flake's `nixConfig`, such as its own caches, is ignored, and importing
   from a derivation is refused.
-- Dependencies missing from `cache.nixos.org` are built too, in the second
-  boot. Those that download a fixed hash run in the first.
 - The outputs may be at most 512 MiB compressed.
 - Each boot runs as a sandbox: it draws credit and counts toward your
   [plan's limits](/concepts/plans/).

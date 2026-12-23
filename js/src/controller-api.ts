@@ -79,11 +79,26 @@ export type BranchSandbox = { thread: number, event: number, };
 export type BranchedFrom = { sandbox: SandboxId, thread: number, event: number, recording_ns: number | null, switched_at: Timestamp | null, };
 
 /**
- * A package's build. dvm.run fetches what it needs in one recorded boot,
- * `inputs`, and builds it in the machine's next, `recording`, which has no
- * network from its start.
+ * A package's build. dvm.run makes what it needs in one recorded boot,
+ * `inputs`, and builds it alone in the machine's next, `recording`, which
+ * has no network from its start.
  */
-export type Build = { id: BuildId, installable: Installable, source: BuildSource | null, state: BuildState, inputs: SandboxId | null, recording: SandboxId | null, derivation: string | null, outputs: Array<BuildOutput>, artifact: BuildArtifact | null, created_at: Timestamp, ended_at: Timestamp | null, version: number, cpus: number, memory_mib: number, };
+export type Build = { id: BuildId, installable: Installable, source: BuildSource | null, state: BuildState, inputs: SandboxId | null, recording: SandboxId | null,
+/**
+ * The build whose files `inputs` started with, so as to make only what
+ * they lack.
+ */
+started_from: BuildId | null, derivation: string | null,
+/**
+ * The build that had made the same derivation already: `recording`,
+ * `outputs` and `artifact` are that one's.
+ */
+reused: BuildId | null, outputs: Array<BuildOutput>,
+/**
+ * What the build before it that made the same derivation shows of it,
+ * if this one succeeded without reusing one.
+ */
+earlier: EarlierBuild | null, artifact: BuildArtifact | null, created_at: Timestamp, ended_at: Timestamp | null, version: number, cpus: number, memory_mib: number, };
 
 /**
  * `GET /api/builds/{id}/artifact`: a gzipped tar with each output under its
@@ -246,6 +261,15 @@ export type DirectoryEntry = { name: FileName, file: number, type: FileType, };
 export type DirectoryPage = { entries: Array<DirectoryEntry>, next: number | null, };
 
 export type DvmStop = { thread: number, process: number, operations: number, event: number, recording_ns: number | null, at: StopEvent, stats: { [key in string]: number }, };
+
+/**
+ * An earlier build of the same derivation.
+ */
+export type EarlierBuild = { id: BuildId,
+/**
+ * Whether it made the same bytes, as a reproducible package's builds do.
+ */
+same: boolean, };
 
 export type EnvironmentVariable = { name: string, value: string, };
 
@@ -448,7 +472,12 @@ export type NewApiKey = { name: string, };
  * the `source` a local installable is of, a gzipped tar of its files, and
  * otherwise empty.
  */
-export type NewBuild = { installable: Installable, source?: BuildSource, cpus: number, memory_mib: number, };
+export type NewBuild = { installable: Installable, source?: BuildSource,
+/**
+ * Use nothing earlier builds made or saved, and compare the bytes with
+ * those of the last one that made the same derivation.
+ */
+rebuild?: boolean, cpus: number, memory_mib: number, };
 
 /**
  * A key to add: `POST /api/ssh-keys`, its `public_key` one line of

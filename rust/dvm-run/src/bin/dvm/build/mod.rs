@@ -3,7 +3,7 @@ use std::io::{self, Seek, Write};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use dvm_run::api::{Build, BuildArtifact, BuildState, Capacity, NewBuild};
+use dvm_run::api::{Build, BuildArtifact, BuildState, Capacity, EarlierBuild, NewBuild};
 use dvm_run::{Client, Error};
 use sha2::{Digest, Sha256};
 
@@ -28,6 +28,10 @@ pub struct Options {
     /// Save the outputs as one .tar.gz here instead.
     #[arg(long, value_name = "FILE", conflicts_with = "out")]
     archive: Option<PathBuf>,
+    /// Use nothing your earlier builds made or saved, and fail if the last
+    /// one of the same derivation made other bytes.
+    #[arg(long)]
+    rebuild: bool,
     #[arg(long, default_value_t = 2)]
     cpus: u32,
     #[arg(long, value_name = "MIB", default_value_t = 4096)]
@@ -59,6 +63,7 @@ pub async fn build(
     let request = NewBuild {
         installable,
         source,
+        rebuild: options.rebuild,
         capacity: Capacity {
             cpus: options.cpus,
             memory_mib: options.memory,
@@ -108,6 +113,15 @@ pub async fn build(
         }
     }
     report(&ended);
+    if options.rebuild {
+        match ended.earlier {
+            None => eprintln!("No earlier build made this derivation."),
+            Some(EarlierBuild { id, same: true }) => eprintln!("Build {id} made the same bytes."),
+            Some(EarlierBuild { id, same: false }) => {
+                return Err(format!("build {id} made other bytes of the same derivation").into());
+            }
+        }
+    }
     Ok(0)
 }
 

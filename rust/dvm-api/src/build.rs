@@ -170,6 +170,11 @@ pub struct NewBuild {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional))]
     pub source: Option<BuildSource>,
+    /// Use nothing earlier builds made or saved, and compare the bytes with
+    /// those of the last one that made the same derivation.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "typescript", ts(optional, as = "Option<bool>"))]
+    pub rebuild: bool,
     #[serde(flatten)]
     pub capacity: Capacity,
 }
@@ -219,9 +224,9 @@ impl BuildSource {
     }
 }
 
-/// A package's build. dvm.run fetches what it needs in one recorded boot,
-/// `inputs`, and builds it in the machine's next, `recording`, which has no
-/// network from its start.
+/// A package's build. dvm.run makes what it needs in one recorded boot,
+/// `inputs`, and builds it alone in the machine's next, `recording`, which
+/// has no network from its start.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
@@ -234,8 +239,17 @@ pub struct Build {
     pub state: BuildState,
     pub inputs: Option<SandboxId>,
     pub recording: Option<SandboxId>,
+    /// The build whose files `inputs` started with, so as to make only what
+    /// they lack.
+    pub started_from: Option<BuildId>,
     pub derivation: Option<String>,
+    /// The build that had made the same derivation already: `recording`,
+    /// `outputs` and `artifact` are that one's.
+    pub reused: Option<BuildId>,
     pub outputs: Vec<BuildOutput>,
+    /// What the build before it that made the same derivation shows of it,
+    /// if this one succeeded without reusing one.
+    pub earlier: Option<EarlierBuild>,
     pub artifact: Option<BuildArtifact>,
     pub created_at: Timestamp,
     pub ended_at: Option<Timestamp>,
@@ -272,6 +286,16 @@ impl BuildState {
             Self::Stopped => "stopped",
         }
     }
+}
+
+/// An earlier build of the same derivation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+pub struct EarlierBuild {
+    pub id: BuildId,
+    /// Whether it made the same bytes, as a reproducible package's builds do.
+    pub same: bool,
 }
 
 /// One of the derivation's outputs, as Nix names it.

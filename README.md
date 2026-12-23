@@ -59,7 +59,7 @@ current origin's cookie. The controller still requires a browser session
 to manage API keys, approve logins, or open a billing checkout or portal.
 Operator and runner operations are private.
 
-The release tags are `python-v0.7.0`, `js-v0.7.0` and `rust-v0.7.0`.
+The release tags are `python-v0.8.0`, `js-v0.8.0` and `rust-v0.8.0`.
 
 ## Bytes on the wire
 

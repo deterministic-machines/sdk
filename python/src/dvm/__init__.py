@@ -45,7 +45,7 @@ from dvm.run_state import RunState
 from dvm.sandbox import AsyncBranch, AsyncSandbox, AsyncService, BranchedFrom
 from dvm.sandbox_session import AsyncCommand, CommandResult
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
 
 __all__ = [
     "FILM_FORMAT",
