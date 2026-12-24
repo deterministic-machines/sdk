@@ -128,14 +128,16 @@ impl Controller {
         }
     }
 
-    pub async fn sandboxes(&self, before: Option<SandboxId>) -> Result<SandboxesPage> {
-        self.json(
-            Method::GET,
-            "/sandboxes",
-            &optional("before", before),
-            None::<&()>,
-        )
-        .await
+    /// The newest sandboxes made before `before`, of every product or of one.
+    pub async fn sandboxes(
+        &self,
+        before: Option<SandboxId>,
+        product: Option<Product>,
+    ) -> Result<SandboxesPage> {
+        let mut query = optional("before", before);
+        query.extend(optional("product", product));
+        self.json(Method::GET, "/sandboxes", &query, None::<&()>)
+            .await
     }
     pub async fn sandbox(&self, id: SandboxId) -> Result<Sandbox> {
         self.get(&format!("/sandboxes/{id}")).await

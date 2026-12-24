@@ -107,7 +107,7 @@ recording time in `recording_ns` and a picture that can be absent.
 
 | Call | Returns | |
 | --- | --- | --- |
-| `Sandbox.create(image, *, command=None, compose=None, entrypoint=None, cpus=None, memory_mib=None, seed=None, env=None, name=None, network=None, allow=None, api_key=None, api_url=None)` | `Sandbox` | Makes a sandbox; returns once it runs, or has exited. `network` is `"public"`, `"none"` or `"allowlist"`; `allow` alone makes an allowlist. |
+| `Sandbox.create(image, *, command=None, compose=None, entrypoint=None, cpus=None, memory_mib=None, seed=None, env=None, name=None, product=None, network=None, allow=None, api_key=None, api_url=None)` | `Sandbox` | Makes a sandbox; returns once it runs, or has exited. `product` is `"rle"` or `"computer"`. `network` is `"public"`, `"none"` or `"allowlist"`; `allow` alone makes an allowlist. |
 | `Sandbox.connect(sandbox_id, *, api_key=None, api_url=None)` | `Sandbox` | A handle to a sandbox made elsewhere. |
 | `.id`, `.name` | `int`, `str` | |
 | `.spec` | `dict` | The sandbox's spec as the API gives it. |

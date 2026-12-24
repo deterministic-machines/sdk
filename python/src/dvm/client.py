@@ -71,8 +71,8 @@ class AsyncClient:
     async def collect_login(self, token: str):
         return await _call(self._client.collect_login, token)
 
-    async def sandboxes(self, before: int | None = None):
-        return await _call(self._client.sandboxes, before)
+    async def sandboxes(self, before: int | None = None, product: str | None = None):
+        return await _call(self._client.sandboxes, before, product)
 
     async def sandbox(self, sandbox: int):
         return await _call(self._client.sandbox, sandbox)

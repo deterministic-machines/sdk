@@ -1,4 +1,4 @@
-use crate::{EnvironmentVariable, SandboxDraft, SandboxNetwork, SandboxSpec, SpecField};
+use crate::{EnvironmentVariable, SandboxDraft, SandboxSpec, SpecField};
 use serde::{Deserialize, Serialize};
 /// The new-sandbox form as a person types it: the text a draft is read
 /// from. The panel sends it to `POST /api/sandboxes/check` as it's typed,
@@ -96,14 +96,13 @@ impl SandboxForm {
         let draft = SandboxDraft {
             name: self.name.trim().to_owned(),
             image: self.image.trim().to_owned(),
-            compose: None,
             entrypoint,
             command,
             environment,
             cpus: self.cpus,
             memory_mib: self.memory_mib,
             seed,
-            network: SandboxNetwork::default(),
+            ..SandboxDraft::default()
         };
         SandboxSpec::try_from(draft)
             .map_err(|refused| (refused.field().into(), refused.to_string()))

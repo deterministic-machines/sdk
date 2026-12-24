@@ -80,7 +80,7 @@ branch prefix.
 | `.connect_sandbox(id).await` | `Result<Sandbox>` | A handle to a sandbox made elsewhere. |
 
 `SandboxBuilder` configures `.compose(project)`, `.command(argv)`, `.entrypoint(s)`, `.cpus(n)`,
-`.memory_mib(n)`, `.seed(n)`, `.env(name, value)`, `.name(s)`, and
+`.memory_mib(n)`, `.seed(n)`, `.env(name, value)`, `.name(s)`, `.product(Product)`, and
 `.network(SandboxNetwork)`. Dropping the future before the sandbox starts
 stops the sandbox.
 

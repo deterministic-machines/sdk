@@ -129,6 +129,7 @@ class AsyncSandbox(_Commands):
         seed: Optional[int] = None,
         env: Optional[Mapping[str, str]] = None,
         name: Optional[str] = None,
+        product: Optional[str] = None,
         network: Optional[str] = None,
         allow: Optional[Sequence[str]] = None,
         api_key: Optional[str] = None,
@@ -138,7 +139,8 @@ class AsyncSandbox(_Commands):
         process started. Without command or entrypoint it runs the sandbox
         server and takes commands; the image's own program does not run.
         Defaults: 1 vCPU, 1024 MiB, seed 0, the image's environment, user
-        and directory, and a name from the image. ``network`` is where its
+        and directory, and a name from the image. ``product`` is the one it
+        belongs to, ``rle`` unless it's ``computer``. ``network`` is where its
         connections out may go (:meth:`set_network`): ``public`` unless
         given. For a prebuilt Compose project pass ``compose`` with ``main`` and
         ``services``. The main service must use ``image``. Commands default to main."""
@@ -151,6 +153,7 @@ class AsyncSandbox(_Commands):
             "memory_mib": memory_mib,
             "seed": seed,
             "name": name,
+            "product": product,
         }
         draft.update(
             {field: value for field, value in given.items() if value is not None}

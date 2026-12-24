@@ -264,7 +264,7 @@ until `more` is false. See the [shared wire format](../../README.md#bytes-on-the
 
 The client also exposes the [controller operations](https://docs.rs/dvm-run/latest/dvm_run/struct.Controller.html).
 Use `client.events(None)` and await `events.next()` before taking a snapshot
-with `client.sandboxes(None).await`. On a disconnect the next read reconnects.
+with `client.sandboxes(None, None).await`. On a disconnect the next read reconnects.
 Refresh the snapshot on every `ControllerEvent::Ready`. Pass a run ID to
 `events` for its output and calls. API keys cannot manage keys, approve
 CLI logins, start checkout, or open the billing portal.

@@ -27,7 +27,7 @@ are the corresponding handles for started commands.
 
 `Sandbox.create(image, ...)` returns once the sandbox runs (or has exited).
 Keyword arguments: `command`, `entrypoint`, `cpus`, `memory_mib`, `seed`,
-`env`, `name`, `network`, `allow`, `api_key`, and `api_url`.
+`env`, `name`, `product`, `network`, `allow`, `api_key`, and `api_url`.
 
 Use a `with` block (`async with` for `AsyncSandbox`). When the block exits,
 a sandbox that hasn't ended is stopped, and the block waits until it has

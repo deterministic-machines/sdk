@@ -35,6 +35,7 @@ Creates a sandbox and returns `201` with it. Request body fields:
 | `memory_mib` | integer | 1024 |
 | `seed` | integer | 0 |
 | `name` | string | from the image |
+| `product` | `"rle"` or `"computer"`: where the dashboard lists it. Its branches and reboots stay there | `"rle"` |
 | `environment` | `[{"name": …, "value": …}]` | the image's alone |
 | `network` | `{"mode": "public"}`, `{"mode": "none"}`, or `{"mode": "allowlist", "allow": […]}` | `public` |
 
