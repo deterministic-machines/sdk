@@ -21,7 +21,7 @@ pub use credentials::{credentials_path, save_key};
 #[cfg(not(target_arch = "wasm32"))]
 pub use login::{LoggedIn, login};
 
-pub const DEFAULT_API_URL: &str = "https://dashboard.dvm.run";
+pub const DEFAULT_API_URL: &str = "https://api.dvm.run";
 
 /// The controller answers a `?newer_than=` read within 30 s, and keeps a
 /// quiet event stream alive with comments more often than this.
@@ -53,7 +53,7 @@ pub struct Controller {
 pub(crate) type Query<'a> = &'a [(&'a str, String)];
 
 impl Client {
-    /// dvm.run at `DVM_API_URL`, else `https://dashboard.dvm.run`, with the key
+    /// dvm.run at `DVM_API_URL`, else `https://api.dvm.run`, with the key
     /// in `DVM_API_KEY`, else the one `dvm login` saved for it.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn from_env() -> Result<Self> {
@@ -79,7 +79,7 @@ impl Client {
         Self::with_key(api_url.into(), Some(api_key.into()))
     }
 
-    /// Use the browser's same-origin session, or start a terminal login.
+    /// Use the browser's session at `api_url`, or start a terminal login.
     pub fn anonymous(api_url: impl Into<String>) -> Self {
         Self::with_key(api_url.into(), None)
     }
@@ -239,6 +239,9 @@ impl Controller {
         };
         match &self.key {
             Some(key) => request.bearer_auth(key),
+            #[cfg(target_arch = "wasm32")]
+            None => request.fetch_credentials_include(),
+            #[cfg(not(target_arch = "wasm32"))]
             None => request,
         }
     }
