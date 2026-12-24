@@ -18,7 +18,7 @@ await init({
   module_or_path: wasm.protocol === "file:" ? await (await import("node:fs/promises")).readFile(wasm) : wasm,
 });
 
-export const DEFAULT_API_URL = "https://dashboard.dvm.run";
+export const DEFAULT_API_URL = "https://api.dvm.run";
 export interface ClientOptions {
   apiUrl?: string;
   apiKey?: string;
@@ -35,11 +35,7 @@ function apiUrlOf(given?: string): string {
 }
 
 export async function connect({ apiKey, apiUrl }: ClientOptions): Promise<NativeClient> {
-  if (typeof window !== "undefined" && !apiKey) {
-    if (apiUrl && new URL(apiUrl).origin !== window.location.origin)
-      throw new DvmError("a browser session requires a same-origin API");
-    return open(window.location.origin);
-  }
+  if (typeof window !== "undefined" && !apiKey) return open(apiUrl || window.location.origin);
   const url = apiUrlOf(apiUrl);
   const key =
     apiKey ||

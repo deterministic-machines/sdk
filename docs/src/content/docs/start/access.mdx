@@ -66,13 +66,13 @@ minutes.
 - `--no-browser` prints the URL only. Over SSH, open it in any signed-in
   browser.
 - `--api-url URL` targets another dvm.run instance instead of `DVM_API_URL`
-  or `https://dashboard.dvm.run`.
+  or `https://api.dvm.run`.
 
 The key is saved in `dvm/credentials.json` under `$XDG_CONFIG_HOME` (or
 `~/.config`), readable only by you and keyed by API URL. Logging in again
-for the same API URL replaces its saved key. If you signed in on the previous
-host, run `dvm login` again for `https://dashboard.dvm.run` after updating
-the SDK.
+for the same API URL replaces its saved key. SDKs before 0.8 call the API at
+its previous host, `https://dashboard.dvm.run`: update, then run `dvm login`
+again.
 
 <Aside>
 Browser login requires human approval. For unattended agents, create a dashboard
@@ -181,7 +181,7 @@ API URL order:
 
 1. Passed in code.
 2. `DVM_API_URL`.
-3. `https://dashboard.dvm.run`.
+3. `https://api.dvm.run`.
 
 API key order:
 

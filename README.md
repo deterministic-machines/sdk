@@ -54,9 +54,10 @@ dvm CLI ────────────────────────
 ```
 
 Use `Client` in Rust or JavaScript and `AsyncClient` in Python for the
-operations the dashboard uses. `Client.session()` in a browser uses the
-current origin's cookie. The controller still requires a browser session
-to manage API keys, approve logins, or open a billing checkout or portal.
+operations the dashboard uses. `Client.session(apiUrl)` in a browser uses the
+session cookie there, at the page's own origin unless given. The controller
+still requires a browser session to manage API keys, approve logins, or open
+a billing checkout or portal.
 Operator and runner operations are private.
 
 The release tags are `python-v0.8.0`, `js-v0.8.0` and `rust-v0.8.0`.

@@ -32,9 +32,9 @@ export class Client {
     return new Client(await connect(options));
   }
 
-  /** Use the session cookie on the page's own origin. */
-  static session() {
-    return new Client(core.open(globalThis.location.origin));
+  /** Use the browser's session cookie at `apiUrl`, the page's own origin unless given. */
+  static session(apiUrl = globalThis.location.origin) {
+    return new Client(core.open(apiUrl));
   }
 
   me = (): Promise<api.Account> => call(this.#core.me("[]"));

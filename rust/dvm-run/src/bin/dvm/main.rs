@@ -14,7 +14,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 #[derive(Parser)]
 #[command(name = "dvm", version, about = "Manage computers on dvm.run")]
 struct Cli {
-    /// Controller URL (defaults to DVM_API_URL or https://dashboard.dvm.run).
+    /// Controller URL (defaults to DVM_API_URL or https://api.dvm.run).
     #[arg(long, global = true)]
     api_url: Option<String>,
     #[command(subcommand)]

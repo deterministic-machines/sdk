@@ -20,7 +20,7 @@ pub struct LoggedIn {
 }
 
 /// Logs this machine in to dvm.run at `api_url`, else `DVM_API_URL`, else
-/// `https://dashboard.dvm.run`, once its user approves the login in their
+/// `https://api.dvm.run`, once its user approves the login in their
 /// browser: the key it was given. `say` is told what to do; with
 /// `open_browser`, the page that approves it opens here.
 pub async fn login(
