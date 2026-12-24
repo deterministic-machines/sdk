@@ -124,7 +124,7 @@ that exact prefix as shared with a branch.
 
 | Call | Resolves to | |
 | --- | --- | --- |
-| `Sandbox.create(image, options?)` | `Sandbox` | Makes a sandbox; resolves once it runs, or has exited. Options: `command`, `compose`, `entrypoint`, `cpus`, `memoryMib`, `seed`, `env`, `name`, `network`, `allow`, `apiKey`, `apiUrl`, `signal`. Aborting `signal` while it starts stops it. |
+| `Sandbox.create(image, options?)` | `Sandbox` | Makes a sandbox; resolves once it runs, or has exited. Options: `command`, `compose`, `entrypoint`, `cpus`, `memoryMib`, `seed`, `env`, `name`, `product`, `network`, `allow`, `apiKey`, `apiUrl`, `signal`. Aborting `signal` while it starts stops it. |
 | `Sandbox.connect(sandboxId, options?)` | `Sandbox` | A handle to a sandbox made elsewhere. Options: `apiKey`, `apiUrl`, `signal`. |
 | `.id`, `.name` | `number`, `string` | |
 | `.spec` | `SandboxSpec` | A copy of the sandbox's spec. |

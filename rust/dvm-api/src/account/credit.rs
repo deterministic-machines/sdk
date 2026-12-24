@@ -36,6 +36,9 @@ pub struct UserCredit {
     /// What their sandboxes still going hold of the balance: each its whole
     /// time limit.
     pub reserved: i64,
+    /// How many of their sandboxes are still going, which their plan may limit.
+    #[serde(default)]
+    pub active_runs: u32,
     /// What a vCPU costs an hour.
     pub vcpu_hour: i64,
     /// What a GiB of memory costs an hour.

@@ -33,7 +33,7 @@ The program inherits the image's environment, user, and working directory,
 plus any `env` you pass ([Environment and secrets](/guides/environment/)).
 Images must be public; pulls are anonymous.
 
-## Size, seed, and name
+## Size, seed, name, and product
 
 | | Default | Range |
 | --- | --- | --- |
@@ -41,12 +41,15 @@ Images must be public; pulls are anonymous.
 | memory (`memory_mib`, `memoryMib`) | 1024 MiB | 128 to 16384 MiB |
 | `seed` | 0 | 0 to 2<sup>53</sup> − 1 |
 | `name` | from the image | up to 63 lowercase letters, digits and `-`, not starting or ending with `-` |
+| `product` | `rle` | `rle` or `computer` |
 
 Your plan may cap resources below these ranges; larger requests fail with
 your plan's limit ([Plans, limits and credit](/concepts/plans/)). The same
 image, command, and seed run the same way, except where the program reads
 something from outside that differs, such as the network
 ([What a recording holds](/concepts/recording/)). Name is a label for you.
+Product is where the dashboard lists it: **RLE**, for attempts at a task, or
+**Computer**, for a machine you work on.
 
 These options also apply to a [session](/guides/sessions/) (a sandbox
 accepting commands).

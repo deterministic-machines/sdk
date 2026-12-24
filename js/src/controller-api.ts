@@ -521,6 +521,12 @@ time_limit?: number, };
  */
 export type PlanName = "free" | "pro" | "business";
 
+/**
+ * The one product a sandbox belongs to, from when it's made. Its branches and
+ * its next boots belong to the same one.
+ */
+export type Product = "rle" | "computer" | "build";
+
 export type PythonFrame = { function: string, file: string, line?: number, };
 
 /**
@@ -588,7 +594,7 @@ recent_from?: number, revision: number, };
  */
 export type SandboxCompose = { main: string, services: { [key in string]: ComposeService }, };
 
-export type SandboxDraft = { name: string, image: string, compose?: SandboxCompose | null, entrypoint: string | null, command: Array<string>, environment: Array<EnvironmentVariable>, cpus: number, memory_mib: number, seed: number, network: SandboxNetwork, };
+export type SandboxDraft = { product: Product, name: string, image: string, compose?: SandboxCompose | null, entrypoint: string | null, command: Array<string>, environment: Array<EnvironmentVariable>, cpus: number, memory_mib: number, seed: number, network: SandboxNetwork, };
 
 export type SandboxExited = { code: number, };
 
@@ -674,7 +680,7 @@ user?: string | null, } & ({ "argv": Array<string> } | { "script": string });
  */
 export type SandboxScreen = { path: string, thread: number, starts_ns: number, };
 
-export type SandboxSpec = { name: string, image: string, compose?: SandboxCompose | null, entrypoint: string | null, command: Array<string>, environment: Array<EnvironmentVariable>, cpus: number, memory_mib: number, seed: number, network: SandboxNetwork, };
+export type SandboxSpec = { product: Product, name: string, image: string, compose?: SandboxCompose | null, entrypoint: string | null, command: Array<string>, environment: Array<EnvironmentVariable>, cpus: number, memory_mib: number, seed: number, network: SandboxNetwork, };
 
 export type SandboxStarted = { pid: number, argv: Array<string>, };
 
@@ -778,6 +784,10 @@ balance: number,
  * time limit.
  */
 reserved: number,
+/**
+ * How many of their sandboxes are still going, which their plan may limit.
+ */
+active_runs: number,
 /**
  * What a vCPU costs an hour.
  */

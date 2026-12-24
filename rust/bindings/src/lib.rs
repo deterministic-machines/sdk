@@ -155,7 +155,7 @@ expose! { Client(sdk::Client) as c {
     approve_cli_login(token:String) => json(c.approve_cli_login(&token).await?),
     start_login(machine:String) => json(c.start_login(machine).await?),
     collect_login(token:String) => json(c.collect_login(token).await?),
-    sandboxes(before:Option<SandboxId>) => json(c.sandboxes(before).await?),
+    sandboxes(before:Option<SandboxId>,product:Option<Product>) => json(c.sandboxes(before,product).await?),
     sandbox(id:SandboxId) => json(c.sandbox(id).await?),
     check_form(form:SandboxForm) => json(c.check_form(&form).await?),
     enqueue(draft:SandboxDraft) => json(c.enqueue(&draft).await?),

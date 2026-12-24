@@ -3,9 +3,9 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use dvm_run::api::{
     ApiError, ApiKey, BranchSandbox, BranchedFrom, CreatedApiKey, DvmStop, FileName, FileStatus,
-    FileTime, FileType, Me, PathDirectoryEntry, Run, RunId, RunState, Sandbox, SandboxDraft,
-    SandboxId, SandboxSpec, SeekSandbox, SeekTarget, StartedCliLogin, StepPoint, StopEvent,
-    Timestamp, WatchPoint,
+    FileTime, FileType, Me, PathDirectoryEntry, Product, Run, RunId, RunState, Sandbox,
+    SandboxDraft, SandboxId, SandboxSpec, SandboxesPage, SeekSandbox, SeekTarget, StartedCliLogin,
+    StepPoint, StopEvent, Timestamp, WatchPoint,
 };
 use dvm_run::{Client, Error};
 use std::collections::HashMap;
@@ -88,6 +88,37 @@ async fn an_already_exited_program_can_be_created_and_waited() {
         .unwrap();
     assert_eq!(sbx.wait().await.unwrap(), 3);
     assert_eq!(sbx.output().await.unwrap().stdout.bytes(), [255, 0]);
+}
+
+#[tokio::test]
+async fn a_sandbox_is_made_and_listed_in_its_product() {
+    let page = |uri: axum::http::Uri| async move {
+        assert_eq!(uri.query(), Some("before=9&product=computer"));
+        let Json(mut computer) = sandbox(RunState::Running);
+        let mut draft = SandboxDraft::from(computer.spec);
+        draft.product = Product::Computer;
+        computer.spec = SandboxSpec::try_from(draft).unwrap();
+        Json(SandboxesPage {
+            sandboxes: vec![computer],
+            older: false,
+        })
+    };
+    let made = |Json(draft): Json<SandboxDraft>| async move {
+        assert_eq!(draft.product, Product::Computer);
+        sandbox(RunState::Exited { code: 0 })
+    };
+    let client = controller(Router::new().route("/api/sandboxes", get(page).post(made))).await;
+    client
+        .create_sandbox("alpine")
+        .product(Product::Computer)
+        .await
+        .unwrap();
+    let computers = client
+        .sandboxes(Some(SandboxId::new(9)), Some(Product::Computer))
+        .await
+        .unwrap();
+    let products: Vec<Product> = computers.summaries().map(|listed| listed.4).collect();
+    assert_eq!(products, [Product::Computer]);
 }
 
 #[tokio::test]
@@ -175,6 +206,7 @@ async fn login_returns_the_key_approved_in_the_browser() {
                     credit: dvm_run::api::UserCredit {
                         balance: 0,
                         reserved: 0,
+                        active_runs: 0,
                         vcpu_hour: 0,
                         gib_hour: 0,
                     },

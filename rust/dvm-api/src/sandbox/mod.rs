@@ -1,5 +1,7 @@
 mod network;
+mod product;
 pub use network::SandboxNetwork;
+pub use product::Product;
 
 use std::collections::HashSet;
 use std::fmt;
@@ -185,10 +187,13 @@ pub struct SandboxesPage {
 impl SandboxesPage {
     pub const SANDBOXES: usize = 50;
 
-    pub fn summaries(&self) -> impl Iterator<Item = (SandboxId, &'static str, &str, &str)> {
+    pub fn summaries(
+        &self,
+    ) -> impl Iterator<Item = (SandboxId, &'static str, &str, &str, Product)> {
         self.sandboxes.iter().map(|sandbox| {
             let (name, image) = sandbox.spec.summary();
-            (sandbox.id, sandbox.run.state.kind(), name, image)
+            let state = sandbox.run.state.kind();
+            (sandbox.id, state, name, image, sandbox.spec.product())
         })
     }
 }
@@ -216,6 +221,7 @@ impl EnvironmentVariable {
 #[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
 #[serde(default)]
 pub struct SandboxDraft {
+    pub product: Product,
     pub name: String,
     pub image: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -233,6 +239,7 @@ pub struct SandboxDraft {
 impl Default for SandboxDraft {
     fn default() -> Self {
         Self {
+            product: Product::default(),
             name: String::new(),
             image: String::new(),
             compose: None,
@@ -253,6 +260,7 @@ impl Default for SandboxDraft {
 #[serde(try_from = "SandboxDraft", into = "SandboxDraft")]
 #[cfg_attr(feature = "typescript", ts(as = "SandboxDraft"))]
 pub struct SandboxSpec {
+    product: Product,
     name: String,
     image: ImageReference,
     compose: Option<Box<SandboxCompose>>,
@@ -276,6 +284,10 @@ impl SandboxSpec {
 
     fn summary(&self) -> (&str, &str) {
         (&self.name, self.image.as_str())
+    }
+
+    pub fn product(&self) -> Product {
+        self.product
     }
 
     pub fn name(&self) -> &str {
@@ -456,6 +468,7 @@ impl TryFrom<SandboxDraft> for SandboxSpec {
             .check()
             .map_err(|problem| SpecError::new(SpecField::Network, problem))?;
         Ok(Self {
+            product: draft.product,
             name,
             image,
             compose: draft.compose,
@@ -473,6 +486,7 @@ impl TryFrom<SandboxDraft> for SandboxSpec {
 impl From<SandboxSpec> for SandboxDraft {
     fn from(spec: SandboxSpec) -> Self {
         Self {
+            product: spec.product,
             name: spec.name,
             image: spec.image.into(),
             compose: spec.compose,

@@ -4,9 +4,9 @@ use std::future::IntoFuture;
 use std::sync::{Arc, Mutex};
 
 use dvm_api::{
-    BranchMany, BranchSandbox, BranchedFrom, EnvironmentVariable, Evaluation, Run, RunAction,
-    RunOutput, RunState, SandboxBoots, SandboxDraft, SandboxHistory, SandboxId, SandboxNetwork,
-    SandboxSpec, SeekTarget,
+    BranchMany, BranchSandbox, BranchedFrom, EnvironmentVariable, Evaluation, Product, Run,
+    RunAction, RunOutput, RunState, SandboxBoots, SandboxDraft, SandboxHistory, SandboxId,
+    SandboxNetwork, SandboxSpec, SeekTarget,
 };
 
 use crate::command::{CommandLine, RunBuilder, StartBuilder, WriteFileBuilder, no_commands};
@@ -76,6 +76,12 @@ impl SandboxBuilder {
 
     pub fn entrypoint(mut self, entrypoint: impl Into<String>) -> Self {
         self.draft.entrypoint = Some(entrypoint.into());
+        self
+    }
+
+    /// The product it belongs to: [`Product::Rle`] unless given.
+    pub fn product(mut self, product: Product) -> Self {
+        self.draft.product = product;
         self
     }
 

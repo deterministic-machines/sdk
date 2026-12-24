@@ -38,8 +38,8 @@ pub use run::{
 pub use sandbox::SandboxNetwork;
 pub use sandbox::{
     BranchBatch, BranchMany, BranchSandbox, BranchedFrom, EnvironmentVariable, HistoryNode,
-    Sandbox, SandboxBoot, SandboxBoots, SandboxDraft, SandboxHistory, SandboxSpec, SandboxUpgrade,
-    SandboxesPage, SpecError, SpecField,
+    Product, Sandbox, SandboxBoot, SandboxBoots, SandboxDraft, SandboxHistory, SandboxSpec,
+    SandboxUpgrade, SandboxesPage, SpecError, SpecField,
 };
 pub use timestamp::Timestamp;
 
@@ -152,6 +152,7 @@ pub fn export_typescript(config: &ts_rs::Config) -> Result<(), ts_rs::ExportErro
     NewSshKey::export_all(config)?;
     OutputStream::export_all(config)?;
     PathDirectoryEntry::export_all(config)?;
+    Product::export_all(config)?;
     Run::export_all(config)?;
     RunAction::export_all(config)?;
     RunId::export_all(config)?;

@@ -20,7 +20,7 @@ or newer, zero dependencies. Includes the `dvm` CLI
 
 `Sandbox.create(image, options)` resolves once the sandbox runs (or has
 exited). Options: `command`, `entrypoint`, `cpus`, `memoryMib`, `seed`,
-`env`, `name`, `network`, `allow`, `apiKey`, `apiUrl`, and `signal`.
+`env`, `name`, `product`, `network`, `allow`, `apiKey`, `apiUrl`, and `signal`.
 
 Declare sandboxes with `await using`. When the scope exits, a sandbox that
 hasn't ended is stopped, and the scope waits until it has ended; an ended

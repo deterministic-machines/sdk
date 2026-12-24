@@ -59,8 +59,9 @@ export class Client {
   approveCliLogin = (token: string): Promise<void> =>
     call(this.#core.approve_cli_login(JSON.stringify([token])));
 
-  sandboxes = (before?: number): Promise<api.SandboxesPage> =>
-    call(this.#core.sandboxes(JSON.stringify([before])));
+  /** The newest sandboxes made before `before`, of every product or of one. */
+  sandboxes = (before?: number, product?: api.Product): Promise<api.SandboxesPage> =>
+    call(this.#core.sandboxes(JSON.stringify([before, product])));
   sandbox = (id: number): Promise<api.Sandbox> => call(this.#core.sandbox(JSON.stringify([id])));
   checkForm = (form: api.SandboxForm): Promise<api.FormCheck> =>
     call(this.#core.check_form(JSON.stringify([form])));

@@ -30,6 +30,8 @@ export interface SandboxOptions extends ClientOptions, CallOptions {
   seed?: number;
   env?: Record<string, string>;
   name?: string;
+  /** The product it belongs to: `rle` unless given. */
+  product?: "rle" | "computer";
   /** Where its connections out may go (`setNetwork`): `public` unless given. */
   network?: NetworkMode;
   /** An allowlist's entries; alone, they make one. */
@@ -148,6 +150,7 @@ export class Sandbox extends Commands<core.SandboxHandle> implements AsyncDispos
     if (options.memoryMib !== undefined) draft.memory_mib = options.memoryMib;
     if (options.seed !== undefined) draft.seed = options.seed;
     if (options.name !== undefined) draft.name = options.name;
+    if (options.product !== undefined) draft.product = options.product;
     const env = Object.entries(options.env ?? {});
     if (env.length > 0) draft.environment = env.map(([name, value]) => ({ name, value }));
     if (options.network !== undefined || options.allow !== undefined) {

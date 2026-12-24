@@ -29,7 +29,7 @@ enum Action {
         #[arg(long)]
         no_browser: bool,
     },
-    /// List recent computers.
+    /// List your recent dvms, whichever product they belong to.
     Ls,
     /// Start a new recorded terminal. Even hidden input is recorded.
     Shell(Computer),
@@ -141,12 +141,12 @@ async fn run(cli: Cli) -> Result<u8> {
             println!("It's saved in {}.", path.display());
         }
         Action::Ls => {
-            let page = client()?.sandboxes(None).await?;
+            let page = client()?.sandboxes(None, None).await?;
             let mut out = io::stdout().lock();
-            writeln!(out, "ID\tSTATE\tNAME\tIMAGE")?;
-            for (id, state, name, image) in page.summaries() {
+            writeln!(out, "ID\tSTATE\tNAME\tIMAGE\tPRODUCT")?;
+            for (id, state, name, image, product) in page.summaries() {
                 let name = name.replace(char::is_control, " ");
-                writeln!(out, "{id}\t{state}\t{name}\t{image}")?;
+                writeln!(out, "{id}\t{state}\t{name}\t{image}\t{product}")?;
             }
         }
         Action::Boots { id } => {
