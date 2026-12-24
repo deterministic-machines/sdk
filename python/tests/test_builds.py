@@ -15,7 +15,7 @@ def test_a_build_is_sent_with_its_source_and_its_log_read_as_bytes():
         url = urlsplit(target)
         seen.append((method, url.path, parse_qs(url.query), await reader.readexactly(int(length))))
         body = b'{"more":false,"bytes":3}\n\x00\xff\n' if url.path.endswith("/log") else json.dumps(made).encode()
-        writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+        writer.write(b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
         await writer.drain()
         writer.close()
 
