@@ -81,12 +81,6 @@ pub async fn build(
             return Ok(130);
         }
     };
-    if let Some(recording) = ended.recording {
-        eprintln!(
-            "Recording {recording}: {}/dvm/{recording}",
-            client.api_url()
-        );
-    }
     match &ended.state {
         BuildState::Succeeded => (),
         BuildState::Failed { reason } => return Err(format!("the build failed: {reason}").into()),
