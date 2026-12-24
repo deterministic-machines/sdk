@@ -1229,7 +1229,7 @@ async fn idempotent_calls_retry_transient_transport_body_and_gateway_errors() {
             if request.starts_with("GET /api/sandboxes/1 ") {
                 let body = serde_json::to_vec(&sandbox(RunState::Exited { code: 0 }).0).unwrap();
                 let head = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+                    "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
                     body.len()
                 );
                 socket.write_all(head.as_bytes()).await.unwrap();
@@ -1237,7 +1237,7 @@ async fn idempotent_calls_retry_transient_transport_body_and_gateway_errors() {
             } else if request.starts_with("POST /api/sandboxes/1/points/seek ") {
                 let body = serde_json::to_vec(&sample_stop(7, 10, 0, "openat")).unwrap();
                 let head = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+                    "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
                     body.len()
                 );
                 socket.write_all(head.as_bytes()).await.unwrap();
@@ -1246,7 +1246,7 @@ async fn idempotent_calls_retry_transient_transport_body_and_gateway_errors() {
                 let attempt = read_count.fetch_add(1, Ordering::SeqCst);
                 let payload: &[u8] = if attempt == 0 { b"he" } else { b"hello" };
                 socket
-                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n")
+                    .write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 5\r\n\r\n")
                     .await
                     .unwrap();
                 socket.write_all(payload).await.unwrap();

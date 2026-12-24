@@ -87,7 +87,7 @@ def test_a_calls_output_is_asked_by_its_id_given_by_name_or_position():
     async def controller(reader, writer):
         headers = await reader.readuntil(b"\r\n\r\n")
         seen.append(headers.split()[1])
-        writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(answer) + answer)
+        writer.write(b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: %d\r\n\r\n" % len(answer) + answer)
         await writer.drain()
         writer.close()
 
