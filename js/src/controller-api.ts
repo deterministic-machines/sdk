@@ -333,9 +333,9 @@ export type FileType = "regular" | "directory" | "symlink" | "fifo" | "socket" |
 export type FilmPart = { film: SandboxFilm, offset: number, };
 
 /**
- * A film's first `length` bytes, which are the film run `run`'s first
- * too: what a reader has of that film it need not read again. A film
- * run's bytes, once kept, are never others.
+ * A film's first `length` bytes, which are the first of the film `run`
+ * names too: what a reader has of that film it need not read again. The
+ * bytes of a name are never others.
  */
 export type FilmPrefix = { run: RunId, length: number, };
 
@@ -601,8 +601,10 @@ export type SandboxExited = { code: number, };
 /**
  * A sandbox's film, made once by replaying its recording while following
  * its screen's file, and kept: where it is, in its `format`, and how long
- * it is so far. A branch's may start with its parent's up to its cut, its
- * `prefix`. Made again, it's another `run`'s, and starts anew.
+ * it is so far. `run` names its bytes and need not be a run's id. The film
+ * may go on under another name, as a branch's may start with its parent's:
+ * its `prefix` says up to where it's the one of that name. Without one, it
+ * starts anew.
  */
 export type SandboxFilm = { replayed_ns?: number, run: RunId | null, screen: SandboxScreen | null, state: FilmState, format: number, length: number, prefix?: FilmPrefix, };
 
