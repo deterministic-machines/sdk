@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ExecEvent, FrameDecoder, FrameError, RunId};
+use crate::{ExecEvent, RunId};
 
 /// A sandbox's screen: the framebuffer file of the first Xvfb it ran with
 /// `-fbdir <dir>`, `<dir>/Xvfb_screen0`, an XWD image; Xvfb's thread,
@@ -49,8 +49,10 @@ impl SandboxScreen {
 
 /// A sandbox's film, made once by replaying its recording while following
 /// its screen's file, and kept: where it is, in its `format`, and how long
-/// it is so far. A branch's may start with its parent's up to its cut, its
-/// `prefix`. Made again, it's another `run`'s, and starts anew.
+/// it is so far. `run` names its bytes and need not be a run's id. The film
+/// may go on under another name, as a branch's may start with its parent's:
+/// its `prefix` says up to where it's the one of that name. Without one, it
+/// starts anew.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
@@ -68,9 +70,9 @@ pub struct SandboxFilm {
     pub prefix: Option<FilmPrefix>,
 }
 
-/// A film's first `length` bytes, which are the film run `run`'s first
-/// too: what a reader has of that film it need not read again. A film
-/// run's bytes, once kept, are never others.
+/// A film's first `length` bytes, which are the first of the film `run`
+/// names too: what a reader has of that film it need not read again. The
+/// bytes of a name are never others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
@@ -149,74 +151,6 @@ impl FilmRecord {
     }
 }
 
-/// A film's last complete update at or before the point `through`.
-#[derive(Debug)]
-pub struct FilmCutScan {
-    frames: FrameDecoder,
-    through: u64,
-    start: u64,
-    last: Option<FilmCut>,
-    done: bool,
-}
-
-impl FilmCutScan {
-    /// Reads the film from its start.
-    pub fn new(through: u64) -> Self {
-        Self::resume(through, None)
-    }
-
-    /// Reads the film on from `known`, a cut of the same film, if it's at
-    /// or before `through`; from its start otherwise.
-    pub fn resume(through: u64, known: Option<FilmCut>) -> Self {
-        let last = known.filter(|cut| cut.event <= through);
-        Self {
-            frames: FrameDecoder::default(),
-            through,
-            start: last.map_or(0, |cut| cut.length),
-            last,
-            done: last.is_some_and(|cut| cut.event == through),
-        }
-    }
-
-    /// Where in the film the bytes it's given start.
-    pub fn start(&self) -> u64 {
-        self.start
-    }
-
-    /// Whether no later record can belong to the prefix.
-    pub fn is_done(&self) -> bool {
-        self.done
-    }
-
-    /// Returns true once no later record can belong to the prefix.
-    pub fn push(&mut self, bytes: &[u8]) -> Result<bool, FrameError> {
-        if self.done {
-            return Ok(true);
-        }
-        self.frames.push(bytes);
-        while !self.done
-            && let Some(frame) = self.frames.next_frame::<FilmRecord>()
-        {
-            let frame = frame?;
-            match self.start.checked_add(frame.span.end) {
-                Some(end) if frame.header.event <= self.through => {
-                    if let Some(cut) = frame.header.cut(end) {
-                        self.last = Some(cut);
-                        self.done = cut.event == self.through;
-                    }
-                }
-                // Past the point, or past `u64::MAX` bytes, which no film is.
-                _ => self.done = true,
-            }
-        }
-        Ok(self.done)
-    }
-
-    pub fn last_complete(self) -> Option<FilmCut> {
-        self.last
-    }
-}
-
 /// A line of a file's changed pages, as dvm says them (`file-pages`):
 /// the file's size then, none while no regular file is at its path;
 /// whether to start from no file (`reset`); the pages' numbers, of 4096
@@ -281,162 +215,6 @@ mod tests {
             })
         );
         assert_eq!(SandboxScreen::of(&execs[..2]), None);
-    }
-
-    fn record(event: u64, recording_ns: u64, more: bool) -> Vec<u8> {
-        let header = FilmRecord {
-            event,
-            recording_ns,
-            size: Some(4096),
-            reset: event == 3,
-            pages: vec![0],
-            more,
-        };
-        crate::encode_frame(&header, &[event as u8; 5])
-    }
-
-    fn film(records: &[Vec<u8>]) -> Vec<u8> {
-        records.concat()
-    }
-
-    fn cut_of(film: &[u8], event: u64, piece: usize) -> Option<FilmCut> {
-        let mut scan = FilmCutScan::new(event);
-        for bytes in film.chunks(piece) {
-            if scan.push(bytes).unwrap() {
-                break;
-            }
-        }
-        scan.last_complete()
-    }
-
-    fn cut_on_from(film: &[u8], event: u64, piece: usize, known: FilmCut) -> Option<FilmCut> {
-        let mut scan = FilmCutScan::resume(event, Some(known));
-        let mut pieces = film[scan.start() as usize..].chunks(piece);
-        while !scan.is_done()
-            && let Some(bytes) = pieces.next()
-        {
-            scan.push(bytes).unwrap();
-        }
-        scan.last_complete()
-    }
-
-    #[test]
-    fn a_film_is_cut_before_its_first_record_past_the_point_however_its_bytes_come() {
-        let records = [
-            record(3, 100, false),
-            record(9, 200, true),
-            record(9, 200, false),
-            record(14, 300, false),
-        ];
-        let film = film(&records);
-        let through_9 = (records[0].len() + records[1].len() + records[2].len()) as u64;
-        for piece in [1, 7, film.len()] {
-            for event in [9, 10, 13] {
-                assert_eq!(
-                    cut_of(&film, event, piece),
-                    Some(FilmCut {
-                        event: 9,
-                        length: through_9,
-                        recording_ns: 200,
-                    })
-                );
-            }
-            assert_eq!(
-                cut_of(&film, 3, piece),
-                Some(FilmCut {
-                    event: 3,
-                    length: records[0].len() as u64,
-                    recording_ns: 100,
-                })
-            );
-            assert_eq!(cut_of(&film, 2, piece), None);
-            assert_eq!(cut_of(&film, 14, piece).unwrap().length, film.len() as u64);
-        }
-    }
-
-    #[test]
-    fn a_growing_film_can_only_resume_after_a_complete_frame() {
-        let first = record(3, 100, false);
-        let film = film(&[first.clone(), record(9, 200, true), record(9, 200, false)]);
-        for len in 0..film.len() {
-            let expected = (len >= first.len()).then_some(FilmCut {
-                event: 3,
-                length: first.len() as u64,
-                recording_ns: 100,
-            });
-            assert_eq!(cut_of(&film[..len], 20, 7), expected);
-        }
-        assert_eq!(
-            cut_of(&film, 20, 7),
-            Some(FilmCut {
-                event: 9,
-                length: film.len() as u64,
-                recording_ns: 200,
-            })
-        );
-    }
-
-    #[test]
-    fn a_scan_says_once_no_later_record_can_belong_to_the_cut() {
-        let records = [
-            record(3, 100, false),
-            record(9, 200, true),
-            record(9, 200, false),
-            record(14, 300, false),
-        ];
-        for (through, said) in [
-            (9, [false, false, true, true]),
-            (10, [false, false, false, true]),
-            (20, [false; 4]),
-        ] {
-            let mut scan = FilmCutScan::new(through);
-            let pushed = records.each_ref().map(|record| scan.push(record).unwrap());
-            assert_eq!(pushed, said, "through {through}");
-        }
-    }
-
-    #[test]
-    fn a_film_is_cut_alike_read_on_from_any_cut_of_it_no_later_than_the_point() {
-        let records = [
-            record(3, 100, false),
-            record(9, 200, true),
-            record(9, 200, false),
-            record(14, 300, false),
-        ];
-        let film = film(&records);
-        let mut cuts: Vec<FilmCut> = (0..=20)
-            .filter_map(|event| cut_of(&film, event, film.len()))
-            .collect();
-        cuts.dedup();
-        for known in cuts {
-            for len in known.length as usize..=film.len() {
-                for event in 0..=20 {
-                    assert_eq!(
-                        cut_on_from(&film[..len], event, 7, known),
-                        cut_of(&film[..len], event, 7),
-                        "{known:?} through {event} of {len}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_scan_on_from_a_cut_past_any_film_counts_no_further() {
-        let known = FilmCut {
-            event: 3,
-            length: u64::MAX - 1,
-            recording_ns: 100,
-        };
-        let mut scan = FilmCutScan::resume(20, Some(known));
-        assert!(scan.push(&record(9, 200, false)).unwrap());
-        assert_eq!(scan.last_complete(), Some(known));
-    }
-
-    #[test]
-    fn a_film_of_another_shape_has_no_cut() {
-        let mut scan = FilmCutScan::new(20);
-        assert!(scan.push(b"{\"event\":\"one\"}\n").is_err());
     }
 
     #[test]
