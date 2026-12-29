@@ -14,6 +14,8 @@ pub enum Product {
     Computer,
     /// Only `POST /api/builds` makes these.
     Build,
+    /// Only a GitHub Actions job makes these.
+    Ci,
 }
 
 impl Product {
@@ -22,6 +24,7 @@ impl Product {
             Self::Rle => "rle",
             Self::Computer => "computer",
             Self::Build => "build",
+            Self::Ci => "ci",
         }
     }
 }
@@ -36,7 +39,7 @@ impl TryFrom<String> for Product {
     type Error = String;
 
     fn try_from(name: String) -> Result<Self, Self::Error> {
-        [Self::Rle, Self::Computer, Self::Build]
+        [Self::Rle, Self::Computer, Self::Build, Self::Ci]
             .into_iter()
             .find(|product| product.name() == name)
             .ok_or_else(|| format!("{name:?} isn't a product"))
@@ -49,7 +52,7 @@ mod tests {
 
     #[test]
     fn a_product_is_read_by_the_name_its_json_has() {
-        for product in [Product::Rle, Product::Computer, Product::Build] {
+        for product in [Product::Rle, Product::Computer, Product::Build, Product::Ci] {
             assert_eq!(serde_json::to_value(product).unwrap(), product.name());
             assert_eq!(Product::try_from(product.name().to_owned()), Ok(product));
         }
