@@ -74,11 +74,11 @@ pub async fn build(
 
     let ended = tokio::select! {
         ended = follow(&client, &queued) => ended?,
-        interrupted = tokio::signal::ctrl_c() => {
-            interrupted?;
+        code = asked_to_end() => {
+            let code = code?;
             client.stop_build(queued.id).await?;
             eprintln!("Stopped build {}.", queued.id);
-            return Ok(130);
+            return Ok(code);
         }
     };
     match &ended.state {
@@ -132,6 +132,27 @@ fn report(build: &Build) {
             eprintln!("  {path}");
         }
     }
+}
+
+/// Waits for Ctrl-C, or for the signal that `timeout` and CI end a command
+/// with, and gives the exit code that a shell expects of it.
+async fn asked_to_end() -> io::Result<u8> {
+    tokio::select! {
+        interrupted = tokio::signal::ctrl_c() => interrupted.map(|()| 130),
+        terminated = terminated() => terminated.map(|()| 143),
+    }
+}
+
+#[cfg(unix)]
+async fn terminated() -> io::Result<()> {
+    use tokio::signal::unix::{SignalKind, signal};
+    signal(SignalKind::terminate())?.recv().await;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+async fn terminated() -> io::Result<()> {
+    std::future::pending().await
 }
 
 /// Copies the log to stderr until the build ends, waiting out a lost
