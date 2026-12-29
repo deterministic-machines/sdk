@@ -2,9 +2,10 @@
 
 use std::fs;
 use std::future::IntoFuture;
+use std::io::{BufRead, BufReader};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 
 use axum::body::Bytes;
@@ -126,6 +127,8 @@ async fn platform(state: BuildState) -> Platform {
 async fn serving(state: BuildState, made: Vec<u8>, served: Vec<u8>) -> Platform {
     let asked = Asked::default();
     let (creating, reading) = (Arc::clone(&asked), Arc::clone(&asked));
+    let stopping = Arc::clone(&asked);
+    let goes_on = state.is_active();
     let router = Router::new()
         .route(
             "/api/builds",
@@ -140,13 +143,16 @@ async fn serving(state: BuildState, made: Vec<u8>, served: Vec<u8>) -> Platform 
         )
         .route(
             "/api/builds/4/log",
-            get(|Query(query): Query<Following>| async move {
+            get(move |Query(query): Query<Following>| async move {
                 let log = b"evaluating\nbuilding\n";
                 let from = query.offset;
+                if from == log.len() && goes_on {
+                    std::future::pending::<()>().await;
+                }
                 let to = (from + 11).min(log.len());
                 encode_frame(
                     &BuildLogPart {
-                        more: to < log.len(),
+                        more: goes_on || to < log.len(),
                     },
                     &log[from..to],
                 )
@@ -157,6 +163,13 @@ async fn serving(state: BuildState, made: Vec<u8>, served: Vec<u8>) -> Platform 
             get(move || async move {
                 let asked = reading.lock().unwrap();
                 Json(build(&asked.last().unwrap().0, state, &made))
+            }),
+        )
+        .route(
+            "/api/builds/4/stop",
+            post(move || async move {
+                let asked = stopping.lock().unwrap();
+                Json(build(&asked.last().unwrap().0, BuildState::Stopped, &[]))
             }),
         )
         .route("/api/builds/4/artifact", get(move || async move { served }));
@@ -171,7 +184,7 @@ async fn serving(state: BuildState, made: Vec<u8>, served: Vec<u8>) -> Platform 
 }
 
 impl Platform {
-    async fn dvm(&self, directory: &Path, arguments: &[&str]) -> Output {
+    fn command(&self, directory: &Path, arguments: &[&str]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_dvm"));
         command
             .args(["--api-url", &self.url, "build"])
@@ -179,6 +192,11 @@ impl Platform {
             .current_dir(directory)
             .env("DVM_API_KEY", "dvm_test")
             .env("XDG_CACHE_HOME", self.cache.path());
+        command
+    }
+
+    async fn dvm(&self, directory: &Path, arguments: &[&str]) -> Output {
+        let mut command = self.command(directory, arguments);
         tokio::task::spawn_blocking(move || command.output().unwrap())
             .await
             .unwrap()
@@ -451,6 +469,32 @@ async fn a_failed_build_fails_with_its_reason() {
     let log = String::from_utf8(failed.stderr).unwrap();
     assert!(log.contains("builder failed with exit code 3"), "{log}");
     assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn a_command_that_is_ended_stops_its_build() {
+    let platform = platform(BuildState::Building).await;
+    let directory = tempfile::tempdir().unwrap();
+    let remote = format!("github:o/r/{COMMIT}");
+    for (signal, code) in [("-INT", 130), ("-TERM", 143)] {
+        let mut command = platform.command(directory.path(), &[&remote]);
+        let ended = tokio::task::spawn_blocking(move || {
+            let mut dvm = command.stderr(Stdio::piped()).spawn().unwrap();
+            let mut log = BufReader::new(dvm.stderr.take().unwrap()).lines();
+            assert!(log.any(|line| line.unwrap() == "building"));
+            let pid = dvm.id().to_string();
+            assert!(
+                Command::new("kill")
+                    .args([signal, &pid])
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            assert_eq!(log.next().unwrap().unwrap(), "Stopped build 4.");
+            dvm.wait().unwrap()
+        });
+        assert_eq!(ended.await.unwrap().code(), Some(code));
+    }
 }
 
 #[tokio::test]
