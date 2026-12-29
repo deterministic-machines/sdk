@@ -525,7 +525,7 @@ export type PlanName = "free" | "pro" | "business";
  * The one product a sandbox belongs to, from when it's made. Its branches and
  * its next boots belong to the same one.
  */
-export type Product = "rle" | "computer" | "build";
+export type Product = "rle" | "computer" | "build" | "ci";
 
 export type PythonFrame = { function: string, file: string, line?: number, };
 
