@@ -1,0 +1,7 @@
+# Astro names what it builds into /_astro/ by its content, so a file there
+# never changes once served.
+/_astro/*
+  Cache-Control: public, max-age=31536000, immutable
+# Each page's Markdown, and the llms.txt files, as text an agent reads.
+/*.md
+  Content-Type: text/markdown; charset=utf-8
