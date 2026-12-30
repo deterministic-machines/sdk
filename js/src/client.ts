@@ -137,6 +137,8 @@ export class Client {
   stopBuild = (id: number): Promise<api.Build> => call(this.#core.stop_build(JSON.stringify([id])));
   /** Deletes the build, its artifact and its recordings. */
   deleteBuild = (id: number): Promise<void> => call(this.#core.delete_build(JSON.stringify([id])));
+  /** The GitHub Actions job that the sandbox `id` ran. */
+  ciJob = (id: number): Promise<api.CiJob> => call(this.#core.ci_job(JSON.stringify([id])));
   buildArtifactUrl = (id: number): string => this.#core.artifact_url(JSON.stringify([id]));
 
   seek = (
