@@ -3,6 +3,7 @@
 mod account;
 mod build;
 mod capacity;
+mod ci;
 mod compose;
 mod file_changes;
 mod form;
@@ -18,6 +19,7 @@ mod timestamp;
 pub use account::*;
 pub use build::*;
 pub use capacity::Capacity;
+pub use ci::CiJob;
 pub use compose::{
     ComposeCondition, ComposeDependency, ComposeHealthCheck, ComposeService, SandboxCompose,
 };
@@ -130,6 +132,7 @@ pub fn export_typescript(config: &ts_rs::Config) -> Result<(), ts_rs::ExportErro
     BranchSandbox::export_all(config)?;
     ByteChunk::export_all(config)?;
     Capacity::export_all(config)?;
+    CiJob::export_all(config)?;
     CliLogin::export_all(config)?;
     CreatedApiKey::export_all(config)?;
     DecodedArgument::export_all(config)?;

@@ -214,6 +214,10 @@ impl Controller {
         )
         .await
     }
+    /// The GitHub Actions job that the sandbox `id` ran.
+    pub async fn ci_job(&self, id: SandboxId) -> Result<CiJob> {
+        self.get(&format!("/ci/jobs/{id}")).await
+    }
     pub async fn delete_sandbox(&self, id: SandboxId) -> Result<()> {
         self.json(
             Method::DELETE,
