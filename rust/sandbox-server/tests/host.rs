@@ -501,7 +501,8 @@ fn a_tracing_stop_keeps_the_command_live_for_signals() {
     let pid = started["started"]["pid"].as_i64().unwrap();
     server.wait_until(|| {
         std::fs::read_to_string(format!("/proc/{pid}/status"))
-            .is_ok_and(|status| status.contains("State:\tt"))
+            .expect("it stops instead of ending")
+            .contains("State:\tt")
     });
     server.send_bytes(
         json!({"id":2,"write":{"path":directory.path().join("barrier"),"last":true}}),
