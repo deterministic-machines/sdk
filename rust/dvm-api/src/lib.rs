@@ -73,6 +73,7 @@ pub fn export_typescript(config: &ts_rs::Config) -> Result<(), ts_rs::ExportErro
     FileBytes::export_all(config)?;
     FileError::export_all(config)?;
     FilePages::export_all(config)?;
+    Following::export_all(config)?;
     FileRefusal::export_all(config)?;
     FilmPart::export_all(config)?;
     FilmRecord::export_all(config)?;

@@ -212,7 +212,7 @@ cleanup to finish.
   stands apart from how the sandbox ended, so a run that exited 1 may pass
   and a stopped one may too. dvm.run never gives one itself, and a branch
   starts without its parent's. Whatever reads the owner's runs sees it,
-  `history()` and `client.events(None)` included.
+  `history()` and `client.events(…)` included.
 - The address is `DVM_API_URL`, the key is `DVM_API_KEY`, else the key
   `dvm login` saved for that address; both can be given in code.
 
@@ -263,8 +263,9 @@ HTTP posts and follows output pages, advancing stdout and stderr offsets
 until `more` is false. See the [shared wire format](../../README.md#bytes-on-the-wire).
 
 The client also exposes the [controller operations](https://docs.rs/dvm-run/latest/dvm_run/struct.Controller.html).
-Use `client.events(None)` and await `events.next()` before taking a snapshot
+Use `client.events(Following::default())` and await `events.next()` before taking a snapshot
 with `client.sandboxes(None, None).await`. On a disconnect the next read reconnects.
-Refresh the snapshot on every `ControllerEvent::Ready`. Pass a run ID to
-`events` for its output and calls. API keys cannot manage keys, approve
+Refresh the snapshot on every `ControllerEvent::Ready`. Set
+`Following::output` to a run for its output and calls, and `ci` for the runs
+of your GitHub Actions workflows. API keys cannot manage keys, approve
 CLI logins, start checkout, or open the billing portal.

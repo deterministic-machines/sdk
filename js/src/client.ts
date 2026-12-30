@@ -250,11 +250,11 @@ export class Client {
   }
 
   async *events(
-    output?: number,
+    following: api.Following = {},
     signal?: AbortSignal,
     disconnected?: (reason: Error) => void,
   ): AsyncGenerator<api.ControllerEvent> {
-    const events: core.Events = await call(this.#core.events(JSON.stringify([output])));
+    const events: core.Events = await call(this.#core.events(JSON.stringify([following])));
     try {
       while (!signal?.aborted) {
         let event: api.ControllerEvent;

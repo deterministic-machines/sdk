@@ -2,7 +2,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use dvm_api::{ControllerEvent, RunId};
+use dvm_api::{ControllerEvent, Following};
 use eventsource_stream::Eventsource;
 use futures_util::{Stream, StreamExt};
 
@@ -16,16 +16,16 @@ type Changes = Pin<Box<dyn Stream<Item = Result<ControllerEvent>>>>;
 /// A new Ready event starts a fresh snapshot, including after a disconnection.
 pub struct Events {
     client: Arc<Controller>,
-    output: Option<RunId>,
+    following: Following,
     stream: Option<Changes>,
     retry: Option<Duration>,
 }
 
 impl Client {
-    pub fn events(&self, output: Option<RunId>) -> Events {
+    pub fn events(&self, following: Following) -> Events {
         Events {
             client: self.controller(),
-            output,
+            following,
             stream: None,
             retry: None,
         }
@@ -42,7 +42,7 @@ impl Events {
             self.retry = Some(self.retry.map_or(Duration::from_secs(2), |d| {
                 (2 * d).min(Duration::from_secs(60))
             }));
-            let response = self.client.event_stream(self.output).await?;
+            let response = self.client.event_stream(self.following).await?;
             let events = response.bytes_stream().eventsource().map(|event| {
                 let message = event.map_err(|e| Error::Network {
                     context: e.to_string(),

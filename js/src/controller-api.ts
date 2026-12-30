@@ -297,13 +297,10 @@ export type ContinueSandbox = { stop_number: number, collect_events?: boolean, w
  * What the controller's event stream, `GET /api/events`, sends: one
  * Server-Sent Event per change, its data this, as JSON. A page fetches
  * what it shows once the stream says [`ControllerEvent::Ready`], then
- * follows the changes, and fetches nothing more while it does.
- *
- * `GET /api/events?output=<run>` also follows that run's output: all of it
- * so far, then each chunk as its runner sends it; and, for a sandbox that
- * takes commands, its calls likewise.
+ * follows the changes, and fetches nothing more while it does. Its query is a
+ * [`Following`].
  */
-export type ControllerEvent = { "kind": "ready" } | { "kind": "run", run: Run, } | { "kind": "inspection", inspection: SandboxInspection, } | { "kind": "stage", run: RunId, stage: RunStage, } | { "kind": "output", run: RunId, stream: OutputStream, offset: number, chunk: ByteChunk, } | { "kind": "call", run: RunId, call: SandboxCall, } | { "kind": "exec", run: RunId, exec: ExecEvent, } | { "kind": "runners" };
+export type ControllerEvent = { "kind": "ready" } | { "kind": "run", run: Run, } | { "kind": "ci_run", run: CiRun, } | { "kind": "inspection", inspection: SandboxInspection, } | { "kind": "stage", run: RunId, stage: RunStage, } | { "kind": "output", run: RunId, stream: OutputStream, offset: number, chunk: ByteChunk, } | { "kind": "call", run: RunId, call: SandboxCall, } | { "kind": "exec", run: RunId, exec: ExecEvent, } | { "kind": "runners" };
 
 /**
  * A stretch a thread of a process ran on a core: dvm's numbers, those its
@@ -433,6 +430,20 @@ export type FilmPrefix = { run: RunId, length: number, };
 export type FilmRecord = { event: number, recording_ns: number, size: number | null, reset: boolean, pages: Array<number>, more: boolean, };
 
 export type FilmState = { "kind": "none" } | { "kind": "waiting" } | { "kind": "making" } | { "kind": "complete" } | { "kind": "failed", reason: string, };
+
+/**
+ * What a stream of events tells of besides the changes of the user's runs.
+ */
+export type Following = {
+/**
+ * A run's output: all of it so far, then each chunk as its runner sends
+ * it; and, for a sandbox that takes commands, its calls likewise.
+ */
+output?: RunId,
+/**
+ * The runs of the user's GitHub Actions workflows.
+ */
+ci?: boolean, };
 
 /**
  * What `POST /api/sandboxes/check` answers of a [`SandboxForm`].

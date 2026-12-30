@@ -135,7 +135,7 @@ macro_rules! unpack {
 expose! { Client(sdk::Client) as c {
     create(draft: SandboxDraft) => Ok(Reply::Sandbox(Box::new(c.create_from_draft(draft).await?))),
     connect(id: SandboxId) => Ok(Reply::Sandbox(Box::new(c.connect_sandbox(id).await?))),
-    events(output: Option<RunId>) => Ok(Reply::Events(c.events(output))),
+    events(following: Following) => Ok(Reply::Events(c.events(following))),
     command_input(id: SandboxId) => Ok(Reply::Input(c.command_input(id))),
     me() => json(c.me().await?),
     sign_out() => json(c.sign_out().await?),

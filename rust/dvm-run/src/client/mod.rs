@@ -248,11 +248,11 @@ impl Controller {
 
     pub(crate) async fn event_stream(
         &self,
-        output: Option<dvm_api::RunId>,
+        following: dvm_api::Following,
     ) -> Result<reqwest::Response> {
-        let path = dvm_api::ControllerEvent::path(output);
+        let path = "/api/events";
         let events = self.http.get(format!("{}{path}", self.url));
-        accepted(self.authorized(events, &[]), &path).await
+        accepted(self.authorized(events.query(&following), &[]), path).await
     }
 
     #[cfg(not(target_arch = "wasm32"))]
