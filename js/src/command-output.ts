@@ -3,7 +3,13 @@ import type { OutputSpan, SandboxCall } from "./controller-api.ts";
 import { FrameReader } from "./frame.ts";
 import { DvmError } from "./errors.ts";
 
-export type WriteOutput = (data: Uint8Array, stream: "stdout" | "stderr") => void | Promise<void>;
+/** `end` is where `data` ends in the sandbox's own stdout, which its timeline's
+ * marks count. */
+export type WriteOutput = (
+  data: Uint8Array,
+  stream: "stdout" | "stderr",
+  end: number,
+) => void | Promise<void>;
 
 /** One command's output, in write order. Pass each call event's answers to through().
  * An update during a read extends it without starting a second request. */
@@ -69,7 +75,7 @@ export class CommandOutput {
           this.#signal?.throwIfAborted();
           const { header, payload } = frame;
           if (header.id === this.#id && (header.stdout || header.stderr)) {
-            await this.#write(payload, header.stdout ? "stdout" : "stderr");
+            await this.#write(payload, header.stdout ? "stdout" : "stderr", offset - reader.buffered);
           }
         }
       }
