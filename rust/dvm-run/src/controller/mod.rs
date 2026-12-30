@@ -214,12 +214,14 @@ impl Controller {
         )
         .await
     }
-    /// The sandboxes kept of GitHub Actions jobs and their branches, newest first.
-    pub async fn ci_machines(&self) -> Result<Vec<CiMachine>> {
-        self.get("/ci/machines").await
+    /// The runs of GitHub Actions workflows with a job in a sandbox, newest first.
+    pub async fn ci_runs(&self, before: Option<u64>) -> Result<CiRunsPage> {
+        let before = before.map(|id| ("before", id.to_string()));
+        self.json(Method::GET, "/ci/runs", before.as_slice(), None::<&()>)
+            .await
     }
     /// The GitHub Actions job that the sandbox `id` ran, or that it's a branch of.
-    pub async fn ci_job(&self, id: SandboxId) -> Result<CiJob> {
+    pub async fn ci_job(&self, id: SandboxId) -> Result<CiJobRun> {
         self.get(&format!("/ci/jobs/{id}")).await
     }
     pub async fn delete_sandbox(&self, id: SandboxId) -> Result<()> {

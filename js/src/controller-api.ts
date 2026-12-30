@@ -189,38 +189,88 @@ export type CallRequest = { "kind": "run", program: SandboxProgram, cwd: string 
 export type Capacity = { cpus: number, memory_mib: number, };
 
 /**
- * `GET /api/ci/jobs/{sandbox}`: the GitHub Actions job that a sandbox ran, or
- * for a branch, the sandbox it comes from.
+ * A job of a [`CiRun`], as GitHub tells of it.
  */
 export type CiJob = {
 /**
- * `owner/name`.
+ * GitHub's.
  */
-repository: string, name: string,
+id: number, name: string,
 /**
  * Its page on GitHub.
  */
 url: string,
 /**
+ * How many it asked for.
+ */
+cpus: number, queued_at: Timestamp, started_at: Timestamp | null, ended_at: Timestamp | null,
+/**
  * How it ended, in GitHub's words, such as `failure`, once it has.
  */
 conclusion: string | null,
 /**
- * Where on the sandbox's recording its first step failed or was cut
- * off, once the recording is whole. Only for the sandbox that ran it, and
- * not in a list.
+ * Empty until it ended.
  */
-failed_at_us: number | null, };
+steps: Array<CiStep>,
+/**
+ * The one that ran it, while its recording is kept.
+ */
+sandbox: SandboxId | null, };
 
 /**
- * One of `GET /api/ci/machines`, newest first: the sandboxes made for GitHub
- * Actions jobs that are kept, and their branches.
+ * `GET /api/ci/jobs/{sandbox}`: the job that a sandbox ran, or for a branch,
+ * the sandbox it comes from.
  */
-export type CiMachine = { sandbox: Sandbox,
+export type CiJobRun = {
 /**
- * None until GitHub says which job it took.
+ * The [`CiJob::id`] of one of the run's.
  */
-job: CiJob | null, };
+job: number, run: CiRun, };
+
+/**
+ * A run of a GitHub Actions workflow. Each time it is run again, all of it or
+ * what failed, is another.
+ */
+export type CiRun = {
+/**
+ * dvm.run's own, greater for a later run.
+ */
+id: number,
+/**
+ * `owner/name`.
+ */
+repository: string, workflow: string,
+/**
+ * Its page on GitHub.
+ */
+url: string,
+/**
+ * 1 for the first time it ran.
+ */
+attempt: number, commit: string, branch: string | null,
+/**
+ * Its pull request's title, or else its commit's. None until GitHub told.
+ */
+title: string | null,
+/**
+ * The login of who started it. None until GitHub told.
+ */
+started_by: string | null,
+/**
+ * Those that asked for a sandbox, in the order GitHub told of them.
+ */
+jobs: Array<CiJob>, };
+
+/**
+ * A page of `GET /api/ci/runs`: the runs of the user's GitHub Actions
+ * workflows that had a job in a sandbox, newest first.
+ */
+export type CiRunsPage = { runs: Array<CiRun>, more: boolean, };
+
+/**
+ * A step of a [`CiJob`], timed by GitHub to the second.
+ */
+export type CiStep = { number: number, name: string, started_at: Timestamp | null, ended_at: Timestamp | null, conclusion: string | null, };
 
 /**
  * A login from a terminal, as its page shows it to the user who may
@@ -247,13 +297,10 @@ export type ContinueSandbox = { stop_number: number, collect_events?: boolean, w
  * What the controller's event stream, `GET /api/events`, sends: one
  * Server-Sent Event per change, its data this, as JSON. A page fetches
  * what it shows once the stream says [`ControllerEvent::Ready`], then
- * follows the changes, and fetches nothing more while it does.
- *
- * `GET /api/events?output=<run>` also follows that run's output: all of it
- * so far, then each chunk as its runner sends it; and, for a sandbox that
- * takes commands, its calls likewise.
+ * follows the changes, and fetches nothing more while it does. Its query is a
+ * [`Following`].
  */
-export type ControllerEvent = { "kind": "ready" } | { "kind": "run", run: Run, } | { "kind": "inspection", inspection: SandboxInspection, } | { "kind": "stage", run: RunId, stage: RunStage, } | { "kind": "output", run: RunId, stream: OutputStream, offset: number, chunk: ByteChunk, } | { "kind": "call", run: RunId, call: SandboxCall, } | { "kind": "exec", run: RunId, exec: ExecEvent, } | { "kind": "runners" };
+export type ControllerEvent = { "kind": "ready" } | { "kind": "run", run: Run, } | { "kind": "ci_run", run: CiRun, } | { "kind": "inspection", inspection: SandboxInspection, } | { "kind": "stage", run: RunId, stage: RunStage, } | { "kind": "output", run: RunId, stream: OutputStream, offset: number, chunk: ByteChunk, } | { "kind": "call", run: RunId, call: SandboxCall, } | { "kind": "exec", run: RunId, exec: ExecEvent, } | { "kind": "runners" };
 
 /**
  * A stretch a thread of a process ran on a core: dvm's numbers, those its
@@ -383,6 +430,20 @@ export type FilmPrefix = { run: RunId, length: number, };
 export type FilmRecord = { event: number, recording_ns: number, size: number | null, reset: boolean, pages: Array<number>, more: boolean, };
 
 export type FilmState = { "kind": "none" } | { "kind": "waiting" } | { "kind": "making" } | { "kind": "complete" } | { "kind": "failed", reason: string, };
+
+/**
+ * What a stream of events tells of besides the changes of the user's runs.
+ */
+export type Following = {
+/**
+ * A run's output: all of it so far, then each chunk as its runner sends
+ * it; and, for a sandbox that takes commands, its calls likewise.
+ */
+output?: RunId,
+/**
+ * The runs of the user's GitHub Actions workflows.
+ */
+ci?: boolean, };
 
 /**
  * What `POST /api/sandboxes/check` answers of a [`SandboxForm`].

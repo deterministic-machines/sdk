@@ -8,9 +8,9 @@ class AsyncClient:
     def __init__(self, *, api_key: str | None = None, api_url: str | None = None):
         self._client = connect(api_key, api_url)
 
-    async def events(self, output: int | None = None):
+    async def events(self, output: int | None = None, *, ci: bool = False):
         """A fresh ready event and snapshot follow each reconnection."""
-        stream = await _call(self._client.events, output)
+        stream = await _call(self._client.events, {"output": output, "ci": ci})
         while True:
             yield await _call(stream.next)
 

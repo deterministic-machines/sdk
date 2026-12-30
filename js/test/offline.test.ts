@@ -53,11 +53,11 @@ test("the Wasm client preserves bytes, refusal details and the live event stream
     client.fileContents(7, 2, 1),
     (e) => e instanceof ConflictError && e.stopError === "not_held",
   );
-  const events = client.events(7);
+  const events = client.events({ output: 7 });
   assert.deepEqual((await events.next()).value, { kind: "ready" });
   await events.return(undefined);
   const cancelled = AbortSignal.abort(new Error("closed"));
-  assert.equal((await client.events(7, cancelled).next()).done, true);
+  assert.equal((await client.events({ output: 7 }, cancelled).next()).done, true);
   await assert.rejects(client.sandboxOutputAfter(7, 0, 0, cancelled), cancelled.reason);
   await assert.rejects(client.fileContents(7, undefined, 1, cancelled), cancelled.reason);
 });

@@ -47,7 +47,7 @@ test("command output streams through EOF without mixing in another command", pla
     const b = Uint8Array.of(2, 10);
     await input.stdin(id, a);
     let received = false;
-    for await (const event of client.events(sandbox.id)) {
+    for await (const event of client.events({ output: sandbox.id })) {
       if (event.kind !== "call" || event.call.id !== id) continue;
       if (event.call.answers) await output.through(event.call.answers);
       if (!received && Buffer.concat(seen).length === a.length) {

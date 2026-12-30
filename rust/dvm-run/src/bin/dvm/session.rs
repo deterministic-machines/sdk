@@ -2,8 +2,8 @@ use std::io::{self, Write};
 
 use dvm_run::Client;
 use dvm_run::api::{
-    CallOutcome, ControllerEvent, FrameDecoder, SandboxAnswer, SandboxAnswerKind, SandboxId,
-    SandboxProgram, SandboxRun,
+    CallOutcome, ControllerEvent, Following, FrameDecoder, SandboxAnswer, SandboxAnswerKind,
+    SandboxId, SandboxProgram, SandboxRun,
 };
 
 use super::{Computer, Result, terminal};
@@ -58,7 +58,10 @@ async fn send(client: &Client, id: SandboxId, call: u64) -> Result<u8> {
 }
 
 async fn receive(client: &Client, id: SandboxId, call: u64, shell: bool) -> Result<u8> {
-    let mut events = client.events(Some(id.run()));
+    let mut events = client.events(Following {
+        output: Some(id.run()),
+        ..Following::default()
+    });
     let mut output = Output::default();
     loop {
         let update = match events.next().await? {

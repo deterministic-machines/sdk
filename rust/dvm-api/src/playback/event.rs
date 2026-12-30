@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{ByteChunk, ExecEvent, OutputStream, Run, RunId, SandboxCall, SandboxInspection};
+use crate::{
+    ByteChunk, CiRun, ExecEvent, OutputStream, Run, RunId, SandboxCall, SandboxInspection,
+};
 
 /// Why a queued run without a runner is waiting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,11 +56,8 @@ pub enum RunStage {
 /// What the controller's event stream, `GET /api/events`, sends: one
 /// Server-Sent Event per change, its data this, as JSON. A page fetches
 /// what it shows once the stream says [`ControllerEvent::Ready`], then
-/// follows the changes, and fetches nothing more while it does.
-///
-/// `GET /api/events?output=<run>` also follows that run's output: all of it
-/// so far, then each chunk as its runner sends it; and, for a sandbox that
-/// takes commands, its calls likewise.
+/// follows the changes, and fetches nothing more while it does. Its query is a
+/// [`Following`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
@@ -71,6 +70,9 @@ pub enum ControllerEvent {
     /// A run the user may see, as it is now: queued, sent to a runner,
     /// started, paused or resumed, ended.
     Run { run: Run },
+    /// A run of a workflow as it is now: made, given its title, or one of its
+    /// jobs waits, started or ended. Only told if [`Following::ci`].
+    CiRun { run: CiRun },
     /// Point-in-time inspection state of a sandbox.
     Inspection { inspection: SandboxInspection },
     /// Where the followed active run is in its queue, preparation, or execution.
@@ -93,14 +95,21 @@ pub enum ControllerEvent {
     Runners,
 }
 
-impl ControllerEvent {
-    /// The stream's path, following `output_of`'s output if given.
-    pub fn path(output_of: Option<RunId>) -> String {
-        match output_of {
-            Some(run) => format!("/api/events?output={run}"),
-            None => "/api/events".to_owned(),
-        }
-    }
+/// What a stream of events tells of besides the changes of the user's runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+#[serde(default)]
+pub struct Following {
+    /// A run's output: all of it so far, then each chunk as its runner sends
+    /// it; and, for a sandbox that takes commands, its calls likewise.
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<RunId>,
+    /// The runs of the user's GitHub Actions workflows.
+    #[cfg_attr(feature = "typescript", ts(as = "Option<bool>", optional))]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ci: bool,
 }
 
 #[cfg(test)]
