@@ -137,10 +137,10 @@ export class Client {
   stopBuild = (id: number): Promise<api.Build> => call(this.#core.stop_build(JSON.stringify([id])));
   /** Deletes the build, its artifact and its recordings. */
   deleteBuild = (id: number): Promise<void> => call(this.#core.delete_build(JSON.stringify([id])));
-  /** The sandboxes kept of GitHub Actions jobs and their branches, newest first. */
-  ciMachines = (): Promise<api.CiMachine[]> => call(this.#core.ci_machines("[]"));
+  /** The runs of GitHub Actions workflows with a job in a sandbox, newest first. */
+  ciRuns = (before?: number): Promise<api.CiRunsPage> => call(this.#core.ci_runs(JSON.stringify([before])));
   /** The GitHub Actions job that the sandbox `id` ran, or that it's a branch of. */
-  ciJob = (id: number): Promise<api.CiJob> => call(this.#core.ci_job(JSON.stringify([id])));
+  ciJob = (id: number): Promise<api.CiJobRun> => call(this.#core.ci_job(JSON.stringify([id])));
   buildArtifactUrl = (id: number): string => this.#core.artifact_url(JSON.stringify([id]));
 
   seek = (
