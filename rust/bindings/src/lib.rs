@@ -181,6 +181,7 @@ expose! { Client(sdk::Client) as c {
     build_log(id:BuildId,offset:u64) => frame(c.build_log(id,offset).await?),
     stop_build(id:BuildId) => json(c.stop_build(id).await?),
     delete_build(id:BuildId) => json(c.delete_build(id).await?),
+    ci_machines() => json(c.ci_machines().await?),
     ci_job(id:SandboxId) => json(c.ci_job(id).await?),
     sandbox_calls(id:SandboxId) => json(c.sandbox_calls(id).await?),
     call_output(id:SandboxId,call:u64) => json(c.call_output(id,call).await?),

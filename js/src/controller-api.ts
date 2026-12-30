@@ -189,7 +189,8 @@ export type CallRequest = { "kind": "run", program: SandboxProgram, cwd: string 
 export type Capacity = { cpus: number, memory_mib: number, };
 
 /**
- * `GET /api/ci/jobs/{sandbox}`: the GitHub Actions job that a sandbox ran.
+ * `GET /api/ci/jobs/{sandbox}`: the GitHub Actions job that a sandbox ran, or
+ * for a branch, the sandbox it comes from.
  */
 export type CiJob = {
 /**
@@ -206,9 +207,20 @@ url: string,
 conclusion: string | null,
 /**
  * Where on the sandbox's recording its first step failed or was cut
- * off, once the recording is whole.
+ * off, once the recording is whole. Only for the sandbox that ran it, and
+ * not in a list.
  */
 failed_at_us: number | null, };
+
+/**
+ * One of `GET /api/ci/machines`, newest first: the sandboxes made for GitHub
+ * Actions jobs that are kept, and their branches.
+ */
+export type CiMachine = { sandbox: Sandbox,
+/**
+ * None until GitHub says which job it took.
+ */
+job: CiJob | null, };
 
 /**
  * A login from a terminal, as its page shows it to the user who may
