@@ -10,10 +10,10 @@ use dvm_run::api::{
 };
 use dvm_run::{Client, Error};
 use futures_util::{StreamExt, stream};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::IntoFuture;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 /// Serves `router` as dvm.run: a client of it.
 async fn controller(router: Router) -> Client {
@@ -1288,6 +1288,36 @@ async fn idempotent_calls_retry_transient_transport_body_and_gateway_errors() {
     assert_eq!(reads.load(Ordering::SeqCst), 2);
     assert_eq!(inputs.load(Ordering::SeqCst), 3);
     assert!(start.elapsed() >= std::time::Duration::from_millis(2_400));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_deletion_whose_answer_was_lost_is_done_once_nothing_is_left() {
+    use axum::extract::Path;
+    use axum::response::IntoResponse;
+
+    let asked = Arc::new(Mutex::new(HashSet::new()));
+    let router = Router::new().route(
+        "/api/keys/{id}",
+        axum::routing::delete(move |Path(id): Path<i64>| {
+            let is_first = asked.lock().unwrap().insert(id);
+            async move {
+                match id {
+                    1 if is_first => {
+                        let cut = stream::iter([Err::<Vec<u8>, _>(std::io::Error::other("cut"))]);
+                        Body::from_stream(cut).into_response()
+                    }
+                    2 if is_first => StatusCode::TOO_MANY_REQUESTS.into_response(),
+                    _ => StatusCode::NOT_FOUND.into_response(),
+                }
+            }
+        }),
+    );
+    let client = controller(router).await;
+    client.revoke_api_key(1).await.unwrap();
+    for refused_or_never_there in [2, 3] {
+        let answer = client.revoke_api_key(refused_or_never_there).await;
+        assert!(matches!(answer, Err(Error::NotFound { .. })));
+    }
 }
 
 #[tokio::test(start_paused = true)]

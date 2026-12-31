@@ -78,8 +78,7 @@ impl Controller {
             .await
     }
     pub async fn revoke_api_key(&self, id: i64) -> Result<()> {
-        self.json(Method::DELETE, &format!("/keys/{id}"), &[], None::<&()>)
-            .await
+        self.delete(&format!("/keys/{id}")).await
     }
     pub async fn ssh_access(&self) -> Result<SshAccess> {
         self.get("/ssh-keys").await
@@ -98,8 +97,7 @@ impl Controller {
         self.json(Method::POST, "/ssh-keys", &[], Some(&key)).await
     }
     pub async fn remove_ssh_key(&self, id: i64) -> Result<()> {
-        self.json(Method::DELETE, &format!("/ssh-keys/{id}"), &[], None::<&()>)
-            .await
+        self.delete(&format!("/ssh-keys/{id}")).await
     }
     pub async fn cli_login(&self, token: &str) -> Result<CliLogin> {
         self.get(&login_path(token)?).await
@@ -225,13 +223,7 @@ impl Controller {
         self.get(&format!("/ci/jobs/{id}")).await
     }
     pub async fn delete_sandbox(&self, id: SandboxId) -> Result<()> {
-        self.json(
-            Method::DELETE,
-            &format!("/sandboxes/{id}"),
-            &[],
-            None::<&()>,
-        )
-        .await
+        self.delete(&format!("/sandboxes/{id}")).await
     }
     pub async fn set_network(&self, id: SandboxId, network: &SandboxNetwork) -> Result<Sandbox> {
         self.json(
