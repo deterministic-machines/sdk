@@ -93,6 +93,10 @@ pub enum ControllerEvent {
     Exec { run: RunId, exec: ExecEvent },
     /// A runner connected or went, or took or gave back room for a run.
     Runners,
+    /// A kind added since this was built.
+    #[cfg_attr(feature = "typescript", ts(skip))]
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 /// What a stream of events tells of besides the changes of the user's runs.

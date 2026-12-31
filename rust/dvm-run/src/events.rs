@@ -50,7 +50,9 @@ impl Events {
                 })?;
                 serde_json::from_str(&message.data).map_err(|e| Error::Unexpected(e.to_string()))
             });
-            self.stream = Some(Box::pin(events));
+            let known = events
+                .filter(|event| std::future::ready(!matches!(event, Ok(ControllerEvent::Unknown))));
+            self.stream = Some(Box::pin(known));
         }
         let next = self
             .stream

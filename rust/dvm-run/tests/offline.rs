@@ -305,6 +305,20 @@ async fn output_follows_pages_and_advances_both_offsets() {
     assert_eq!(asked.load(Ordering::SeqCst), 2);
 }
 
+#[tokio::test]
+async fn an_event_of_a_kind_made_since_is_passed_over() {
+    let told = [
+        r#"{"kind":"ready"}"#,
+        r#"{"kind":"moved","run":7}"#,
+        r#"{"kind":"runners"}"#,
+    ];
+    let told = told.map(|event| format!("data: {event}\n\n")).concat();
+    let client = controller(Router::new().route("/api/events", get(|| async { told }))).await;
+    let mut events = client.events(Following::default());
+    assert_eq!(events.next().await.unwrap(), ControllerEvent::Ready);
+    assert_eq!(events.next().await.unwrap(), ControllerEvent::Runners);
+}
+
 fn sample_stop(thread: u64, event: u64, ns: u64, name: &str) -> DvmStop {
     DvmStop {
         thread,
