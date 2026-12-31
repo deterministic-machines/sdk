@@ -60,6 +60,10 @@ impl fmt::Display for RunId {
 pub struct Run {
     pub id: RunId,
     pub state: RunState,
+    /// Whether it's paused until its next command, as none runs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "typescript", ts(optional, as = "Option<bool>"))]
+    pub idle: bool,
     pub runner: Option<String>,
     pub created_at: Timestamp,
     pub started_at: Option<Timestamp>,
@@ -447,6 +451,7 @@ mod tests {
             has_timeline: true,
             inspectable: true,
             branchable: true,
+            idle: false,
             outdated: false,
             version: 5,
             evaluation,
