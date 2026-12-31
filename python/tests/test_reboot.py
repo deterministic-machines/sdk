@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from conftest import serving
 from dvm import (
     AsyncClient,
     AsyncSandbox,
@@ -163,26 +164,16 @@ class _WithoutUpgrades(_Handler):
         super().do_POST()
 
 
-def _serve(handler):
-    served = Controller(handler)
-    threading.Thread(target=served.serve_forever, daemon=True).start()
-    return served
-
-
 @pytest.fixture
 def controller():
-    served = _serve(_Handler)
-    yield served
-    served.shutdown()
-    served.server_close()
+    with serving(Controller(_Handler)) as served:
+        yield served
 
 
 @pytest.fixture
 def upgrading():
-    served = _serve(_Upgrading)
-    yield served
-    served.shutdown()
-    served.server_close()
+    with serving(Controller(_Upgrading)) as served:
+        yield served
 
 
 def test_a_reboot_is_retried_answers_a_new_handle_and_leaves_the_old_one_on_its_recording(
@@ -262,12 +253,8 @@ def test_a_blocking_upgrade_answers_a_blocking_sandbox(upgrading):
 
 
 def test_a_controller_without_upgrades_refuses_one_and_reboots_nothing():
-    served = _serve(_WithoutUpgrades)
-    try:
+    with serving(Controller(_WithoutUpgrades)) as served:
         first = Sandbox.connect(1, api_url=served.url, api_key="dvm_test")
         with pytest.raises(NotFoundError):
             first.upgrade(OFFERED)
         assert served.reboots == []
-    finally:
-        served.shutdown()
-        served.server_close()

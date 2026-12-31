@@ -3,11 +3,11 @@ only sandbox 1, which exited 1."""
 
 import asyncio
 import json
-import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from conftest import serving
 from dvm import AsyncClient, AsyncSandbox, InvalidRequestError, Sandbox
 
 
@@ -66,11 +66,8 @@ class _Handler(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def controller():
-    served = Controller()
-    threading.Thread(target=served.serve_forever, daemon=True).start()
-    yield served
-    served.shutdown()
-    served.server_close()
+    with serving(Controller()) as served:
+        yield served
 
 
 def test_an_evaluation_is_put_as_given_and_kept_apart_from_the_exit_code(controller):
