@@ -1,3 +1,5 @@
+use std::num::NonZeroU32;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{ByteChunk, SandboxProgram, Timestamp};
@@ -39,6 +41,9 @@ pub enum CallRequest {
         user: Option<String>,
         env: Vec<String>,
         stdin: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+        cpus: Option<NonZeroU32>,
     },
     Write {
         path: String,
@@ -98,6 +103,7 @@ mod tests {
                 user: None,
                 env: vec!["PATH".into()],
                 stdin: false,
+                cpus: None,
             },
             input_offset: 120,
             requested_at: Timestamp::from_unix_millis(1_000),

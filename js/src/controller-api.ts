@@ -180,7 +180,7 @@ export type CallOutcome = { "kind": "exited", code: number, } | { "kind": "writt
 
 export type CallOutput = { stdout: ByteChunk, stderr: ByteChunk, truncated: boolean, };
 
-export type CallRequest = { "kind": "run", program: SandboxProgram, cwd: string | null, user: string | null, env: Array<string>, stdin: boolean, } | { "kind": "write", path: string, mode: number | null, } | { "kind": "read", path: string, } | { "kind": "stop_service" };
+export type CallRequest = { "kind": "run", program: SandboxProgram, cwd: string | null, user: string | null, env: Array<string>, stdin: boolean, cpus?: number | null, } | { "kind": "write", path: string, mode: number | null, } | { "kind": "read", path: string, } | { "kind": "stop_service" };
 
 /**
  * CPUs and memory: what a runner hands out, and what a run takes of it
@@ -768,7 +768,11 @@ export type SandboxRun = { env?: { [key in string]: string }, cwd?: string | nul
 /**
  * As `docker exec --user`: a name or uid, optionally `:group` or `:gid`.
  */
-user?: string | null, } & ({ "argv": Array<string> } | { "script": string });
+user?: string | null,
+/**
+ * The most cores that the sandbox uses while the command runs. All of its own unless given.
+ */
+cpus?: number | null, } & ({ "argv": Array<string> } | { "script": string });
 
 /**
  * A sandbox's screen: the framebuffer file of the first Xvfb it ran with

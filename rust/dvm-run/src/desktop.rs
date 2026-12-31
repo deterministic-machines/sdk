@@ -13,6 +13,7 @@ pub fn desktop_request() -> SandboxRun {
         env: Default::default(),
         cwd: None,
         user: None,
+        cpus: None,
     }
 }
 

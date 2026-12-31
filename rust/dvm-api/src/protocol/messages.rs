@@ -3,6 +3,7 @@
 //! command's input or output, or a piece of a file.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 
 use serde::{Deserialize, Serialize};
 
@@ -54,6 +55,10 @@ pub struct SandboxRun {
     /// As `docker exec --user`: a name or uid, optionally `:group` or `:gid`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
+    /// The most cores that the sandbox uses while the command runs. All of its own unless given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub cpus: Option<NonZeroU32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

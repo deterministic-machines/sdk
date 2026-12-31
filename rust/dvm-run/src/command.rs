@@ -1,5 +1,6 @@
 use crate::runtime::Task;
 use std::future::IntoFuture;
+use std::num::NonZeroU32;
 
 use dvm_api::{SandboxProgram, SandboxRun};
 
@@ -97,6 +98,7 @@ impl StartBuilder {
                 cwd: None,
                 stdin: true,
                 user: None,
+                cpus: None,
             },
             None,
         )
@@ -124,6 +126,12 @@ impl StartBuilder {
     /// sandbox's owner, and otherwise as root.
     pub fn user(mut self, user: impl Into<String>) -> Self {
         self.run.user = Some(user.into());
+        self
+    }
+    /// The most cores that the sandbox uses while the command runs, and as many as the command sees.
+    /// Omitted, it has all of the sandbox's. Commands that run at once share what they have together.
+    pub fn cpus(mut self, most: NonZeroU32) -> Self {
+        self.run.cpus = Some(most);
         self
     }
     /// Sends bytes, then closes stdin. Omitted stdin stays open on a handle.
@@ -177,6 +185,10 @@ impl RunBuilder {
     }
     pub fn user(mut self, user: impl Into<String>) -> Self {
         self.0 = self.0.user(user);
+        self
+    }
+    pub fn cpus(mut self, most: NonZeroU32) -> Self {
+        self.0 = self.0.cpus(most);
         self
     }
     pub fn stdin(mut self, data: impl AsRef<[u8]>) -> Self {

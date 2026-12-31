@@ -222,7 +222,7 @@ mod typescript_tests {
             assert!(written.contains(declaration), "{declaration}");
         }
         for (name, fields) in [
-            ("SandboxRun", &["env", "cwd", "stdin", "user"][..]),
+            ("SandboxRun", &["env", "cwd", "stdin", "user", "cpus"][..]),
             ("SandboxStdin", &["close"][..]),
             ("SandboxWrite", &["mode", "last"][..]),
             ("SandboxAnswer", &["id"][..]),

@@ -59,19 +59,23 @@ class _Commands:
     def run(
         self, command: list[str] | str, *, env: Optional[Mapping[str, str]] = None,
         cwd: Optional[str] = None, stdin: Optional[bytes] = None,
-        user: Optional[str] = None,
+        user: Optional[str] = None, cpus: Optional[int] = None,
     ) -> CommandResult:
         """Runs argv or a script to its end, with stdin sent then closed."""
-        return _run(self._sandbox.run(command, env=env, cwd=cwd, stdin=stdin, user=user))
+        return _run(self._sandbox.run(
+            command, env=env, cwd=cwd, stdin=stdin, user=user, cpus=cpus,
+        ))
 
     def start(
         self, command: list[str] | str, *, env: Optional[Mapping[str, str]] = None,
         cwd: Optional[str] = None, stdin: Optional[bytes] = None,
-        user: Optional[str] = None,
+        user: Optional[str] = None, cpus: Optional[int] = None,
     ) -> Command:
         """Starts a command; omitted stdin stays open for the handle."""
         return Command(_run(
-            self._sandbox.start(command, env=env, cwd=cwd, stdin=stdin, user=user)
+            self._sandbox.start(
+                command, env=env, cwd=cwd, stdin=stdin, user=user, cpus=cpus,
+            )
         ))
 
     def write_file(self, path: str, data: bytes, *, mode: Optional[int] = None) -> None:

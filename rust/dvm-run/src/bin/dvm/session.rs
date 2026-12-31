@@ -1,4 +1,5 @@
 use std::io::{self, Write};
+use std::num::NonZeroU32;
 
 use dvm_run::Client;
 use dvm_run::api::{
@@ -8,20 +9,40 @@ use dvm_run::api::{
 
 use super::{Computer, Result, terminal};
 
-pub async fn exec(client: &Client, computer: Computer, argv: Vec<String>) -> Result<u8> {
+pub async fn exec(
+    client: &Client,
+    computer: Computer,
+    cpus: Option<NonZeroU32>,
+    argv: Vec<String>,
+) -> Result<u8> {
     let id = computer.id;
-    let call = start(client, computer, argv, false).await?;
+    let request = SandboxRun {
+        program: SandboxProgram::Argv(argv),
+        user: computer.user,
+        cwd: None,
+        env: Default::default(),
+        stdin: false,
+        cpus,
+    };
+    let call = start(client, id, request).await?;
     receive(client, id, call, false).await
 }
 
 pub async fn shell(client: &Client, computer: Computer, size: terminal::Size) -> Result<u8> {
     let id = computer.id;
-    let argv = vec![
-        "/.dvm/guest-terminal".into(),
-        size.cols.to_string(),
-        size.rows.to_string(),
-    ];
-    let call = start(client, computer, argv, true).await?;
+    let request = SandboxRun {
+        program: SandboxProgram::Argv(vec![
+            "/.dvm/guest-terminal".into(),
+            size.cols.to_string(),
+            size.rows.to_string(),
+        ]),
+        user: computer.user,
+        cwd: None,
+        env: Default::default(),
+        stdin: true,
+        cpus: None,
+    };
+    let call = start(client, id, request).await?;
     let result = tokio::select! {
         result = receive(client, id, call, true) => result,
         result = send(client, id, call) => result,
@@ -32,19 +53,12 @@ pub async fn shell(client: &Client, computer: Computer, size: terminal::Size) ->
     result
 }
 
-async fn start(client: &Client, computer: Computer, argv: Vec<String>, stdin: bool) -> Result<u64> {
-    let vm = client.sandbox(computer.id).await?;
+async fn start(client: &Client, id: SandboxId, request: SandboxRun) -> Result<u64> {
+    let vm = client.sandbox(id).await?;
     if !vm.accepts_shells() {
         return Err("Choose a running computer that accepts commands".into());
     }
-    let request = SandboxRun {
-        program: SandboxProgram::Argv(argv),
-        user: computer.user,
-        cwd: None,
-        env: Default::default(),
-        stdin,
-    };
-    Ok(client.command_input(computer.id).run(request, None).await?)
+    Ok(client.command_input(id).run(request, None).await?)
 }
 
 async fn send(client: &Client, id: SandboxId, call: u64) -> Result<u8> {

@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::{CString, OsString};
 use std::io;
+use std::num::NonZeroU32;
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 
@@ -36,6 +37,7 @@ struct Execution {
     /// An unresolvable user still starts the command, which then exits 126
     /// with the reason on stderr, as an unrunnable program does.
     user: Option<Result<CommandUser, String>>,
+    cpus: Option<NonZeroU32>,
     last_fd: i32,
 }
 
@@ -92,7 +94,7 @@ impl Commands {
             };
             let user = run.user.as_deref().or(self.user.as_deref());
             let user = user.map(CommandUser::of_image);
-            let execution = Execution::prepare(&argv, run.env, run.cwd, user)?;
+            let execution = Execution::prepare(&argv, run.env, run.cwd, user, run.cpus)?;
             nonblocking(stdout.as_raw_fd())?;
             nonblocking(stderr.as_raw_fd())?;
             if let Some(stdin) = &stdin {
@@ -313,6 +315,31 @@ impl Command {
     }
 }
 
+/// Has this process, and those it starts, see only so many of its CPUs, as programs start a thread for each.
+fn see_cpus(most: NonZeroU32) -> io::Result<()> {
+    // SAFETY: a set without any CPU.
+    let mut cpus: libc::cpu_set_t = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of_val(&cpus);
+    if unsafe { libc::sched_getaffinity(0, size, &mut cpus) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut left = most.get();
+    for cpu in 0..libc::CPU_SETSIZE as usize {
+        // SAFETY: a CPU that the set has room for.
+        unsafe {
+            match libc::CPU_ISSET(cpu, &cpus) {
+                true if left == 0 => libc::CPU_CLR(cpu, &mut cpus),
+                true => left -= 1,
+                false => {}
+            }
+        }
+    }
+    if unsafe { libc::sched_setaffinity(0, size, &cpus) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 fn pipe() -> io::Result<(OwnedFd, OwnedFd)> {
     let mut fds = [-1; 2];
     if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } < 0 {
@@ -373,6 +400,7 @@ impl Execution {
         additions: BTreeMap<String, String>,
         cwd: Option<String>,
         user: Option<Result<CommandUser, String>>,
+        cpus: Option<NonZeroU32>,
     ) -> io::Result<Self> {
         let mut environment: BTreeMap<OsString, OsString> = std::env::vars_os().collect();
         if let Some(Ok(user)) = &user {
@@ -441,6 +469,7 @@ impl Execution {
             candidates,
             cwd: cwd.map(CString::new).transpose()?,
             user,
+            cpus,
             last_fd,
         })
     }
@@ -486,6 +515,11 @@ impl Execution {
             && unsafe { libc::chdir(cwd.as_ptr()) } < 0
         {
             self.fail("cwd", io::Error::last_os_error(), 126);
+        }
+        if let Some(most) = self.cpus
+            && let Err(error) = see_cpus(most)
+        {
+            self.fail("cpus", error, 126);
         }
         let argv = self
             .argv

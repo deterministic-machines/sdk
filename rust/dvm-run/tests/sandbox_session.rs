@@ -222,6 +222,7 @@ impl Input {
             cwd: None,
             env: Default::default(),
             stdin: false,
+            cpus: None,
         };
         let request = SandboxRequest {
             id: at,
@@ -609,6 +610,7 @@ async fn command_input_goes_on_past_other_writers_whole_requests() {
         cwd: None,
         env: Default::default(),
         stdin: true,
+        cpus: None,
     };
     let a = input.run(run("a"), None).await.unwrap();
     assert_eq!(fixture.next().await.0, a);

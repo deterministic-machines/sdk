@@ -72,7 +72,7 @@ const point = await sandbox.seek();
 console.assert(new TextDecoder().decode(await point.readFile("/tmp/a.txt")) === "hi");
 ```
 
-`run(command, { env, cwd, stdin, user }?)` takes argv (a string array) or a
+`run(command, { env, cwd, stdin, user, cpus }?)` takes argv (a string array) or a
 shell script (a string), optional environment, working directory and user,
 and stdin as `Uint8Array`. It sends stdin and closes it, then returns
 `CommandResult`: `exitCode`, `stdout`, and `stderr`, with both streams as
@@ -82,6 +82,9 @@ and stdin as `Uint8Array`. It sends stdin and closes it, then returns
 `:group` or `:gid`, looked up in the image's `/etc/passwd` and `/etc/group`.
 `HOME` and `USER` are that user's unless you supply them. An unknown user
 exits 126 with the reason on stderr.
+
+`cpus` is the most cores that the sandbox uses while the command runs, and
+as many as the command sees. Omitted, it has all of the sandbox's.
 
 A sandbox reaches the internet unless made otherwise: `{ network: "none" }`
 reaches nothing, not even a resolver, and `{ allow: ["pypi.org",
