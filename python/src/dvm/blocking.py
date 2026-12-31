@@ -5,6 +5,7 @@ event loop's too."""
 from __future__ import annotations
 
 import asyncio
+import os
 import threading
 from collections.abc import Sequence
 from typing import Any, Coroutine, Mapping, Optional, TypeVar
@@ -50,7 +51,11 @@ class _EventLoopThread:
 
 # One loop for the process: every connection lives on the loop it was made
 # on, and a thread each would outlive each sandbox not closed.
-_run = _EventLoopThread().run
+_thread = _EventLoopThread()
+_run = _thread.run
+if hasattr(os, "register_at_fork"):  # Windows can't fork.
+    # The child has no such thread, and may find the lock held.
+    os.register_at_fork(after_in_child=_thread.__init__)
 
 
 class _Commands:
