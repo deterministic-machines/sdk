@@ -50,6 +50,7 @@ Every sandbox route returns a sandbox object with these fields:
 | `id` | its id |
 | `spec` | the fields above, as the sandbox has them now |
 | `run.state` | `{"kind": …}`: `queued`, `running`, `paused`, `exited` with `code`, `stopped`, or `failed` with `reason` |
+| `run.idle` | `true` while a [session](/guides/sessions/#between-commands) is paused until its next command; left out otherwise |
 | `run.version` | grows with every change to the run |
 | `run.inspectable` | whether its run can be inspected now |
 | `run.branchable` | whether a [branch](#post-sandboxesidbranch) of it would be accepted now, credit aside |
