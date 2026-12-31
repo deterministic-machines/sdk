@@ -380,8 +380,10 @@ impl Controller {
     }
 }
 
-/// What `ask` is answered, asked again through an outage of up to `QUIET_LIMIT`.
-pub(crate) async fn outlasting<T, F>(ask: impl Fn() -> F) -> Result<T>
+/// What `ask` is answered, asked again through an outage of up to a minute.
+/// Every wait for what goes on at dvm.run asks through this, as it goes on
+/// there all the same. `ask` must be safe to repeat.
+pub async fn outlasting<T, F>(ask: impl Fn() -> F) -> Result<T>
 where
     F: Future<Output = Result<T>>,
 {

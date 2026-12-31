@@ -1,11 +1,12 @@
 use std::io::{self, Write};
 use std::num::NonZeroU32;
 
-use dvm_run::Client;
 use dvm_run::api::{
     CallOutcome, ControllerEvent, Following, FrameDecoder, SandboxAnswer, SandboxAnswerKind,
     SandboxId, SandboxProgram, SandboxRun,
 };
+use dvm_run::{Client, outlasting};
+use tokio::sync::Mutex;
 
 use super::{Computer, Result, terminal};
 
@@ -72,13 +73,13 @@ async fn send(client: &Client, id: SandboxId, call: u64) -> Result<u8> {
 }
 
 async fn receive(client: &Client, id: SandboxId, call: u64, shell: bool) -> Result<u8> {
-    let mut events = client.events(Following {
+    let events = Mutex::new(client.events(Following {
         output: Some(id.run()),
         ..Following::default()
-    });
+    }));
     let mut output = Output::default();
     loop {
-        let update = match events.next().await? {
+        let update = match outlasting(|| async { events.lock().await.next().await }).await? {
             ControllerEvent::Run { run } if run.id == id.run() && !run.is_active() => {
                 return Err("The computer stopped".into());
             }
@@ -90,8 +91,7 @@ async fn receive(client: &Client, id: SandboxId, call: u64, shell: bool) -> Resu
         if let Some(span) = update.answers {
             let mut offset = output.offset.unwrap_or(span.from);
             while offset < span.to {
-                let page = client
-                    .sandbox_output_after(id, offset, output.stderr)
+                let page = outlasting(|| client.sandbox_output_after(id, offset, output.stderr))
                     .await?
                     .output;
                 let bytes = page.stdout.bytes();
