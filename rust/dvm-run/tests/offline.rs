@@ -1,17 +1,20 @@
+use axum::body::Body;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use dvm_run::api::{
-    ApiError, ApiKey, BranchSandbox, BranchedFrom, CreatedApiKey, DvmStop, FileName, FileStatus,
-    FileTime, FileType, Me, PathDirectoryEntry, Product, Run, RunId, RunState, Sandbox,
-    SandboxDraft, SandboxId, SandboxSpec, SandboxesPage, SeekSandbox, SeekTarget, StartedCliLogin,
-    StepPoint, StopEvent, Timestamp, WatchPoint,
+    ApiError, ApiKey, BranchSandbox, BranchedFrom, ControllerEvent, CreatedApiKey, DvmStop,
+    FileName, FileStatus, FileTime, FileType, Following, Me, PathDirectoryEntry, Product, Run,
+    RunId, RunState, Sandbox, SandboxDraft, SandboxId, SandboxSpec, SandboxesPage, SeekSandbox,
+    SeekTarget, StartedCliLogin, StepPoint, StopEvent, Timestamp, WatchPoint,
 };
 use dvm_run::{Client, Error};
+use futures_util::{StreamExt, stream};
 use std::collections::HashMap;
 use std::future::IntoFuture;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 /// Serves `router` as dvm.run: a client of it.
 async fn controller(router: Router) -> Client {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1584,4 +1587,31 @@ async fn a_films_header_is_asked_alone_and_its_frame_kept_as_answered() {
     assert_eq!((answer.header, answer.payload), (part, b"old".to_vec()));
     let header = vec![("header".to_owned(), "true".to_owned())];
     assert_eq!(*asked.lock().unwrap(), [header]);
+}
+
+/// A download may take longer than an answer may stay silent, and an event
+/// stream that goes silent is broken.
+#[tokio::test(start_paused = true)]
+async fn only_silence_times_out() {
+    type Piece = Result<&'static str, std::convert::Infallible>;
+    async fn slow() -> Body {
+        Body::from_stream(stream::iter(["a", "b", "c"]).then(async |bytes| {
+            tokio::time::sleep(Duration::from_secs(40)).await;
+            Piece::Ok(bytes)
+        }))
+    }
+    async fn silent() -> Body {
+        let ready = stream::iter([Piece::Ok("data: {\"kind\":\"ready\"}\n\n")]);
+        Body::from_stream(ready.chain(stream::pending()))
+    }
+    let router = Router::new()
+        .route("/api/sandboxes/1/file-changes/1/download", get(slow))
+        .route("/api/events", get(silent));
+    let client = controller(router).await;
+    let changes = client.download_changes(SandboxId::new(1), RunId::new(1));
+    assert_eq!(changes.await.unwrap(), b"abc");
+    let mut events = client.events(Following::default());
+    assert_eq!(events.next().await.unwrap(), ControllerEvent::Ready);
+    let next = tokio::time::timeout(Duration::from_secs(90), events.next()).await;
+    assert!(matches!(next, Ok(Err(Error::Network { .. }))));
 }

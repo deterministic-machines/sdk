@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dvm_api::ApiError;
+use futures_util::{Stream, StreamExt, TryStreamExt, stream};
 use reqwest::header::HeaderMap;
 use reqwest::{Method, RequestBuilder, StatusCode};
 use serde::Serialize;
@@ -15,7 +16,7 @@ mod credentials;
 #[cfg(not(target_arch = "wasm32"))]
 mod login;
 use crate::error::{Error, Result};
-use crate::runtime::sleep;
+use crate::runtime::{sleep, within};
 #[cfg(not(target_arch = "wasm32"))]
 pub use credentials::{credentials_path, save_key};
 #[cfg(not(target_arch = "wasm32"))]
@@ -23,8 +24,9 @@ pub use login::{LoggedIn, login};
 
 pub const DEFAULT_API_URL: &str = "https://api.dvm.run";
 
-/// The controller answers a `?newer_than=` read within 30 s, and keeps a
-/// quiet event stream alive with comments more often than this.
+/// How long an answer may take to begin, and then pause. The controller answers
+/// a `?newer_than=` read within 30 s, and keeps a quiet event stream alive with
+/// comments more often than this.
 const QUIET_LIMIT: Duration = Duration::from_secs(60);
 const UPLOAD_LIMIT: Duration = Duration::from_secs(15 * 60);
 const RETRY_DELAYS: [Duration; 4] = [
@@ -249,15 +251,18 @@ impl Controller {
     pub(crate) async fn event_stream(
         &self,
         following: dvm_api::Following,
-    ) -> Result<reqwest::Response> {
+    ) -> Result<impl Stream<Item = Result<Vec<u8>>> + use<>> {
         let path = "/api/events";
         let events = self.http.get(format!("{}{path}", self.url));
-        accepted(self.authorized(events.query(&following), &[]), path).await
+        arriving(self.authorized(events.query(&following), &[]), path).await
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) async fn download(&self, path: &str) -> Result<reqwest::Response> {
-        accepted(self.request(Method::GET, path, &[]), path).await
+    pub(crate) async fn download(
+        &self,
+        path: &str,
+    ) -> Result<impl Stream<Item = Result<Vec<u8>>> + use<>> {
+        arriving(self.request(Method::GET, path, &[]), path).await
     }
 
     pub(crate) async fn upload<T: DeserializeOwned>(
@@ -303,43 +308,42 @@ impl Controller {
             .map(Some)
             .chain(std::iter::once(None))
         {
-            let mut request = self
-                .request(method.clone(), path, query)
-                .timeout(QUIET_LIMIT);
+            let mut request = self.request(method.clone(), path, query);
             if let Some((content_type, payload)) = body {
                 request = request
                     .header(reqwest::header::CONTENT_TYPE, content_type)
                     .body(payload.to_vec());
             }
-            let response = match request.send().await {
+            let sent = within(QUIET_LIMIT, request.send()).await;
+            let response = match sent.map_or(Err(None), |sent| sent.map_err(Some)) {
                 Ok(response) => response,
                 Err(error) => {
-                    *unanswered |= !unsent(&error);
+                    *unanswered |= !error.as_ref().is_some_and(unsent);
                     if let Some(delay) = delay
-                        && retryable_error(&error, idempotent, true)
+                        && retryable_error(error.as_ref(), idempotent)
                     {
                         sleep(delay).await;
                         continue;
                     }
-                    return Err(Error::network(
-                        format!("couldn't reach {}{path}", self.api),
-                        error,
-                    ));
+                    return Err(Error::Network {
+                        context: format!("couldn't reach {}{path}", self.api),
+                        source: error.map(Arc::new),
+                    });
                 }
             };
             let status = response.status();
             let retry_after = retry_after_delay(response.headers());
-            let bytes = match response.bytes().await {
+            let bytes = match pieces(response, path).try_concat().await {
                 Ok(bytes) => bytes,
                 Err(error) => {
                     *unanswered = true;
                     if let Some(delay) = delay
-                        && retryable_error(&error, idempotent, false)
+                        && idempotent
                     {
                         sleep(delay).await;
                         continue;
                     }
-                    return Err(Error::network(format!("reading {path}"), error));
+                    return Err(error);
                 }
             };
             *unanswered |= matches!(status.as_u16(), 502..=504);
@@ -352,11 +356,46 @@ impl Controller {
                 continue;
             }
             if status.is_success() {
-                return Ok(bytes.to_vec());
+                return Ok(bytes);
             }
             return Err(refusal(status, &bytes));
         }
         unreachable!()
+    }
+}
+
+/// The body of an accepted answer to `request`, as it arrives.
+async fn arriving(
+    request: RequestBuilder,
+    path: &str,
+) -> Result<impl Stream<Item = Result<Vec<u8>>> + use<>> {
+    let response = within(QUIET_LIMIT, accepted(request, path))
+        .await
+        .unwrap_or_else(|| Err(silent(path)))?;
+    Ok(pieces(response, path))
+}
+
+/// The answer's body, however long it takes, unless it pauses for `QUIET_LIMIT`.
+fn pieces(response: reqwest::Response, path: &str) -> impl Stream<Item = Result<Vec<u8>>> + use<> {
+    let path = path.to_owned();
+    stream::unfold(
+        (Box::pin(response.bytes_stream()), path),
+        |(mut bytes, path)| async {
+            let piece = match within(QUIET_LIMIT, bytes.next()).await {
+                Some(piece) => piece?
+                    .map(Vec::from)
+                    .map_err(|error| Error::network(format!("reading {path}"), error)),
+                None => Err(silent(&path)),
+            };
+            Some((piece, (bytes, path)))
+        },
+    )
+}
+
+fn silent(path: &str) -> Error {
+    Error::Network {
+        context: format!("{path} was silent for {} s", QUIET_LIMIT.as_secs()),
+        source: None,
     }
 }
 
@@ -384,15 +423,11 @@ fn unsent(error: &reqwest::Error) -> bool {
     error.is_builder() || connect
 }
 
-fn retryable_error(error: &reqwest::Error, idempotent: bool, sending: bool) -> bool {
-    #[cfg(not(target_arch = "wasm32"))]
-    let before_send = sending && error.is_connect();
-    #[cfg(target_arch = "wasm32")]
-    let before_send = {
-        let _ = sending;
-        false
-    };
-    !error.is_builder() && (idempotent || before_send)
+/// Whether to send again after `error`, or after silence if there is none.
+fn retryable_error(error: Option<&reqwest::Error>, idempotent: bool) -> bool {
+    error.map_or(idempotent, |error| {
+        !error.is_builder() && (idempotent || unsent(error))
+    })
 }
 
 fn retryable_status(status: u16, idempotent: bool) -> bool {

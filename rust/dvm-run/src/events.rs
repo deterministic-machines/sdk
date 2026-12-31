@@ -42,8 +42,8 @@ impl Events {
             self.retry = Some(self.retry.map_or(Duration::from_secs(2), |d| {
                 (2 * d).min(Duration::from_secs(60))
             }));
-            let response = self.client.event_stream(self.following).await?;
-            let events = response.bytes_stream().eventsource().map(|event| {
+            let bytes = self.client.event_stream(self.following).await?;
+            let events = bytes.eventsource().map(|event| {
                 let message = event.map_err(|e| Error::Network {
                     context: e.to_string(),
                     source: None,
