@@ -6,7 +6,7 @@ import { Client, ConflictError, Sandbox, SandboxFailedError, type api } from "..
 
 function run(id: number, state: api.RunState, version: number): api.Run {
   return {
-    id, state, runner: "runner", created_at: 0, started_at: 0, ended_at: null,
+    id, state, runner: "runner", created_at: 0, started_at: 0, ended_at: null, cost: 0,
     has_timeline: true, inspectable: true, branchable: true, outdated: false, version,
   };
 }

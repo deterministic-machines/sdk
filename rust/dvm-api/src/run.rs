@@ -68,6 +68,10 @@ pub struct Run {
     pub created_at: Timestamp,
     pub started_at: Option<Timestamp>,
     pub ended_at: Option<Timestamp>,
+    /// What it cost so far, in micro-dollars, by the CPU time and the memory
+    /// it used. A replay is free.
+    #[serde(default)]
+    pub cost: i64,
     pub has_timeline: bool,
     pub inspectable: bool,
     #[serde(default)]
@@ -452,6 +456,7 @@ mod tests {
             inspectable: true,
             branchable: true,
             idle: false,
+            cost: 0,
             outdated: false,
             version: 5,
             evaluation,
@@ -461,7 +466,7 @@ mod tests {
     #[test]
     fn a_run_without_an_evaluation_reads_and_writes_as_before_evaluations() {
         let run = ended(RunState::Exited { code: 0 }, None);
-        let before = r#"{"id":4,"state":{"kind":"exited","code":0},"runner":"runner","created_at":1,"started_at":2,"ended_at":3,"has_timeline":true,"inspectable":true,"branchable":true,"outdated":false,"version":5}"#;
+        let before = r#"{"id":4,"state":{"kind":"exited","code":0},"runner":"runner","created_at":1,"started_at":2,"ended_at":3,"cost":0,"has_timeline":true,"inspectable":true,"branchable":true,"outdated":false,"version":5}"#;
         assert_eq!(serde_json::to_string(&run).unwrap(), before);
         assert_eq!(serde_json::from_str::<Run>(before).unwrap(), run);
     }

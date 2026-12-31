@@ -24,23 +24,23 @@ pub struct Account {
     pub waitlist: Option<Waitlisted>,
 }
 
-/// A user's credit, and what a sandbox costs of it, billed from its start to
-/// its end; a branch from its switch to live (`branched_from.recording_ns`
-/// set), its replay to there free.
+/// A user's credit, and what a sandbox costs of it: the CPU time and the
+/// memory it uses. That's nothing while it's paused, and a branch's replay to
+/// where it goes live is free.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
 pub struct UserCredit {
-    /// What they were given or bought, less what their ended sandboxes cost.
+    /// What they were given or bought, less what their sandboxes cost so far.
     pub balance: i64,
-    /// What their sandboxes still going hold of the balance: each its whole
-    /// time limit.
+    /// What their sandboxes still going hold of the balance: each the rest of
+    /// what it could cost by its time limit.
     pub reserved: i64,
     /// How many of their sandboxes are still going, which their plan may limit.
     #[serde(default)]
     pub active_runs: u32,
-    /// What a vCPU costs an hour.
+    /// What an hour of a vCPU's time costs.
     pub vcpu_hour: i64,
-    /// What a GiB of memory costs an hour.
+    /// What a GiB of memory in use costs an hour.
     pub gib_hour: i64,
 }

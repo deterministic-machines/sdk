@@ -160,6 +160,7 @@ fn api_run(state: RunState) -> Run {
         inspectable: true,
         branchable: false,
         idle: false,
+        cost: 0,
         outdated: false,
         version: 1,
         evaluation: None,

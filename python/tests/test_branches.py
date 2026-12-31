@@ -23,7 +23,7 @@ from dvm import (
 def _run(sandbox, state, version):
     return {
         "id": sandbox, "state": state, "runner": "runner", "created_at": 0,
-        "started_at": 0, "ended_at": None, "has_timeline": True,
+        "started_at": 0, "ended_at": None, "cost": 0, "has_timeline": True,
         "inspectable": True, "branchable": True, "outdated": False,
         "version": version,
     }

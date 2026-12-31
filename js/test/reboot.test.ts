@@ -21,7 +21,7 @@ function session(id: number, state: api.RunState, version: number): api.Sandbox 
       cpus: 1, memory_mib: 1024, seed: 0, network: { mode: "public" },
     },
     run: {
-      id, state, runner: "runner", created_at: 0, started_at: 0, ended_at: null,
+      id, state, runner: "runner", created_at: 0, started_at: 0, ended_at: null, cost: 0,
       has_timeline: true, inspectable: true, branchable: false, outdated: false, version,
     },
     branched_from: null,
