@@ -32,7 +32,7 @@ def _session(sandbox, state, version):
         },
         "run": {
             "id": sandbox, "state": state, "runner": "runner", "created_at": 0,
-            "started_at": 0, "ended_at": None, "has_timeline": True,
+            "started_at": 0, "ended_at": None, "cost": 0, "has_timeline": True,
             "inspectable": True, "branchable": False, "outdated": False,
             "version": version,
         },

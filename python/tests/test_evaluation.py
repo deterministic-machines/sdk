@@ -14,7 +14,7 @@ from dvm import AsyncClient, AsyncSandbox, InvalidRequestError, Sandbox
 def _run(evaluation=None):
     run = {
         "id": 1, "state": {"kind": "exited", "code": 1}, "runner": "runner",
-        "created_at": 0, "started_at": 0, "ended_at": 0, "has_timeline": True,
+        "created_at": 0, "started_at": 0, "ended_at": 0, "cost": 0, "has_timeline": True,
         "inspectable": True, "branchable": True, "outdated": False, "version": 2,
     }
     if evaluation is not None:
