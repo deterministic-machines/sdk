@@ -46,8 +46,7 @@ impl Controller {
 
     /// Deletes the build, its artifact and its recordings.
     pub async fn delete_build(&self, id: BuildId) -> Result<()> {
-        self.json(Method::DELETE, &format!("/builds/{id}"), &[], None::<&()>)
-            .await
+        self.delete(&format!("/builds/{id}")).await
     }
 
     pub fn build_artifact_url(&self, id: BuildId) -> String {

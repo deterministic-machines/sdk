@@ -127,8 +127,21 @@ impl Controller {
         query: Query<'_>,
         body: Option<&impl Serialize>,
     ) -> Result<T> {
-        let idempotent = matches!(method, Method::GET | Method::PUT | Method::DELETE);
+        let idempotent = matches!(method, Method::GET | Method::PUT);
         self.send_json(method, path, query, body, idempotent).await
+    }
+
+    /// Deletes what's at `path`. If an attempt's answer was lost, that it's
+    /// gone by the next one means that it was deleted.
+    pub(crate) async fn delete(&self, path: &str) -> Result<()> {
+        let mut unanswered = false;
+        let answer = self
+            .attempts(Method::DELETE, path, &[], None, true, &mut unanswered)
+            .await;
+        match answer {
+            Err(Error::NotFound { .. }) if unanswered => Ok(()),
+            answer => answer.map(drop),
+        }
     }
 
     pub(crate) async fn json_idempotent<T: DeserializeOwned>(
