@@ -9,12 +9,17 @@ means. For current plan limits and rates, see
 
 ## Credit
 
-Sandboxes draw from your account's credit by their vCPUs and memory, for as
-long as they run, paused time included. Replaying a run to inspect it is
-free.
+Sandboxes draw from your account's credit by the CPU time they use and the
+memory they hold. A paused sandbox costs nothing, and a
+[session is paused between commands](/guides/sessions/#between-commands).
+Replaying a run to inspect it is free.
+
+While a sandbox runs, the most it could cost by its time limit, all of its
+vCPUs and memory in use, is held from your credit. What it did not use is
+available again once it ends.
 
 A sandbox will not start if your remaining credit cannot cover at least one
-minute of it; the API returns `402` with
+minute of all its vCPUs and memory; the API returns `402` with
 `your credit is used up: what's left pays for less than a minute of this sandbox`.
 
 Some plans relax these restrictions: see the

@@ -118,6 +118,7 @@ Its memory and files stay as they are.
   another long task going, run it with `start` and leave it running, rather
   than putting it in the background with `&`.
 - An open SSH session or port forward also keeps the sandbox running.
+- A pause costs [no credit](/concepts/plans/#credit).
 - The sandbox's clock and its time limit go on during a pause.
 - `state` stays `running`. After your own `pause`, commands wait until you
   call `resume`.
