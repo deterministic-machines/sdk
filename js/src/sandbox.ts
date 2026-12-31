@@ -84,12 +84,13 @@ class Commands<H extends core.SandboxHandle | core.ServiceHandle> {
   }
 
   async start(command: string[] | string, options: CommandOptions = {}): Promise<Command> {
-    const { signal, env, cwd, user, stdin } = options;
+    const { signal, env, cwd, user, cpus, stdin } = options;
     const run = {
       ...(typeof command === "string" ? { script: command } : { argv: command }),
       env,
       cwd,
       user,
+      cpus,
       stdin: true,
     };
     return new Command(await call(this.handle.start(JSON.stringify([run]), signal, stdin), signal));

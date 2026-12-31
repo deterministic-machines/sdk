@@ -118,6 +118,14 @@ which writes the reason to stderr and exits 126.
 {"id":3,"run":{"argv":["id"],"user":"nobody"}}
 ```
 
+Optional `cpus` is the most cores that the sandbox uses while the command
+runs. dvm.run holds the machine to it; the server only has the command see
+that many, at most those that the server sees itself.
+
+```json
+{"id":4,"run":{"argv":["nproc"],"cpus":2}}
+```
+
 ## Accounts
 
 `sandbox-server --account LOGIN`, which dvm.run gives each single-image

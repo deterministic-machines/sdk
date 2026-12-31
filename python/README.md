@@ -44,8 +44,8 @@ with Sandbox.create("python:3.12") as sandbox:
     assert point.read_file("/tmp/a.txt") == b"hi"
 ```
 
-`run(command, *, env=None, cwd=None, stdin=None, user=None)` runs argv (a
-list) or a shell script (a string) to its end. It sends stdin bytes, then
+`run(command, *, env=None, cwd=None, stdin=None, user=None, cpus=None)` runs
+argv (a list) or a shell script (a string) to its end. It sends stdin bytes, then
 closes stdin; without bytes, stdin is empty. Its `CommandResult` has
 `exit_code`, `stdout` and `stderr`, the last two as bytes. A nonzero code is
 a result, not an error. A killing signal is reported as `128 + signal`; the
@@ -56,6 +56,9 @@ that code.
 `:group` or `:gid`, looked up in the image's `/etc/passwd` and `/etc/group`.
 `HOME` and `USER` are that user's unless you supply them. An unknown user
 exits 126 with the reason on stderr.
+
+`cpus` is the most cores that the sandbox uses while the command runs, and
+as many as the command sees. Omitted, it has all of the sandbox's.
 
 A sandbox reaches the internet unless made otherwise: `network="none"`
 reaches nothing, not even a resolver, and `allow=["pypi.org",

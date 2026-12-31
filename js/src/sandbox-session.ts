@@ -14,6 +14,8 @@ export interface CommandOptions extends CallOptions {
   stdin?: Uint8Array;
   /** As `docker exec --user`: "name", "uid", "name:group". Omitted, a Compose service's user, as `docker exec` takes it, or the account the image made for the sandbox's owner; otherwise root. */
   user?: string;
+  /** The most cores that the sandbox uses while the command runs, and as many as the command sees. Omitted, all of the sandbox's. Commands that run at once share what they have together. */
+  cpus?: number;
 }
 
 export interface WriteFileOptions extends CallOptions {

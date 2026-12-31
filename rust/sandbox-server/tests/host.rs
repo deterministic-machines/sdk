@@ -105,6 +105,15 @@ fn environment_directory_and_path_are_the_commands() {
     );
 }
 
+#[test]
+fn a_command_sees_as_many_cpus_as_it_may_use() {
+    let mut server = Session::host();
+    server.send(json!({"id":1,"run":{"argv":["nproc"],"cpus":1}}));
+    let answers = server.through_exit(1);
+    ordered(&answers, 0);
+    assert_eq!(output(&answers, "stdout"), b"1\n");
+}
+
 /// The test's own name, uid, gid and home: a server that isn't root can switch only to itself.
 fn own_user() -> [String; 4] {
     let uid = unsafe { libc::getuid() };

@@ -50,6 +50,7 @@ class _Commands:
         cwd: Optional[str] = None,
         stdin: Optional[bytes] = None,
         user: Optional[str] = None,
+        cpus: Optional[int] = None,
     ) -> CommandResult:
         """Runs argv, or a shell script, to its end. Stdin bytes are sent
         then closed; omitted stdin is empty. Nonzero codes are results.
@@ -60,6 +61,7 @@ class _Commands:
             cwd=cwd,
             stdin=b"" if stdin is None else stdin,
             user=user,
+            cpus=cpus,
         )
         return await handle.wait()
 
@@ -71,6 +73,7 @@ class _Commands:
         cwd: Optional[str] = None,
         stdin: Optional[bytes] = None,
         user: Optional[str] = None,
+        cpus: Optional[int] = None,
     ) -> AsyncCommand:
         """Starts argv or a shell script and returns its handle. Supplied
         stdin bytes are sent then closed; otherwise the handle owns stdin.
@@ -78,9 +81,12 @@ class _Commands:
         runs it as that user; omitted, it runs as a Compose service's user, as
         `docker exec` takes it, or as the account the image made for the
         sandbox's owner, and otherwise as root.
+        ``cpus`` is the most cores that the sandbox uses while the command
+        runs, and as many as the command sees; omitted, it has all of them.
+        Commands that run at once share what they have together.
         """
         run = {"script": command} if isinstance(command, str) else {"argv": command}
-        run.update(env=dict(env or {}), cwd=cwd, stdin=True, user=user)
+        run.update(env=dict(env or {}), cwd=cwd, stdin=True, user=user, cpus=cpus)
         return AsyncCommand(await call(self._handle.start, run, data=stdin))
 
     async def write_file(

@@ -1,4 +1,5 @@
 use std::io::{self, Write};
+use std::num::NonZeroU32;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
@@ -65,6 +66,9 @@ enum Action {
     Exec {
         #[command(flatten)]
         computer: Computer,
+        /// The most cores to use while the program runs (defaults to all).
+        #[arg(long)]
+        cpus: Option<NonZeroU32>,
         /// Program and arguments, passed directly to the guest.
         #[arg(last = true, required = true, num_args = 1..)]
         argv: Vec<String>,
@@ -184,7 +188,11 @@ async fn run(cli: Cli) -> Result<u8> {
             return session::shell(&client()?, computer, size).await;
         }
         Action::Build(options) => return build::build(client, options).await,
-        Action::Exec { computer, argv } => return session::exec(&client()?, computer, argv).await,
+        Action::Exec {
+            computer,
+            cpus,
+            argv,
+        } => return session::exec(&client()?, computer, cpus, argv).await,
     }
     Ok(0)
 }
