@@ -1,10 +1,12 @@
 //! The connection to dvm.run's API: its address, the key every request
 //! bears, and what a refusal means.
 
+use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
 use dvm_api::ApiError;
+use futures_util::future::{Either, select};
 use futures_util::{Stream, StreamExt, TryStreamExt, stream};
 use reqwest::header::HeaderMap;
 use reqwest::{Method, RequestBuilder, StatusCode};
@@ -35,6 +37,7 @@ const RETRY_DELAYS: [Duration; 4] = [
     Duration::from_millis(500),
     Duration::from_millis(1000),
 ];
+const OUTAGE_PAUSE: Duration = Duration::from_secs(1);
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(5);
 
 /// dvm.run's API, at an address, as the user whose key it bears. Cheap to
@@ -361,6 +364,32 @@ impl Controller {
             return Err(refusal(status, &bytes));
         }
         unreachable!()
+    }
+}
+
+/// What `ask` is answered, asked again through an outage of up to `QUIET_LIMIT`.
+pub(crate) async fn outlasting<T, F>(ask: impl Fn() -> F) -> Result<T>
+where
+    F: Future<Output = Result<T>>,
+{
+    let mut limit = None;
+    loop {
+        let failure = match ask().await {
+            Err(error) if is_outage(&error) => error,
+            answer => return answer,
+        };
+        let limit = limit.get_or_insert_with(|| Box::pin(sleep(QUIET_LIMIT)));
+        if let Either::Left(_) = select(limit, pin!(sleep(OUTAGE_PAUSE))).await {
+            return Err(failure);
+        }
+    }
+}
+
+fn is_outage(error: &Error) -> bool {
+    match error {
+        Error::Network { .. } => true,
+        Error::Refused { status, .. } => retryable_status(*status, true),
+        _ => false,
     }
 }
 

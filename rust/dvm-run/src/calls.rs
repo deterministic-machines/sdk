@@ -1,3 +1,4 @@
+use crate::client::outlasting;
 use crate::{Controller, Error, Result};
 use dvm_api::{Run, RunAction, RunState, SandboxId};
 use reqwest::Method;
@@ -21,7 +22,7 @@ impl SandboxCalls {
     }
 
     pub(crate) async fn wait(&self) -> Result<i32> {
-        let mut run = self.sandbox().await?.run;
+        let mut run = outlasting(|| self.sandbox()).await?.run;
         loop {
             if let RunState::Exited { code } = run.state {
                 return Ok(code);
@@ -87,8 +88,10 @@ impl SandboxCalls {
             .active_version()
             .map_err(|state| Error::ended(self.id, state))?;
         let query = [("newer_than", version.to_string())];
-        self.client
-            .json(Method::GET, &self.path, &query, None::<&()>)
-            .await
+        let ask = || {
+            self.client
+                .json(Method::GET, &self.path, &query, None::<&()>)
+        };
+        outlasting(ask).await
     }
 }
