@@ -66,9 +66,38 @@ impl Operation {
 struct Operations {
     pending: HashMap<u64, watch::Sender<OperationState>>,
     failure: Option<Error>,
+    reader: Reader,
+}
+
+/// Reads only while an operation waits for its answers, as a request under
+/// way keeps a Node.js process from ending.
+#[derive(Debug)]
+enum Reader {
+    Resting(Answers),
+    Reading(AbortHandle),
+}
+
+impl Default for Reader {
+    fn default() -> Self {
+        Self::Resting(Answers::default())
+    }
+}
+
+/// The answers, and how far they are read.
+#[derive(Debug, Default)]
+struct Answers {
+    offset: u64,
+    stderr_offset: u64,
+    decoder: FrameDecoder,
 }
 
 impl Operations {
+    /// Whether an answer is waited for. One no one holds any more isn't.
+    fn awaited(&mut self) -> bool {
+        self.pending.retain(|_, operation| !operation.is_closed());
+        !self.pending.is_empty()
+    }
+
     fn fail_pending(&mut self, error: Error) {
         for (_, operation) in self.pending.drain() {
             operation.send_modify(|state| state.error = Some(error.clone()));
@@ -94,7 +123,6 @@ struct Channel {
     /// The input's length, as last told; its holder writes the input.
     writer: AsyncMutex<Writer>,
     operations: Mutex<Operations>,
-    reader: Mutex<Option<AbortHandle>>,
 }
 
 impl Session {
@@ -106,7 +134,6 @@ impl Session {
                 calls,
                 writer: AsyncMutex::new(Writer::new(offset)),
                 operations: Mutex::new(Operations::default()),
-                reader: Mutex::new(None),
             }),
             service: None,
         }
@@ -295,13 +322,21 @@ impl Session {
 }
 
 impl Channel {
-    fn register(&self, id: u64) -> Result<Operation> {
+    fn register(self: &Arc<Self>, id: u64) -> Result<Operation> {
         let mut operations = self.operations.lock().unwrap();
         if let Some(error) = &operations.failure {
             return Err(error.clone());
         }
         let (send, state) = watch::channel(OperationState::default());
         operations.pending.insert(id, send);
+        if let Reader::Resting(answers) = &mut operations.reader {
+            let read = Self::read(
+                self.calls.clone(),
+                Arc::downgrade(self),
+                std::mem::take(answers),
+            );
+            operations.reader = Reader::Reading(crate::runtime::spawn(Box::pin(read)));
+        }
         Ok(Operation { id, state })
     }
 
@@ -309,41 +344,40 @@ impl Channel {
         self.operations.lock().unwrap().pending.remove(&id);
     }
 
-    async fn ready(self: &Arc<Self>, writer: &mut Writer) -> Result<u64> {
+    async fn ready(&self, writer: &mut Writer) -> Result<u64> {
         if let Some(error) = &self.operations.lock().unwrap().failure {
             return Err(error.clone());
         }
-        let offset = writer.ready(&self.calls).await?;
-        let mut reader = self.reader.lock().unwrap();
-        if reader.is_none() {
-            *reader = Some(crate::runtime::spawn(Box::pin(Self::read_answers(
-                self.calls.clone(),
-                Arc::downgrade(self),
-            ))));
-        }
-        Ok(offset)
+        writer.ready(&self.calls).await
     }
 
-    async fn read_answers(calls: SandboxCalls, session: Weak<Self>) {
+    async fn read(calls: SandboxCalls, session: Weak<Self>, mut answers: Answers) {
         let result = async {
-            let (mut offset, mut stderr_offset) = (0u64, 0u64);
-            let mut decoder = FrameDecoder::default();
             let path = format!("{}/output", calls.path);
             loop {
-                let ask = || calls.client.output_after(&path, offset, stderr_offset);
+                let ask = || {
+                    calls
+                        .client
+                        .output_after(&path, answers.offset, answers.stderr_offset)
+                };
                 let output = outlasting(ask).await?;
-                offset += output.output.stdout.bytes().len() as u64;
-                stderr_offset += output.output.stderr.bytes().len() as u64;
-                decoder.push(output.output.stdout.bytes());
+                answers.offset += output.output.stdout.bytes().len() as u64;
+                answers.stderr_offset += output.output.stderr.bytes().len() as u64;
+                answers.decoder.push(output.output.stdout.bytes());
                 {
                     let Some(session) = session.upgrade() else {
                         return Ok(());
                     };
-                    while let Some(frame) = decoder.next_frame::<SandboxAnswer>() {
+                    while let Some(frame) = answers.decoder.next_frame::<SandboxAnswer>() {
                         let frame = frame.map_err(|error| {
                             Error::Unexpected(format!("sandbox answer: {error}"))
                         })?;
                         session.dispatch(frame.header, &frame.payload);
+                    }
+                    let mut operations = session.operations.lock().unwrap();
+                    if !operations.awaited() {
+                        operations.reader = Reader::Resting(answers);
+                        return Ok(());
                     }
                 }
                 if !output.more && !output.cut {
@@ -398,7 +432,7 @@ impl Channel {
 
 impl Drop for Channel {
     fn drop(&mut self) {
-        if let Some(reader) = self.reader.get_mut().unwrap() {
+        if let Reader::Reading(reader) = &self.operations.get_mut().unwrap().reader {
             reader.abort();
         }
     }

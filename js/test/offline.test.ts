@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { test } from "node:test";
+import { promisify } from "node:util";
 import { Client, ConflictError, encodeFrame } from "../src/index.ts";
 
 test("the Wasm client preserves bytes, refusal details and the live event stream", async (t) => {
@@ -83,4 +85,53 @@ test("a film's header is asked alone and its frame kept as answered", async (t) 
   const client = await Client.open({ apiUrl: `http://127.0.0.1:${address.port}`, apiKey: "dvm_test" });
   assert.deepEqual(await client.filmHeader(7), { part, bytes: Uint8Array.of(1, 2, 3) });
   assert.deepEqual(asked, ["/api/sandboxes/7/film?header=true"]);
+});
+
+test("a script that still holds a sandbox ends once its commands did", async (t) => {
+  const sandbox = {
+    id: 7,
+    owner: null,
+    branched_from: null,
+    spec: {
+      name: "alpine", image: "alpine:3.20", entrypoint: null, command: [], environment: [],
+      cpus: 1, memory_mib: 1024, seed: 0, network: { mode: "public" },
+    },
+    run: {
+      id: 7, state: { kind: "running" }, runner: null, created_at: 0, started_at: 0, ended_at: null,
+      has_timeline: false, inspectable: false, branchable: false, outdated: false, version: 1,
+    },
+  };
+  const answers = Buffer.concat([
+    encodeFrame({ id: 0, started: { pid: 1, argv: ["true"] } }, new Uint8Array()),
+    encodeFrame({ id: 0, exited: { code: 0 } }, new Uint8Array()),
+  ]);
+  const server = createServer(async (request, response) => {
+    const url = new URL(request.url ?? "", "http://dvm.test");
+    if (url.pathname === "/api/sandboxes/7/input") {
+      let length = Number(url.searchParams.get("offset"));
+      for await (const bytes of request) length += bytes.length;
+      response.end(JSON.stringify({ length }));
+    } else if (url.pathname === "/api/sandboxes/7/output") {
+      // Past the answers it waits for more, as dvm.run does.
+      if (url.searchParams.get("offset") === "0")
+        response.end(encodeFrame({ stdout: answers.length, stderr: 0, more: true, cut: false }, answers));
+    } else response.end(JSON.stringify(sandbox));
+  });
+  server.listen(0, "127.0.0.1");
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const script = `
+    import { Sandbox } from ${JSON.stringify(new URL("../src/index.ts", import.meta.url).href)};
+    const options = { apiUrl: "http://127.0.0.1:${address.port}", apiKey: "dvm_test" };
+    globalThis.held = await Sandbox.connect(7, options);
+    console.log((await held.run(["true"])).exitCode);`;
+  const ended = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", script], {
+    timeout: 4_000,
+  });
+  assert.equal(ended.stdout, "0\n");
 });
