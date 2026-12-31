@@ -77,5 +77,4 @@ When inspecting a point in a run, an error's body has, beside `message`, a
 The SDKs retry after 0.1, 0.25, 0.5, and 1 second on `408` and `429`, and
 on `502`, `503`, and `504` for requests that are safe to repeat. A
 `Retry-After` header is honored up to 5 seconds. They wait up to 60 seconds
-for a response to begin, and for each next part of it: a long download may take
-as long as it needs.
+for a response.
