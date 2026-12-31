@@ -1321,6 +1321,27 @@ async fn a_deletion_whose_answer_was_lost_is_done_once_nothing_is_left() {
     }
 }
 
+#[tokio::test]
+async fn a_build_whose_answer_was_cut_short_failed_on_the_way() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let client = Client::new(
+        format!("http://{}", listener.local_addr().unwrap()),
+        "dvm_test",
+    );
+    tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let _ = socket.read(&mut [0; 4096]).await;
+        let cut = b"HTTP/1.1 201 Created\r\ncontent-length: 99\r\n\r\n{\"id\":";
+        socket.write_all(cut).await.unwrap();
+    });
+    let build = serde_json::json!({"installable": ".#tool", "cpus": 1, "memory_mib": 1024});
+    let build = serde_json::from_value(build).unwrap();
+    let answer = client.create_build(&build, Vec::new()).await;
+    assert!(matches!(answer, Err(Error::Network { .. })), "{answer:?}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn non_idempotent_posts_retry_only_before_execution_and_a_503_is_asked_again() {
     use axum::response::IntoResponse;

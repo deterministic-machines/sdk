@@ -173,8 +173,7 @@ impl Controller {
         } else {
             &bytes
         };
-        serde_json::from_slice(slice)
-            .map_err(|error| Error::Unexpected(format!("{path}'s answer: {error}")))
+        parsed(path, slice)
     }
 
     pub(crate) async fn get_bytes(&self, path: &str, query: Query<'_>) -> Result<Vec<u8>> {
@@ -199,8 +198,7 @@ impl Controller {
                 unanswered,
             )
             .await?;
-        serde_json::from_slice(&bytes)
-            .map_err(|error| Error::Unexpected(format!("{path}'s answer: {error}")))
+        parsed(path, &bytes)
     }
 
     pub(crate) async fn output_after(
@@ -292,8 +290,8 @@ impl Controller {
             .timeout(UPLOAD_LIMIT)
             .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
             .body(body);
-        let answer = accepted(request, path).await?.json().await;
-        answer.map_err(|error| Error::Unexpected(format!("{path}'s answer: {error}")))
+        let answer = pieces(accepted(request, path).await?, path);
+        parsed(path, &answer.try_concat().await?)
     }
 
     async fn send(
@@ -404,6 +402,11 @@ fn is_outage(error: &Error) -> bool {
         Error::Refused { status, .. } => retryable_status(*status, true),
         _ => false,
     }
+}
+
+fn parsed<T: DeserializeOwned>(path: &str, answer: &[u8]) -> Result<T> {
+    serde_json::from_slice(answer)
+        .map_err(|error| Error::Unexpected(format!("{path}'s answer: {error}")))
 }
 
 /// The body of an accepted answer to `request`, as it arrives.

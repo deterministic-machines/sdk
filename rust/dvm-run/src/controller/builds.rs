@@ -1,4 +1,4 @@
-use dvm_api::{Build, BuildId, BuildLogPart, BuildsPage, Frame, NewBuild, decode_frame};
+use dvm_api::{Build, BuildId, BuildLogPart, BuildsPage, Frame, NewBuild};
 #[cfg(not(target_arch = "wasm32"))]
 use futures_util::{StreamExt, TryStreamExt, stream::BoxStream};
 use reqwest::Method;
@@ -35,7 +35,7 @@ impl Controller {
     pub async fn build_log(&self, id: BuildId, offset: u64) -> Result<Frame<BuildLogPart>> {
         let query = [("offset", offset.to_string())];
         let bytes = self.get_bytes(&format!("/builds/{id}/log"), &query).await?;
-        decode_frame(&bytes).map_err(|error| Error::Unexpected(error.to_string()))
+        super::frame(&bytes)
     }
 
     pub async fn stop_build(&self, id: BuildId) -> Result<Build> {
