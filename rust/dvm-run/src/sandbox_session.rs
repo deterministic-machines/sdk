@@ -20,6 +20,7 @@ pub struct CommandResult {
 }
 
 use crate::calls::SandboxCalls;
+use crate::client::outlasting;
 use crate::{Error, Result};
 
 #[derive(Debug, Default)]
@@ -327,11 +328,10 @@ impl Channel {
         let result = async {
             let (mut offset, mut stderr_offset) = (0u64, 0u64);
             let mut decoder = FrameDecoder::default();
+            let path = format!("{}/output", calls.path);
             loop {
-                let output = calls
-                    .client
-                    .output_after(&format!("{}/output", calls.path), offset, stderr_offset)
-                    .await?;
+                let ask = || calls.client.output_after(&path, offset, stderr_offset);
+                let output = outlasting(ask).await?;
                 offset += output.output.stdout.bytes().len() as u64;
                 stderr_offset += output.output.stderr.bytes().len() as u64;
                 decoder.push(output.output.stdout.bytes());

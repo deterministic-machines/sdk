@@ -1,10 +1,12 @@
 use std::collections::HashMap;
 use std::future::IntoFuture;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use dvm_run::api::{
@@ -15,6 +17,7 @@ use dvm_run::api::{
 use dvm_run::{Client, Command, Error, Sandbox};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex as AsyncMutex, mpsc};
+use tokio::time::Instant;
 
 struct Input {
     length: u64,
@@ -31,6 +34,7 @@ struct Input {
     refuse: bool,
     stall: bool,
     lose: bool,
+    away_until: Option<Instant>,
 }
 #[derive(Clone)]
 struct Streams {
@@ -76,6 +80,7 @@ impl Fixture {
                 refuse: false,
                 stall: false,
                 lose: false,
+                away_until: None,
             })),
             requests,
             output: Arc::new(AsyncMutex::new(output)),
@@ -293,14 +298,21 @@ async fn stop(State(streams): State<Streams>) -> Json<Run> {
 async fn output_after(
     State(streams): State<Streams>,
     Query(query): Query<HashMap<String, u64>>,
-) -> ([(&'static str, &'static str); 1], Vec<u8>) {
-    assert_eq!(query["offset"], streams.input.lock().unwrap().output_offset);
+) -> Response {
+    {
+        let input = streams.input.lock().unwrap();
+        if input.away_until.is_some_and(|until| Instant::now() < until) {
+            return StatusCode::BAD_GATEWAY.into_response();
+        }
+        assert_eq!(query["offset"], input.output_offset);
+    }
     let chunk = streams.output.lock().await.recv().await.unwrap();
     streams.input.lock().unwrap().output_offset += chunk.output.stdout.bytes().len() as u64;
     (
         [("content-type", "application/octet-stream")],
         chunk.to_frame(),
     )
+        .into_response()
 }
 
 #[tokio::test]
@@ -637,4 +649,24 @@ async fn command_input_goes_on_past_other_writers_whole_requests() {
     let (_, request, payload) = fixture.next().await;
     assert_eq!((request.id, payload), (a, b"y".to_vec()));
     assert!(fixture.requests.try_recv().is_err());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_command_outlasts_a_short_outage_and_not_a_long_one() {
+    for (away, outlasted) in [(30, true), (600, false)] {
+        let mut fixture = Fixture::new(0, RunState::Running, false).await;
+        let (command, id) = fixture.start("work").await;
+        let start = Instant::now();
+        fixture.streams.input.lock().unwrap().away_until = Some(start + Duration::from_secs(away));
+        fixture.emit(&[json!({"id": id, "stdout": true, "payload": b"a"})]);
+        fixture.emit(&[json!({"id": id, "exited": {"code": 3}})]);
+        let result = command.wait().await;
+        if outlasted {
+            let result = result.unwrap();
+            assert_eq!((result.exit_code, result.stdout), (3, b"a".to_vec()));
+        } else {
+            assert!(matches!(result, Err(Error::Refused { status: 502, .. })));
+            assert!(start.elapsed() < Duration::from_secs(70));
+        }
+    }
 }
