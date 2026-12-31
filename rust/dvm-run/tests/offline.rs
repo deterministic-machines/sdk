@@ -835,6 +835,43 @@ async fn a_branch_stopped_or_dropped_before_its_ready_is_stopped_once() {
     assert_eq!(stopped.recv().await, Some(6));
 }
 
+#[tokio::test]
+async fn a_sandbox_given_up_on_before_its_answer_came_is_stopped() {
+    use std::future::IntoFuture;
+    use tokio::sync::mpsc::unbounded_channel;
+
+    let (asks, mut asked) = unbounded_channel();
+    let (stops, mut stopped) = unbounded_channel();
+    let answer = Arc::new(tokio::sync::Notify::new());
+    let answered = answer.clone();
+    let router = Router::new()
+        .route(
+            "/api/sandboxes",
+            post(move || {
+                asks.send(()).unwrap();
+                async move {
+                    answered.notified().await;
+                    sandbox(RunState::Running)
+                }
+            }),
+        )
+        .route(
+            "/api/sandboxes/1/stop",
+            post(move || {
+                stops.send(()).unwrap();
+                async { Json(run(RunState::Stopped)) }
+            }),
+        );
+    let client = controller(router).await;
+    let creating = tokio::spawn(client.create_sandbox("alpine").into_future());
+    asked.recv().await.unwrap();
+    creating.abort();
+    assert!(creating.await.unwrap_err().is_cancelled());
+    answer.notify_one();
+    let stop = tokio::time::timeout(std::time::Duration::from_secs(4), stopped.recv()).await;
+    assert!(stop.is_ok(), "nothing stopped it");
+}
+
 /// Machine 1: its first boot, 1, a running session until its reboot is
 /// accepted, then stopped; 2, the boot after it, queued when the reboot
 /// answers, then running; and any other, an earlier boot, which can't
