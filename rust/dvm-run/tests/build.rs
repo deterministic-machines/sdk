@@ -19,6 +19,7 @@ use dvm_run::api::{
 };
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
+use tokio::sync::Notify;
 
 const COMMIT: &str = "a349d4b3ce421fa2a68b233bf13609665ebf0884";
 
@@ -38,6 +39,7 @@ struct Following {
 struct Platform {
     url: String,
     asked: Asked,
+    downloading: Arc<Notify>,
     cache: TempDir,
 }
 
@@ -119,16 +121,18 @@ fn build(request: &NewBuild, state: BuildState, archive: &[u8]) -> Build {
 }
 
 async fn platform(state: BuildState) -> Platform {
-    serving(state, artifact(), artifact()).await
+    serving(state, artifact(), Some(artifact())).await
 }
 
 /// A dvm.run whose builds end in `state`, having made `made`, and which
-/// answers a download with `served`.
-async fn serving(state: BuildState, made: Vec<u8>, served: Vec<u8>) -> Platform {
+/// answers a download with `served`, or not at all.
+async fn serving(state: BuildState, made: Vec<u8>, served: Option<Vec<u8>>) -> Platform {
     let asked = Asked::default();
     let (creating, reading) = (Arc::clone(&asked), Arc::clone(&asked));
     let stopping = Arc::clone(&asked);
     let goes_on = state.is_active();
+    let downloading = Arc::new(Notify::new());
+    let asked_for = Arc::clone(&downloading);
     let router = Router::new()
         .route(
             "/api/builds",
@@ -172,13 +176,23 @@ async fn serving(state: BuildState, made: Vec<u8>, served: Vec<u8>) -> Platform 
                 Json(build(&asked.last().unwrap().0, BuildState::Stopped, &[]))
             }),
         )
-        .route("/api/builds/4/artifact", get(move || async move { served }));
+        .route(
+            "/api/builds/4/artifact",
+            get(move || async move {
+                asked_for.notify_one();
+                match served {
+                    Some(served) => served,
+                    None => std::future::pending().await,
+                }
+            }),
+        );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(axum::serve(listener, router).into_future());
     Platform {
         url,
         asked,
+        downloading,
         cache: tempfile::tempdir().unwrap(),
     }
 }
@@ -416,7 +430,7 @@ async fn a_download_that_is_not_whole_changes_nothing() {
         (empty.clone(), empty, "lacks the output out"),
     ] {
         let damaged = made != served;
-        let platform = serving(BuildState::Succeeded, made, served).await;
+        let platform = serving(BuildState::Succeeded, made, Some(served)).await;
         let directory = workspace();
         let root = directory.path();
         let remote = format!("github:o/r/{COMMIT}#tool");
@@ -441,7 +455,7 @@ async fn a_download_that_is_not_whole_changes_nothing() {
 #[tokio::test]
 async fn a_rebuild_that_made_other_bytes_fails_with_them_saved() {
     let other = b"other".to_vec();
-    let platform = serving(BuildState::Succeeded, other.clone(), other.clone()).await;
+    let platform = serving(BuildState::Succeeded, other.clone(), Some(other.clone())).await;
     let directory = tempfile::tempdir().unwrap();
     let remote = format!("github:o/r/{COMMIT}");
     let arguments = [&remote, "--rebuild", "--archive", "tool.tar.gz"];
@@ -494,6 +508,29 @@ async fn a_command_that_is_ended_stops_its_build() {
             dvm.wait().unwrap()
         });
         assert_eq!(ended.await.unwrap().code(), Some(code));
+    }
+}
+
+#[tokio::test]
+async fn a_command_ended_while_it_downloads_ends_and_changes_nothing() {
+    let platform = serving(BuildState::Succeeded, artifact(), None).await;
+    let directory = workspace();
+    let root = directory.path();
+    let remote = format!("github:o/r/{COMMIT}#tool");
+    for (signal, code) in [("-INT", 130), ("-TERM", 143)] {
+        let mut dvm = platform
+            .command(root, &[&remote, "--archive", "tool.tar.gz"])
+            .spawn()
+            .unwrap();
+        platform.downloading.notified().await;
+        let sent = Command::new("kill")
+            .args([signal, &dvm.id().to_string()])
+            .status();
+        assert!(sent.unwrap().success());
+        let ended = tokio::task::spawn_blocking(move || dvm.wait().unwrap());
+        assert_eq!(ended.await.unwrap().code(), Some(code));
+        assert_eq!(names(root), ["mine", "result", "tool.tar.gz"]);
+        assert_eq!(fs::read(root.join("tool.tar.gz")).unwrap(), b"older");
     }
 }
 

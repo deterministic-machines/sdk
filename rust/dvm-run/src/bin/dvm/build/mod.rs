@@ -72,15 +72,33 @@ pub async fn build(
     let queued = client.create_build(&request, bytes).await?;
     eprintln!("Build {}: {}/build/{0}", queued.id, client.api_url());
 
-    let ended = tokio::select! {
-        ended = follow(&client, &queued) => ended?,
+    // Once listened for, a signal no longer ends the process by itself.
+    tokio::select! {
+        finished = finish(&client, &queued, destination, options.rebuild) => finished.map(|()| 0),
         code = asked_to_end() => {
             let code = code?;
-            client.stop_build(queued.id).await?;
-            eprintln!("Stopped build {}.", queued.id);
-            return Ok(code);
+            let build = client.stop_build(queued.id).await?;
+            match build.state {
+                BuildState::Stopped => eprintln!("Stopped build {}.", build.id),
+                state => eprintln!(
+                    "Build {} is {}, but its outputs aren't saved.",
+                    build.id,
+                    state.kind()
+                ),
+            }
+            Ok(code)
         }
-    };
+    }
+}
+
+/// Follows the build to its end, and saves its outputs.
+async fn finish(
+    client: &Client,
+    queued: &Build,
+    destination: Destination,
+    rebuild: bool,
+) -> Result<()> {
+    let ended = follow(client, queued).await?;
     match &ended.state {
         BuildState::Succeeded => (),
         BuildState::Failed { reason } => return Err(format!("the build failed: {reason}").into()),
@@ -93,13 +111,13 @@ pub async fn build(
     match destination {
         Destination::Archive(archive) => {
             let mut staged = archive.staged()?;
-            save(&client, &ended, artifact, staged.as_file_mut()).await?;
+            save(client, &ended, artifact, staged.as_file_mut()).await?;
             println!("{}", archive.publish(staged)?.display());
         }
         Destination::Links(links) => {
             links.check_all(&ended.outputs)?;
             let mut archive = tempfile::tempfile()?;
-            save(&client, &ended, artifact, &mut archive).await?;
+            save(client, &ended, artifact, &mut archive).await?;
             archive.rewind()?;
             for path in links.install(archive, &ended.outputs)? {
                 println!("{}", path.display());
@@ -107,7 +125,7 @@ pub async fn build(
         }
     }
     report(&ended);
-    if options.rebuild {
+    if rebuild {
         match ended.earlier {
             None => eprintln!("No earlier build made this derivation."),
             Some(EarlierBuild { id, same: true }) => eprintln!("Build {id} made the same bytes."),
@@ -116,7 +134,7 @@ pub async fn build(
             }
         }
     }
-    Ok(0)
+    Ok(())
 }
 
 fn report(build: &Build) {
