@@ -1,8 +1,6 @@
 //! The same method list is compiled twice. Records cross as JSON, large byte
 //! buffers and live Rust handles cross directly.
 
-use std::sync::Arc;
-
 use dvm_run::{self as sdk, Error, Result, api::*};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};

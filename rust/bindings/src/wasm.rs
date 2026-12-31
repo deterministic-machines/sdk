@@ -84,7 +84,7 @@ pub(super) fn promise(
 macro_rules! expose {
     ($name:ident ($ty:ty) as $this:ident { $( $method:ident ($($arg:ident:$kind:ty),*) $([$data:ident])? => $body:expr, )* }) => {
         #[wasm_bindgen::prelude::wasm_bindgen]
-        pub struct $name(Arc<$ty>);
+        pub struct $name(std::sync::Arc<$ty>);
 
         #[wasm_bindgen::prelude::wasm_bindgen]
         impl $name {

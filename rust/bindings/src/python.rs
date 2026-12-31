@@ -1,5 +1,5 @@
+mod runtime;
 mod screen;
-use std::sync::Arc;
 
 use crate::{
     BranchHandle, Client, Command, Events, Input, Point, Reply, SandboxHandle, ServiceHandle,
@@ -10,6 +10,8 @@ use pyo3::{
     prelude::*,
     types::{PyBytes, PyList},
 };
+pub(crate) use runtime::Owned;
+use runtime::Runtime;
 
 #[pymodule]
 fn _dvm(module: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -19,11 +21,11 @@ fn _dvm(module: &Bound<'_, PyModule>) -> PyResult<()> {
 }
 
 #[pyfunction]
-fn open(url: String, key: Option<String>) -> Client {
-    Client(Arc::new(client(url, key)))
+fn open(py: Python<'_>, url: String, key: Option<String>) -> PyResult<Client> {
+    Ok(Client(Runtime::current(py)?.own(client(url, key))))
 }
 
-fn value(py: Python<'_>, reply: Reply) -> PyResult<Py<PyAny>> {
+fn value(py: Python<'_>, runtime: Runtime, reply: Reply) -> PyResult<Py<PyAny>> {
     let json = |text: String| py.import("json")?.call_method1("loads", (text,));
     Ok(match reply {
         Reply::Json(text) => json(text)?.unbind(),
@@ -36,58 +38,45 @@ fn value(py: Python<'_>, reply: Reply) -> PyResult<Py<PyAny>> {
             .into_pyobject(py)?
             .into_any()
             .unbind(),
-        Reply::Service(s) => Py::new(py, ServiceHandle(Arc::new(s)))?.into_any(),
-        Reply::Sandbox(s) => Py::new(py, SandboxHandle(Arc::from(s)))?.into_any(),
+        Reply::Service(s) => Py::new(py, ServiceHandle(runtime.own(s)))?.into_any(),
+        Reply::Sandbox(s) => Py::new(py, SandboxHandle(runtime.own(*s)))?.into_any(),
         Reply::Branches(branches) => {
             let handles = branches
                 .into_iter()
-                .map(|branch| Py::new(py, BranchHandle(Arc::new(branch.into()))))
+                .map(|branch| Py::new(py, BranchHandle(runtime.own(branch.into()))))
                 .collect::<PyResult<Vec<_>>>()?;
             PyList::new(py, handles)?.into_any().unbind()
         }
-        Reply::Command(c) => Py::new(py, Command(Arc::new(c)))?.into_any(),
-        Reply::Point(p) => Py::new(py, Point(Arc::from(p)))?.into_any(),
-        Reply::Input(input) => Py::new(py, Input(Arc::new(input)))?.into_any(),
+        Reply::Command(c) => Py::new(py, Command(runtime.own(c)))?.into_any(),
+        Reply::Point(p) => Py::new(py, Point(runtime.own(*p)))?.into_any(),
+        Reply::Input(input) => Py::new(py, Input(runtime.own(input)))?.into_any(),
         Reply::Events(events) => {
-            Py::new(py, Events(Arc::new(tokio::sync::Mutex::new(events))))?.into_any()
+            Py::new(py, Events(runtime.own(tokio::sync::Mutex::new(events))))?.into_any()
         }
     })
 }
 
-impl Drop for BranchHandle {
-    fn drop(&mut self) {
-        // Python frees it on its own thread, where a branch no one took
-        // couldn't spawn its stop.
-        let _runtime = pyo3_async_runtimes::tokio::get_runtime().enter();
-        drop(self.0.take());
-    }
-}
-
-pub(super) fn schedule(
-    py: Python<'_>,
-    future: impl Future<Output = crate::Result<Reply>> + Send + 'static,
-) -> PyResult<Bound<'_, PyAny>> {
-    pyo3_async_runtimes::tokio::future_into_py(py, async move {
-        let reply = future
-            .await
-            .map_err(|error| PyRuntimeError::new_err(failure(error)))?;
-        Python::attach(|py| value(py, reply))
-    })
+/// What Python gets for a call that ran on `runtime`.
+pub(crate) fn answer(runtime: Runtime, reply: crate::Result<Reply>) -> PyResult<Py<PyAny>> {
+    let reply = reply.map_err(|error| PyRuntimeError::new_err(failure(error)))?;
+    Python::attach(|py| value(py, runtime, reply))
 }
 
 macro_rules! expose {
     ($name:ident ($ty:ty) as $this:ident { $( $method:ident ($($arg:ident:$kind:ty),*) $([$data:ident])? => $body:expr, )* }) => {
         #[pyo3::pyclass(frozen, module="dvm._dvm")]
-        pub struct $name(Arc<$ty>);
+        pub struct $name(python::Owned<$ty>);
 
         #[pyo3::pymethods]
         impl $name {
             $(
                 fn $method<'py>(&self, py:pyo3::Python<'py>, _args:String, $($data: Option<Vec<u8>>,)?) -> pyo3::PyResult<pyo3::Bound<'py,pyo3::PyAny>> {
-                    let $this = self.0.clone();
-                    python::schedule(py, async move {
-                        unpack!(_args, $($arg:$kind),*);
-                        $body
+                    self.0.schedule(py, |$this, runtime| async move {
+                        let reply = async {
+                            unpack!(_args, $($arg:$kind),*);
+                            $body
+                        };
+                        python::answer(runtime, reply.await)
                     })
                 }
             )*
