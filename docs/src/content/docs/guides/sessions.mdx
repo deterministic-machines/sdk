@@ -108,6 +108,20 @@ Call `start` to launch a command and get a handle once it starts. Without
   arrives, so a command that writes a lot holds it all in memory until
   then.
 
+## Between commands
+
+A session runs while one of its commands or file transfers does. After the
+last one ends, the sandbox is paused until your next call, which resumes it.
+Its memory and files stay as they are.
+
+- Background processes stand still during a pause. To keep a server or
+  another long task going, run it with `start` and leave it running, rather
+  than putting it in the background with `&`.
+- An open SSH session or port forward also keeps the sandbox running.
+- The sandbox's clock and its time limit go on during a pause.
+- `state` stays `running`. After your own `pause`, commands wait until you
+  call `resume`.
+
 ## Read and write files
 
 Call `write_file` to write a whole file and `read_file` to read one, as bytes.
