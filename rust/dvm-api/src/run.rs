@@ -78,6 +78,9 @@ pub struct Run {
     pub branchable: bool,
     pub outdated: bool,
     pub version: u64,
+    /// How often its sandbox's settings changed, 0 if the controller doesn't say.
+    #[serde(default)]
+    pub spec_version: u64,
     /// Its owner's verdict on its task, if they gave one once it ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional))]
@@ -458,6 +461,7 @@ mod tests {
             idle: false,
             cost: 0,
             outdated: false,
+            spec_version: 0,
             version: 5,
             evaluation,
         }
@@ -466,7 +470,7 @@ mod tests {
     #[test]
     fn a_run_without_an_evaluation_reads_and_writes_as_before_evaluations() {
         let run = ended(RunState::Exited { code: 0 }, None);
-        let before = r#"{"id":4,"state":{"kind":"exited","code":0},"runner":"runner","created_at":1,"started_at":2,"ended_at":3,"cost":0,"has_timeline":true,"inspectable":true,"branchable":true,"outdated":false,"version":5}"#;
+        let before = r#"{"id":4,"state":{"kind":"exited","code":0},"runner":"runner","created_at":1,"started_at":2,"ended_at":3,"cost":0,"has_timeline":true,"inspectable":true,"branchable":true,"outdated":false,"version":5,"spec_version":0}"#;
         assert_eq!(serde_json::to_string(&run).unwrap(), before);
         assert_eq!(serde_json::from_str::<Run>(before).unwrap(), run);
     }

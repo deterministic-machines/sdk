@@ -640,6 +640,10 @@ idle?: boolean, runner: string | null, created_at: Timestamp, started_at: Timest
  */
 cost: number, has_timeline: boolean, inspectable: boolean, branchable: boolean, outdated: boolean, version: number,
 /**
+ * How often its sandbox's settings changed, 0 if the controller doesn't say.
+ */
+spec_version: number,
+/**
  * Its owner's verdict on its task, if they gave one once it ended.
  */
 evaluation?: Evaluation, };

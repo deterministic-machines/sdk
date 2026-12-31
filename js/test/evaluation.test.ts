@@ -7,7 +7,7 @@ import { Client, InvalidRequestError, Sandbox, type api } from "../src/index.ts"
 function run(evaluation?: api.Evaluation): api.Run {
   return {
     id: 1, state: { kind: "exited", code: 1 }, runner: "runner", created_at: 0, started_at: 0, ended_at: 0, cost: 0,
-    has_timeline: true, inspectable: true, branchable: true, outdated: false, version: 2,
+    has_timeline: true, inspectable: true, branchable: true, outdated: false, version: 2, spec_version: 0,
     ...(evaluation && { evaluation }),
   };
 }

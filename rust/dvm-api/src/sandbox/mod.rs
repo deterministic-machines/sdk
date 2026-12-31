@@ -711,6 +711,7 @@ mod tests {
             idle: false,
             cost: 0,
             outdated: false,
+            spec_version: 0,
             version,
             evaluation: None,
         };
@@ -752,6 +753,7 @@ mod tests {
                 idle: false,
                 cost: 0,
                 outdated,
+                spec_version: 0,
                 version: 0,
                 evaluation: None,
             },
