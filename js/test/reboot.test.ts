@@ -23,7 +23,7 @@ function session(id: number, state: api.RunState, version: number): api.Sandbox 
     },
     run: {
       id, state, runner: "runner", created_at: 0, started_at: 0, ended_at: null, cost: 0,
-      has_timeline: true, inspectable: true, branchable: false, outdated: false, version,
+      has_timeline: true, inspectable: true, branchable: false, outdated: false, version, spec_version: 0,
     },
     branched_from: null,
   };

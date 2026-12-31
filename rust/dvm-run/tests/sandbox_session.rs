@@ -167,6 +167,7 @@ fn api_run(state: RunState) -> Run {
         idle: false,
         cost: 0,
         outdated: false,
+        spec_version: 0,
         version: 1,
         evaluation: None,
     }
