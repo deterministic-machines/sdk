@@ -7,7 +7,7 @@ mod builds;
 #[cfg(not(target_arch = "wasm32"))]
 pub use builds::ArtifactDownload;
 
-use crate::client::Query;
+use crate::client::{Query, outlasting};
 use crate::{Controller, Error, Result};
 
 #[derive(Serialize, Deserialize)]
@@ -114,12 +114,15 @@ impl Controller {
         )
         .await
     }
+    /// The key, once the login is approved. It's given once: if that answer
+    /// is lost, the next is that the login is gone.
     pub async fn collect_login(&self, collect_token: String) -> Result<CreatedApiKey> {
         let body = CollectCliLogin { collect_token };
         loop {
-            if let Some(key) = self
-                .json(Method::POST, "/cli-logins/key", &[], Some(&body))
-                .await?
+            if let Some(key) = outlasting(|| {
+                self.json_idempotent(Method::POST, "/cli-logins/key", &[], Some(&body))
+            })
+            .await?
             {
                 return Ok(key);
             }

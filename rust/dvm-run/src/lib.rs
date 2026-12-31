@@ -25,7 +25,7 @@ mod sandbox;
 mod sandbox_session;
 pub mod screen;
 
-pub use client::{Client, Controller, DEFAULT_API_URL};
+pub use client::{Client, Controller, DEFAULT_API_URL, outlasting};
 #[cfg(not(target_arch = "wasm32"))]
 pub use client::{LoggedIn, credentials_path, login, save_key};
 #[cfg(not(target_arch = "wasm32"))]

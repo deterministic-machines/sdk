@@ -12,7 +12,7 @@ use dvm_api::{
 use crate::command::{CommandLine, RunBuilder, StartBuilder, WriteFileBuilder, no_commands};
 use crate::error::{Error, Result};
 use crate::sandbox_session::Session;
-use crate::{Client, Controller};
+use crate::{Client, Controller, outlasting};
 use dvm_api::{DvmStop, FileStatus, PathDirectoryEntry, StopEvent, WatchPoint};
 use std::collections::HashMap;
 
@@ -510,7 +510,7 @@ impl Branch {
     /// The sandbox once it runs live, as [`Sandbox::branch`] returns one,
     /// or why it never will.
     pub async fn ready(self) -> Result<Sandbox> {
-        let made = self.0.calls.sandbox().await?;
+        let made = outlasting(|| self.0.calls.sandbox()).await?;
         Sandbox::started(self.0, made, None).await
     }
 

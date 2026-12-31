@@ -1,10 +1,9 @@
 use std::fs::File;
 use std::io::{self, Seek, Write};
 use std::path::PathBuf;
-use std::time::Duration;
 
 use dvm_run::api::{Build, BuildArtifact, BuildState, Capacity, EarlierBuild, NewBuild};
-use dvm_run::{Client, Error};
+use dvm_run::{Client, outlasting};
 use sha2::{Digest, Sha256};
 
 use super::Result;
@@ -173,33 +172,15 @@ async fn terminated() -> io::Result<()> {
     std::future::pending().await
 }
 
-/// Copies the log to stderr until the build ends, waiting out a lost
-/// connection.
+/// Copies the log to stderr until the build ends.
 async fn follow(client: &Client, queued: &Build) -> Result<Build> {
-    const MOST_WAIT: Duration = Duration::from_secs(32);
     let mut offset = 0;
-    let mut wait = Duration::from_secs(1);
     loop {
-        let part = match client.build_log(queued.id, offset).await {
-            Ok(part) => part,
-            Err(
-                error @ (Error::Network { .. }
-                | Error::Refused {
-                    status: 502..=504, ..
-                }),
-            ) if wait <= MOST_WAIT => {
-                eprintln!("dvm: {error}; asking again");
-                tokio::time::sleep(wait).await;
-                wait *= 2;
-                continue;
-            }
-            Err(error) => return Err(error.into()),
-        };
-        wait = Duration::from_secs(1);
+        let part = outlasting(|| client.build_log(queued.id, offset)).await?;
         io::stderr().write_all(&part.payload)?;
         offset += part.payload.len() as u64;
         if !part.header.more {
-            return Ok(client.build(queued.id, None).await?);
+            return Ok(outlasting(|| client.build(queued.id, None)).await?);
         }
     }
 }

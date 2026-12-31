@@ -1,4 +1,4 @@
-use crate::{Error, Result, calls::SandboxCalls};
+use crate::{Error, Result, calls::SandboxCalls, client::outlasting};
 use dvm_api::{
     DvmStop, FileChangesExport, FileChangesState, FileStatus, InspectionWatches,
     PathDirectoryEntry, SeekSandbox, SeekTarget, StepPoint, WatchPoint, WatchPoints,
@@ -98,10 +98,11 @@ impl SandboxCalls {
             )
             .await?;
         while made.state.grows() {
-            made = self
-                .client
-                .file_changes_after(self.id, made.id, made.length)
-                .await?;
+            made = outlasting(|| {
+                self.client
+                    .file_changes_after(self.id, made.id, made.length)
+            })
+            .await?;
         }
         if let FileChangesState::Failed { reason } = made.state {
             return Err(Error::FileChangesFailed {

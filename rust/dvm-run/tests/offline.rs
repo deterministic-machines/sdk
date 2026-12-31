@@ -1660,3 +1660,78 @@ async fn only_silence_times_out() {
     let next = tokio::time::timeout(Duration::from_secs(90), events.next()).await;
     assert!(matches!(next, Ok(Err(Error::Network { .. }))));
 }
+
+#[tokio::test(start_paused = true)]
+async fn what_goes_on_at_dvm_run_is_waited_for_through_an_outage() {
+    use axum::extract::Request;
+    use axum::middleware::{Next, from_fn};
+    use axum::response::IntoResponse;
+
+    let created = serde_json::json!({
+        "key": {"id": 1, "name": "cli", "ending": "aaaa", "created_at": 0, "last_used_at": null},
+        "secret": "dvm_a",
+    });
+    let export = |state: &str| {
+        let export = serde_json::json!({
+            "id": 9, "file": 42, "path": "/a", "state": {"kind": state}, "length": 0,
+        });
+        async { Json(export) }
+    };
+    // One more each than a single call asks.
+    let refusals = Arc::new(Mutex::new(HashMap::from([
+        ("/api/cli-logins/key", 6),
+        ("/api/sandboxes/2", 6),
+        ("/api/sandboxes/1/file-changes/9", 6),
+    ])));
+    let router = Router::new()
+        .route("/api/cli-logins/key", post(async || Json(created)))
+        .route(
+            "/api/sandboxes/{id}",
+            get(|| async { sandbox(RunState::Running) }),
+        )
+        .route(
+            "/api/sandboxes/1/branches",
+            post(|| async { Json(serde_json::json!({"sandboxes": [2]})) }),
+        )
+        .route(
+            "/api/sandboxes/1/points/seek",
+            post(|| async { Json(sample_stop(7, 10, 500, "openat")) }),
+        )
+        .route(
+            "/api/sandboxes/1/fs/changes",
+            post(move || export("waiting")),
+        )
+        .route(
+            "/api/sandboxes/1/file-changes/9",
+            get(move || export("complete")),
+        )
+        .route(
+            "/api/sandboxes/1/file-changes/9/download",
+            get(|| async { "PAR1" }),
+        )
+        .layer(from_fn(move |request: Request, next: Next| {
+            let refused = refusals
+                .lock()
+                .unwrap()
+                .get_mut(request.uri().path())
+                .is_some_and(|left: &mut u32| {
+                    let refused = *left > 0;
+                    *left = left.saturating_sub(1);
+                    refused
+                });
+            async move {
+                if refused {
+                    return StatusCode::BAD_GATEWAY.into_response();
+                }
+                next.run(request).await
+            }
+        }));
+    let client = controller(router).await;
+    let key = client.collect_login("collect".to_owned()).await.unwrap();
+    assert_eq!(key.secret, "dvm_a");
+    let sandbox = client.connect_sandbox(SandboxId::new(1)).await.unwrap();
+    let branch = sandbox.branch_many(7, 10, 1).await.unwrap().remove(0);
+    branch.ready().await.unwrap();
+    let point = sandbox.seek_end().await.unwrap();
+    assert_eq!(point.file_changes("/a").await.unwrap(), b"PAR1");
+}

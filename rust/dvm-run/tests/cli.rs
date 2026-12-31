@@ -148,3 +148,68 @@ async fn boots_suggests_only_a_pastable_upgrade_and_upgrade_asks_for_that_releas
     assert_eq!(asked.recv().await.unwrap(), "dvm-2026-12-20-1");
     assert!(asked.try_recv().is_err());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn exec_goes_on_past_a_dropped_event_stream() {
+    use axum::routing::{get, post};
+    use axum::{Json, Router};
+    use serde_json::json;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let dropped = Arc::new(AtomicBool::new(false));
+    let ended = json!({"kind": "call", "run": 7, "call": {
+        "id": 0, "input_offset": 0, "revision": 1,
+        "request": {"kind": "run", "program": {"argv": ["true"]}, "env": [], "stdin": false},
+        "requested_at": 0, "started_at": 0, "ended_at": 0,
+        "outcome": {"kind": "exited", "code": 3},
+        "sent_bytes": 0, "stdout_bytes": 0, "stderr_bytes": 0, "answers": null,
+    }});
+    let router = Router::new()
+        .route(
+            "/api/sandboxes/7",
+            get(|| async {
+                Json(json!({
+                    "id": 7, "owner": null, "branched_from": null,
+                    "spec": {
+                        "name": "alpine", "image": "alpine:3.20", "entrypoint": null,
+                        "command": [], "environment": [], "cpus": 1, "memory_mib": 1024,
+                        "seed": 0, "network": {"mode": "public"},
+                    },
+                    "run": {
+                        "id": 7, "state": {"kind": "running"}, "runner": null,
+                        "created_at": 0, "started_at": 0, "ended_at": null,
+                        "has_timeline": false, "inspectable": false, "branchable": false,
+                        "outdated": false, "version": 1,
+                    },
+                }))
+            }),
+        )
+        .route(
+            "/api/sandboxes/7/input",
+            post(|| async { Json(json!({"length": 0})) }),
+        )
+        .route(
+            "/api/events",
+            get(async move || {
+                let mut events = "data: {\"kind\":\"ready\"}\n\n".to_owned();
+                if dropped.swap(true, Ordering::SeqCst) {
+                    events += &format!("data: {ended}\n\n");
+                }
+                ([("content-type", "text/event-stream")], events)
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(axum::serve(listener, router).into_future());
+    let exec = tokio::task::spawn_blocking(move || {
+        Command::new(env!("CARGO_BIN_EXE_dvm"))
+            .args(["--api-url", &url, "exec", "7", "--", "true"])
+            .env("DVM_API_KEY", "dvm_test")
+            .output()
+            .unwrap()
+    });
+    let exec = exec.await.unwrap();
+    let said = String::from_utf8_lossy(&exec.stderr);
+    assert_eq!(exec.status.code(), Some(3), "{said}");
+}
