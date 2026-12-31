@@ -1,4 +1,6 @@
 use dvm_api::{Build, BuildId, BuildLogPart, BuildsPage, Frame, NewBuild, decode_frame};
+#[cfg(not(target_arch = "wasm32"))]
+use futures_util::{StreamExt, TryStreamExt, stream::BoxStream};
 use reqwest::Method;
 
 use crate::{Controller, Error, Result};
@@ -55,21 +57,19 @@ impl Controller {
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn download_build(&self, id: BuildId) -> Result<ArtifactDownload> {
         let path = format!("/builds/{id}/artifact");
-        self.download(&path).await.map(ArtifactDownload)
+        let bytes = self.download(&path).await?;
+        Ok(ArtifactDownload(bytes.boxed()))
     }
 }
 
 /// A succeeded build's artifact, as it arrives.
 #[cfg(not(target_arch = "wasm32"))]
-pub struct ArtifactDownload(reqwest::Response);
+pub struct ArtifactDownload(BoxStream<'static, Result<Vec<u8>>>);
 
 #[cfg(not(target_arch = "wasm32"))]
 impl ArtifactDownload {
     /// The next bytes, or `None` at the end.
     pub async fn chunk(&mut self) -> Result<Option<Vec<u8>>> {
-        let chunk = self.0.chunk().await;
-        chunk
-            .map(|bytes| bytes.map(Vec::from))
-            .map_err(|error| Error::network("downloading a build", error))
+        self.0.try_next().await
     }
 }
