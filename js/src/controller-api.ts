@@ -629,7 +629,11 @@ export type PythonFrame = { function: string, file: string, line?: number, };
  */
 export type QueueReason = "no_runners" | "busy" | "too_big" | "refused";
 
-export type Run = { id: RunId, state: RunState, runner: string | null, created_at: Timestamp, started_at: Timestamp | null, ended_at: Timestamp | null, has_timeline: boolean, inspectable: boolean, branchable: boolean, outdated: boolean, version: number,
+export type Run = { id: RunId, state: RunState,
+/**
+ * Whether it's paused until its next command, as none runs.
+ */
+idle?: boolean, runner: string | null, created_at: Timestamp, started_at: Timestamp | null, ended_at: Timestamp | null, has_timeline: boolean, inspectable: boolean, branchable: boolean, outdated: boolean, version: number,
 /**
  * Its owner's verdict on its task, if they gave one once it ended.
  */
