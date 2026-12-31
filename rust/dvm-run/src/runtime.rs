@@ -3,6 +3,9 @@ use std::pin::{Pin, pin};
 use std::time::Duration;
 
 use futures_util::future::{AbortHandle, Either, abortable, select};
+use tokio::sync::oneshot;
+
+use crate::{Error, Result};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) type Task<T> = Pin<Box<dyn Future<Output = T> + Send>>;
@@ -36,4 +39,18 @@ pub(crate) fn spawn(task: Task<()>) -> AbortHandle {
     #[cfg(target_arch = "wasm32")]
     wasm_bindgen_futures::spawn_local(run);
     handle
+}
+
+/// What `task` brings. If the caller gives up before then, it runs to its end
+/// all the same, and what it brings is dropped.
+pub(crate) async fn finishing<T: Send + 'static>(task: Task<Result<T>>) -> Result<T> {
+    let (tell, told) = oneshot::channel();
+    spawn(Box::pin(async move {
+        let _ = tell.send(task.await);
+    }));
+    told.await.unwrap_or_else(|_| {
+        Err(Error::Unexpected(
+            "the runtime ended during a request".into(),
+        ))
+    })
 }

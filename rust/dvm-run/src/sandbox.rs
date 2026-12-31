@@ -1,5 +1,5 @@
 use crate::calls::SandboxCalls;
-use crate::runtime::Task;
+use crate::runtime::{Task, finishing};
 use std::future::IntoFuture;
 use std::sync::{Arc, Mutex};
 
@@ -129,8 +129,13 @@ impl SandboxBuilder {
     }
 
     async fn create(self) -> Result<Sandbox> {
-        let created = self.client.enqueue(&self.draft).await?;
-        Sandbox::started(Starting::new(self.client, created.id), created, Some(0)).await
+        let Self { client, draft } = self;
+        let (starting, created) = finishing(Box::pin(async move {
+            let created = client.enqueue(&draft).await?;
+            Ok((Starting::new(client, created.id), created))
+        }))
+        .await?;
+        Sandbox::started(starting, created, Some(0)).await
     }
 }
 
@@ -203,13 +208,13 @@ impl Sandbox {
     }
 
     async fn branch_from(parent: &SandboxCalls, at: BranchSandbox) -> Result<Self> {
-        let created = parent.client.branch_sandbox(parent.id, &at).await?;
-        Self::started(
-            Starting::new(parent.client.clone(), created.id),
-            created,
-            None,
-        )
-        .await
+        let (client, parent) = (parent.client.clone(), parent.id);
+        let (starting, created) = finishing(Box::pin(async move {
+            let created = client.branch_sandbox(parent, &at).await?;
+            Ok((Starting::new(client, created.id), created))
+        }))
+        .await?;
+        Self::started(starting, created, None).await
     }
 
     async fn started(
@@ -226,15 +231,18 @@ impl Sandbox {
         at: BranchSandbox,
         count: u32,
     ) -> Result<Vec<Branch>> {
-        let batch = parent
-            .client
-            .branch_many(parent.id, &BranchMany { at, count })
-            .await?;
-        Ok(batch
-            .sandboxes
-            .into_iter()
-            .map(|id| Branch(Starting::new(parent.client.clone(), id)))
-            .collect())
+        let (client, parent) = (parent.client.clone(), parent.id);
+        finishing(Box::pin(async move {
+            let batch = client
+                .branch_many(parent, &BranchMany { at, count })
+                .await?;
+            Ok(batch
+                .sandboxes
+                .into_iter()
+                .map(|id| Branch(Starting::new(client.clone(), id)))
+                .collect())
+        }))
+        .await
     }
 
     pub fn id(&self) -> SandboxId {
@@ -465,7 +473,8 @@ impl Sandbox {
 }
 
 /// A sandbox made, until it runs live: given up on before then, it's
-/// stopped, as no one else holds it.
+/// stopped, as no one else holds it. Whoever asks for one asks in
+/// [`finishing`], as one may be made before its answer comes.
 #[derive(Debug)]
 struct Starting {
     calls: SandboxCalls,
