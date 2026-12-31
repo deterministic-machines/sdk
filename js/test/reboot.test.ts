@@ -19,6 +19,7 @@ function session(id: number, state: api.RunState, version: number): api.Sandbox 
       product: "rle",
       name: "alpine", image: "alpine:3.20", entrypoint: null, command: [], environment: [],
       cpus: 1, memory_mib: 1024, seed: 0, network: { mode: "public" },
+      keep_running: false,
     },
     run: {
       id, state, runner: "runner", created_at: 0, started_at: 0, ended_at: null, cost: 0,

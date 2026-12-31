@@ -92,6 +92,10 @@ link-local addresses. `set_network(&network)` changes it while the sandbox
 runs; open connections stay. A refused connection fails with "Network
 unreachable".
 
+A sandbox is paused while none of its commands runs, and costs nothing
+then. `.keep_running(true)` keeps it running, for a server or other work in
+the background. `set_keep_running(on)` changes it.
+
 `start` takes the same command and builder options and returns `Command`
 once started. Its `wait()` gives the result; `signal(number)` signals the
 process group. With omitted stdin the handle keeps stdin open:

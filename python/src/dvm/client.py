@@ -122,6 +122,11 @@ class AsyncClient:
     async def set_network(self, sandbox: int, network: dict):
         return await _call(self._client.set_network, sandbox, network)
 
+    async def set_keep_running(self, sandbox: int, keep_running: bool):
+        """Whether the session ``sandbox`` keeps running while none of its
+        commands does."""
+        return await _call(self._client.set_keep_running, sandbox, keep_running)
+
     async def set_evaluation(self, sandbox: int, evaluation: dict):
         """Replaces its owner's evaluation of the ended ``sandbox``: a
         ``label``, whether it ``passed``, and an optional ``detail``."""

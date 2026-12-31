@@ -36,6 +36,9 @@ export interface SandboxOptions extends ClientOptions, CallOptions {
   network?: NetworkMode;
   /** An allowlist's entries; alone, they make one. */
   allow?: string[];
+  /** Keep it running while none of its commands does (`setKeepRunning`): it's
+   * paused until the next one unless given. */
+  keepRunning?: boolean;
 }
 
 /** `public`: the internet, none of its runner's own or LAN addresses.
@@ -157,6 +160,7 @@ export class Sandbox extends Commands<core.SandboxHandle> implements AsyncDispos
     if (options.network !== undefined || options.allow !== undefined) {
       draft.network = networkOf(options.network, options.allow);
     }
+    if (options.keepRunning !== undefined) draft.keep_running = options.keepRunning;
     const client = await connect(options);
     return Sandbox.wrap(await call(client.create(JSON.stringify([draft]), options.signal), options.signal));
   }
@@ -243,6 +247,11 @@ export class Sandbox extends Commands<core.SandboxHandle> implements AsyncDispos
       this.handle.set_network(JSON.stringify([networkOf(network, allow)]), signal),
       signal,
     );
+  }
+
+  /** Whether it keeps running from now on while none of its commands does. */
+  async setKeepRunning(keepRunning: boolean, { signal }: CallOptions = {}): Promise<void> {
+    this.#spec = await call(this.handle.set_keep_running(JSON.stringify([keepRunning]), signal), signal);
   }
 
   async output({ signal }: CallOptions = {}): Promise<Output> {
