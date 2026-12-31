@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from conftest import serving
 from dvm import (
     AsyncClient,
     AsyncSandbox,
@@ -137,11 +138,8 @@ class _Handler(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def controller(request):
-    served = Controller(request.param)
-    threading.Thread(target=served.serve_forever, daemon=True).start()
-    yield served
-    served.shutdown()
-    served.server_close()
+    with serving(Controller(request.param)) as served:
+        yield served
 
 
 @pytest.mark.parametrize("controller", [[[5, 6, 7], [5, 6, 7], [8, 9]]], indirect=True)

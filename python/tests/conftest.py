@@ -1,9 +1,24 @@
 import os
+import threading
+from contextlib import contextmanager
 
 import pytest
 
 
 IMAGE = "alpine:3.20"
+
+
+@contextmanager
+def serving(server):
+    """``server`` answering beside the test, until its end."""
+    # Stopping it waits for its next poll, by default half a second.
+    serve = threading.Thread(target=server.serve_forever, args=[0.01], daemon=True)
+    serve.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def pytest_configure(config):
