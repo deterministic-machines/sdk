@@ -138,6 +138,7 @@ class AsyncSandbox(_Commands):
         product: Optional[str] = None,
         network: Optional[str] = None,
         allow: Optional[Sequence[str]] = None,
+        keep_running: Optional[bool] = None,
         api_key: Optional[str] = None,
         api_url: Optional[str] = None,
     ) -> AsyncSandbox:
@@ -148,7 +149,9 @@ class AsyncSandbox(_Commands):
         and directory, and a name from the image. ``product`` is the one it
         belongs to, ``rle`` unless it's ``computer``. ``network`` is where its
         connections out may go (:meth:`set_network`): ``public`` unless
-        given. For a prebuilt Compose project pass ``compose`` with ``main`` and
+        given. With ``keep_running`` it keeps running while none of its
+        commands does (:meth:`set_keep_running`), rather than being paused
+        until the next one. For a prebuilt Compose project pass ``compose`` with ``main`` and
         ``services``. The main service must use ``image``. Commands default to main."""
         draft: dict[str, Any] = {"image": image}
         given = {
@@ -160,6 +163,7 @@ class AsyncSandbox(_Commands):
             "seed": seed,
             "name": name,
             "product": product,
+            "keep_running": keep_running,
         }
         draft.update(
             {field: value for field, value in given.items() if value is not None}
@@ -206,6 +210,11 @@ class AsyncSandbox(_Commands):
         self, network: str, allow: Optional[Sequence[str]] = None
     ) -> None:
         self.spec = await call(self._handle.set_network, _network(network, allow))
+
+    async def set_keep_running(self, keep_running: bool) -> None:
+        """Whether it keeps running from now on while none of its commands
+        does."""
+        self.spec = await call(self._handle.set_keep_running, keep_running)
 
     async def stop(self) -> None:
         await call(self._handle.stop)

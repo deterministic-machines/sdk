@@ -107,6 +107,13 @@ impl SandboxBuilder {
         self
     }
 
+    /// Keep it running while none of its commands does: it's paused until the
+    /// next one unless given.
+    pub fn keep_running(mut self, keep_running: bool) -> Self {
+        self.draft.keep_running = keep_running;
+        self
+    }
+
     /// A variable for its processes, beside the image's.
     pub fn env(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         let (name, value) = (name.into(), value.into());
@@ -323,11 +330,21 @@ impl Sandbox {
 
     /// Where its connections out may go from now on; those open stay.
     pub async fn set_network(&self, network: &SandboxNetwork) -> Result<()> {
-        let calls = &self.calls;
-        let updated = calls
-            .while_live(calls.client.set_network(calls.id, network))
-            .await?;
-        *self.spec.lock().unwrap() = updated.spec;
+        let client = &self.calls.client;
+        self.change(client.set_network(self.calls.id, network))
+            .await
+    }
+
+    /// Whether it keeps running from now on while none of its commands does.
+    pub async fn set_keep_running(&self, keep_running: bool) -> Result<()> {
+        let client = &self.calls.client;
+        self.change(client.set_keep_running(self.calls.id, keep_running))
+            .await
+    }
+
+    async fn change(&self, asked: impl Future<Output = Result<dvm_api::Sandbox>>) -> Result<()> {
+        let changed = self.calls.while_live(asked).await?;
+        *self.spec.lock().unwrap() = changed.spec;
         Ok(())
     }
 

@@ -242,6 +242,16 @@ impl Controller {
         )
         .await
     }
+    /// Whether the session `id` keeps running while none of its commands does.
+    pub async fn set_keep_running(&self, id: SandboxId, keep_running: bool) -> Result<Sandbox> {
+        self.json(
+            Method::PUT,
+            &format!("/sandboxes/{id}/keep-running"),
+            &[],
+            Some(&keep_running),
+        )
+        .await
+    }
     /// Replaces its owner's evaluation of the ended sandbox `id`.
     pub async fn set_evaluation(&self, id: SandboxId, evaluation: &Evaluation) -> Result<Run> {
         self.json(

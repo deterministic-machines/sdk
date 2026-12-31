@@ -234,6 +234,9 @@ pub struct SandboxDraft {
     pub memory_mib: u32,
     pub seed: u64,
     pub network: SandboxNetwork,
+    /// Keep a session running while none of its commands does, rather than
+    /// pausing it until the next one. A program isn't paused either way.
+    pub keep_running: bool,
 }
 
 impl Default for SandboxDraft {
@@ -250,6 +253,7 @@ impl Default for SandboxDraft {
             memory_mib: 1024,
             seed: 0,
             network: SandboxNetwork::default(),
+            keep_running: false,
         }
     }
 }
@@ -271,6 +275,7 @@ pub struct SandboxSpec {
     memory_mib: u32,
     seed: u64,
     network: SandboxNetwork,
+    keep_running: bool,
 }
 
 impl SandboxSpec {
@@ -349,6 +354,22 @@ impl SandboxSpec {
             .check()
             .map_err(|problem| SpecError::new(SpecField::Network, problem))?;
         Ok(Self { network, ..self })
+    }
+
+    pub fn keep_running(&self) -> bool {
+        self.keep_running
+    }
+
+    pub fn with_keep_running(self, keep_running: bool) -> Self {
+        Self {
+            keep_running,
+            ..self
+        }
+    }
+
+    /// Whether it's paused while none of its commands runs.
+    pub fn pauses_itself(&self) -> bool {
+        self.takes_commands() && !self.keep_running
     }
 
     pub fn footprint(&self) -> Capacity {
@@ -479,6 +500,7 @@ impl TryFrom<SandboxDraft> for SandboxSpec {
             memory_mib: draft.memory_mib,
             seed: draft.seed,
             network: draft.network,
+            keep_running: draft.keep_running,
         })
     }
 }
@@ -497,6 +519,7 @@ impl From<SandboxSpec> for SandboxDraft {
             memory_mib: spec.memory_mib,
             seed: spec.seed,
             network: spec.network,
+            keep_running: spec.keep_running,
         }
     }
 }

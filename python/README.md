@@ -68,6 +68,10 @@ reaches its runner, the runner's LAN, or link-local addresses.
 `set_network(network, allow=None)` changes it while the sandbox runs; open
 connections stay. A refused connection fails with "Network unreachable".
 
+A sandbox is paused while none of its commands runs, and costs nothing
+then. `keep_running=True` keeps it running, for a server or other work in
+the background. `set_keep_running(on)` changes it.
+
 `start` takes the same arguments and returns a `Command` once started.
 `wait()` gives its result; `signal(number)` signals its process group.
 With omitted stdin, the handle keeps stdin open: `write_stdin(bytes)`

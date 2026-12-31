@@ -698,7 +698,12 @@ recent_from?: number, revision: number, };
  */
 export type SandboxCompose = { main: string, services: { [key in string]: ComposeService }, };
 
-export type SandboxDraft = { product: Product, name: string, image: string, compose?: SandboxCompose | null, entrypoint: string | null, command: Array<string>, environment: Array<EnvironmentVariable>, cpus: number, memory_mib: number, seed: number, network: SandboxNetwork, };
+export type SandboxDraft = { product: Product, name: string, image: string, compose?: SandboxCompose | null, entrypoint: string | null, command: Array<string>, environment: Array<EnvironmentVariable>, cpus: number, memory_mib: number, seed: number, network: SandboxNetwork,
+/**
+ * Keep a session running while none of its commands does, rather than
+ * pausing it until the next one. A program isn't paused either way.
+ */
+keep_running: boolean, };
 
 export type SandboxExited = { code: number, };
 
@@ -790,7 +795,12 @@ cpus?: number | null, } & ({ "argv": Array<string> } | { "script": string });
  */
 export type SandboxScreen = { path: string, thread: number, starts_ns: number, };
 
-export type SandboxSpec = { product: Product, name: string, image: string, compose?: SandboxCompose | null, entrypoint: string | null, command: Array<string>, environment: Array<EnvironmentVariable>, cpus: number, memory_mib: number, seed: number, network: SandboxNetwork, };
+export type SandboxSpec = { product: Product, name: string, image: string, compose?: SandboxCompose | null, entrypoint: string | null, command: Array<string>, environment: Array<EnvironmentVariable>, cpus: number, memory_mib: number, seed: number, network: SandboxNetwork,
+/**
+ * Keep a session running while none of its commands does, rather than
+ * pausing it until the next one. A program isn't paused either way.
+ */
+keep_running: boolean, };
 
 export type SandboxStarted = { pid: number, argv: Array<string>, };
 

@@ -94,6 +94,10 @@ reaches its runner, the runner's LAN, or link-local addresses.
 `setNetwork(network, allow?)` changes it while the sandbox runs; open
 connections stay. A refused connection fails with "Network unreachable".
 
+A sandbox is paused while none of its commands runs, and costs nothing
+then. `{ keepRunning: true }` keeps it running, for a server or other work
+in the background. `setKeepRunning(on)` changes it.
+
 `start` takes the same arguments and returns `Command` once started.
 `wait()` gives its result; `signal(number)` signals its process group.
 With omitted stdin the handle keeps stdin open: `writeStdin(bytes)` sends

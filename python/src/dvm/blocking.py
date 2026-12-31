@@ -130,6 +130,7 @@ class Sandbox(_Commands):
         product: Optional[str] = None,
         network: Optional[str] = None,
         allow: Optional[Sequence[str]] = None,
+        keep_running: Optional[bool] = None,
         api_key: Optional[str] = None,
         api_url: Optional[str] = None,
     ) -> Sandbox:
@@ -149,6 +150,7 @@ class Sandbox(_Commands):
                     product=product,
                     network=network,
                     allow=allow,
+                    keep_running=keep_running,
                     api_key=api_key,
                     api_url=api_url,
                 )
@@ -182,6 +184,10 @@ class Sandbox(_Commands):
     def set_network(self, network: str, allow: Optional[Sequence[str]] = None) -> None:
         """:meth:`AsyncSandbox.set_network`."""
         _run(self._sandbox.set_network(network, allow))
+
+    def set_keep_running(self, keep_running: bool) -> None:
+        """:meth:`AsyncSandbox.set_keep_running`."""
+        _run(self._sandbox.set_keep_running(keep_running))
 
     def resume(self) -> None:
         _run(self._sandbox.resume())
