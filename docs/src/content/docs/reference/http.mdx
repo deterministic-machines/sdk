@@ -38,6 +38,7 @@ Creates a sandbox and returns `201` with it. Request body fields:
 | `product` | `"rle"` or `"computer"`: where the dashboard lists it. Its branches and reboots stay there | `"rle"` |
 | `environment` | `[{"name": …, "value": …}]` | the image's alone |
 | `network` | `{"mode": "public"}`, `{"mode": "none"}`, or `{"mode": "allowlist", "allow": […]}` | `public` |
+| `keep_running` | whether a session [keeps running](/guides/sessions/#keep-it-running) between its commands | `false` |
 
 Omitting both `command` and `entrypoint` creates a
 [session](/guides/sessions/) (a sandbox that accepts commands). See
@@ -101,6 +102,12 @@ the program's own code, if it exited first). Follow the run with
 
 Updates where outbound connections may go and returns the sandbox. Body is a
 `network` object as above. Returns `409` once ended.
+
+### `PUT /sandboxes/{id}/keep-running`
+
+Sets whether the session [keeps running](/guides/sessions/#keep-it-running)
+between its commands and returns the sandbox. Body is `true` or `false`.
+Returns `409` once ended.
 
 ## Session input and output
 

@@ -80,8 +80,8 @@ branch prefix.
 | `.connect_sandbox(id).await` | `Result<Sandbox>` | A handle to a sandbox made elsewhere. |
 
 `SandboxBuilder` configures `.compose(project)`, `.command(argv)`, `.entrypoint(s)`, `.cpus(n)`,
-`.memory_mib(n)`, `.seed(n)`, `.env(name, value)`, `.name(s)`, `.product(Product)`, and
-`.network(SandboxNetwork)`. Dropping the future before the sandbox starts
+`.memory_mib(n)`, `.seed(n)`, `.env(name, value)`, `.name(s)`, `.product(Product)`,
+`.network(SandboxNetwork)`, and `.keep_running(bool)`. Dropping the future before the sandbox starts
 stops the sandbox.
 
 ## `Sandbox`
@@ -96,6 +96,7 @@ neither ends nor stops the sandbox.
 | `.state().await` | `Result<RunState>` | |
 | `.pause().await`, `.resume().await` | `Result<()>` | |
 | `.set_network(&SandboxNetwork).await` | `Result<()>` | From now on; open connections stay. |
+| `.set_keep_running(bool).await` | `Result<()>` | Whether it [keeps running](/guides/sessions/#keep-it-running) between commands. |
 | `.stop().await` | `Result<()>` | Ends it, as `docker kill` does, and waits until it has ended; it stays inspectable. One that already ended stays as it is. |
 | `.wait().await` | `Result<i32>` | The exit code; a stopped or failed run returns its error. |
 | `.run(command)` | `RunBuilder` | A session's command, to its end: `.env(name, value)`, `.cwd(path)`, `.user(user)`, `.stdin(bytes)`, then await a `CommandResult`. |

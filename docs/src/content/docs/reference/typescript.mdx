@@ -124,7 +124,7 @@ that exact prefix as shared with a branch.
 
 | Call | Resolves to | |
 | --- | --- | --- |
-| `Sandbox.create(image, options?)` | `Sandbox` | Makes a sandbox; resolves once it runs, or has exited. Options: `command`, `compose`, `entrypoint`, `cpus`, `memoryMib`, `seed`, `env`, `name`, `product`, `network`, `allow`, `apiKey`, `apiUrl`, `signal`. Aborting `signal` while it starts stops it. |
+| `Sandbox.create(image, options?)` | `Sandbox` | Makes a sandbox; resolves once it runs, or has exited. Options: `command`, `compose`, `entrypoint`, `cpus`, `memoryMib`, `seed`, `env`, `name`, `product`, `network`, `allow`, `keepRunning`, `apiKey`, `apiUrl`, `signal`. Aborting `signal` while it starts stops it. |
 | `Sandbox.connect(sandboxId, options?)` | `Sandbox` | A handle to a sandbox made elsewhere. Options: `apiKey`, `apiUrl`, `signal`. |
 | `.id`, `.name` | `number`, `string` | |
 | `.spec` | `SandboxSpec` | A copy of the sandbox's spec. |
@@ -132,6 +132,7 @@ that exact prefix as shared with a branch.
 | `.state()` | `RunState` | |
 | `.pause()`, `.resume()` | `void` | |
 | `.setNetwork(network, allow?)` | `void` | `"public"`, `"none"` or `"allowlist"`. From now on; open connections stay. |
+| `.setKeepRunning(keepRunning)` | `void` | Whether it [keeps running](/guides/sessions/#keep-it-running) between commands. |
 | `.stop()` | `void` | Ends it, as `docker kill` does, and waits until it has ended; it stays inspectable. One that already ended stays as it is. |
 | `.wait()` | `number` | The exit code; a stopped or failed run throws its error. |
 | `.run(command, options?)` | `CommandResult` | A session's command, to its end. `command` is a `string[]` (argv) or a `string` (a script). Options: `env`, `cwd`, `stdin`, `user`. |
