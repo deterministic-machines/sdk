@@ -116,12 +116,28 @@ Its memory and files stay as they are.
 
 - Background processes stand still during a pause. To keep a server or
   another long task going, run it with `start` and leave it running, rather
-  than putting it in the background with `&`.
+  than putting it in the background with `&`; or
+  [keep the sandbox running](#keep-it-running).
 - An open SSH session or port forward also keeps the sandbox running.
 - A pause costs [no credit](/concepts/plans/#credit).
 - The sandbox's clock and its time limit go on during a pause.
+- If the host is out of memory, your next call waits for room on it.
 - `state` stays `running`. After your own `pause`, commands wait until you
   call `resume`.
+
+### Keep it running
+
+Turn the pause off for a sandbox that has work to do between your calls, as
+you create it or at any time later:
+
+| | At creation | Later |
+| --- | --- | --- |
+| Python | `keep_running=True` | `sandbox.set_keep_running(True)` |
+| TypeScript | `keepRunning: true` | `sandbox.setKeepRunning(true)` |
+| Rust | `.keep_running(true)` | `sandbox.set_keep_running(true)` |
+
+It then costs credit for what it uses, with or without a command. Its
+branches and reboots keep running too.
 
 ## Read and write files
 
