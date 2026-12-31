@@ -633,7 +633,12 @@ export type Run = { id: RunId, state: RunState,
 /**
  * Whether it's paused until its next command, as none runs.
  */
-idle?: boolean, runner: string | null, created_at: Timestamp, started_at: Timestamp | null, ended_at: Timestamp | null, has_timeline: boolean, inspectable: boolean, branchable: boolean, outdated: boolean, version: number,
+idle?: boolean, runner: string | null, created_at: Timestamp, started_at: Timestamp | null, ended_at: Timestamp | null,
+/**
+ * What it cost so far, in micro-dollars, by the CPU time and the memory
+ * it used. A replay is free.
+ */
+cost: number, has_timeline: boolean, inspectable: boolean, branchable: boolean, outdated: boolean, version: number,
 /**
  * Its owner's verdict on its task, if they gave one once it ended.
  */
@@ -875,18 +880,18 @@ export type ThreadLane = { thread: number, first_us: number, last_us: number, ac
 export type Timestamp = number;
 
 /**
- * A user's credit, and what a sandbox costs of it, billed from its start to
- * its end; a branch from its switch to live (`branched_from.recording_ns`
- * set), its replay to there free.
+ * A user's credit, and what a sandbox costs of it: the CPU time and the
+ * memory it uses. That's nothing while it's paused, and a branch's replay to
+ * where it goes live is free.
  */
 export type UserCredit = {
 /**
- * What they were given or bought, less what their ended sandboxes cost.
+ * What they were given or bought, less what their sandboxes cost so far.
  */
 balance: number,
 /**
- * What their sandboxes still going hold of the balance: each its whole
- * time limit.
+ * What their sandboxes still going hold of the balance: each the rest of
+ * what it could cost by its time limit.
  */
 reserved: number,
 /**
@@ -894,11 +899,11 @@ reserved: number,
  */
 active_runs: number,
 /**
- * What a vCPU costs an hour.
+ * What an hour of a vCPU's time costs.
  */
 vcpu_hour: number,
 /**
- * What a GiB of memory costs an hour.
+ * What a GiB of memory in use costs an hour.
  */
 gib_hour: number, };
 
