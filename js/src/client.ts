@@ -252,6 +252,10 @@ export class Client {
     return new CommandInput(call(this.#core.command_input(JSON.stringify([id]))));
   }
 
+  /** A fresh ready event and snapshot follow each reconnection. Once it was
+   * ready, only a refusal ends it: it goes on through an outage. Given
+   * `disconnected`, it's told of every failure instead, and the stream goes
+   * on past each until `signal` aborts. */
   async *events(
     following: api.Following = {},
     signal?: AbortSignal,
@@ -262,7 +266,10 @@ export class Client {
       while (!signal?.aborted) {
         let event: api.ControllerEvent;
         try {
-          event = await call(events.next("[]", signal), signal);
+          event = await call(
+            disconnected ? events.next("[]", signal) : events.next_through_outages("[]", signal),
+            signal,
+          );
         } catch (error) {
           if (signal?.aborted) return;
           if (!disconnected || !(error instanceof Error)) throw error;

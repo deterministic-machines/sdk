@@ -282,4 +282,5 @@ expose! { Input(sdk::Input) as input {
 
 expose! { Events(Mutex<sdk::Events>) as events {
     next() => json(events.lock().await.next().await?),
+    next_through_outages() => json(events.lock().await.next_through_outages().await?),
 }}

@@ -1793,3 +1793,25 @@ async fn what_goes_on_at_dvm_run_is_waited_for_through_an_outage() {
     let point = sandbox.seek_end().await.unwrap();
     assert_eq!(point.file_changes("/a").await.unwrap(), b"PAR1");
 }
+
+#[tokio::test(start_paused = true)]
+async fn events_go_on_through_outages_and_end_at_a_refusal() {
+    use axum::response::IntoResponse;
+
+    let told = Arc::new(Mutex::new(
+        [200, 429, 408, 502, 503, 504, 200, 401].into_iter(),
+    ));
+    let events = move || {
+        let status = told.lock().unwrap().next().unwrap();
+        let status = StatusCode::from_u16(status).unwrap();
+        async move { (status, "data: {\"kind\":\"ready\"}\n\n").into_response() }
+    };
+    let client = controller(Router::new().route("/api/events", get(events))).await;
+    let mut events = client.events(Following::default());
+    for _ in 0..2 {
+        let event = events.next_through_outages().await.unwrap();
+        assert_eq!(event, ControllerEvent::Ready);
+    }
+    let refused = events.next_through_outages().await;
+    assert!(matches!(refused, Err(Error::Authentication { .. })));
+}
