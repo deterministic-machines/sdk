@@ -300,7 +300,7 @@ export type ContinueSandbox = { stop_number: number, collect_events?: boolean, w
  * follows the changes, and fetches nothing more while it does. Its query is a
  * [`Following`].
  */
-export type ControllerEvent = { "kind": "ready" } | { "kind": "run", run: Run, } | { "kind": "ci_run", run: CiRun, } | { "kind": "inspection", inspection: SandboxInspection, } | { "kind": "stage", run: RunId, stage: RunStage, } | { "kind": "output", run: RunId, stream: OutputStream, offset: number, chunk: ByteChunk, } | { "kind": "call", run: RunId, call: SandboxCall, } | { "kind": "exec", run: RunId, exec: ExecEvent, } | { "kind": "thread", run: RunId, origin: ThreadOrigin, } | { "kind": "runners" };
+export type ControllerEvent = { "kind": "ready" } | { "kind": "run", run: Run, } | { "kind": "deleted", sandbox: SandboxId, } | { "kind": "ci_run", run: CiRun, } | { "kind": "inspection", inspection: SandboxInspection, } | { "kind": "stage", run: RunId, stage: RunStage, } | { "kind": "output", run: RunId, stream: OutputStream, offset: number, chunk: ByteChunk, } | { "kind": "call", run: RunId, call: SandboxCall, } | { "kind": "exec", run: RunId, exec: ExecEvent, } | { "kind": "thread", run: RunId, origin: ThreadOrigin, } | { "kind": "runners" };
 
 /**
  * A stretch a thread of a process ran on a core: dvm's numbers, those its
