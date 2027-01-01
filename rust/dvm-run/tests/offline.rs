@@ -5,7 +5,7 @@ use axum::{Json, Router};
 use dvm_run::api::{
     ApiError, ApiKey, BranchSandbox, BranchedFrom, BuildId, ControllerEvent, CreatedApiKey,
     DvmStop, FileName, FileStatus, FileTime, FileType, Following, Me, PathDirectoryEntry, Product,
-    Run, RunId, RunState, Sandbox, SandboxDraft, SandboxId, SandboxSpec, SandboxesPage,
+    Run, RunAction, RunId, RunState, Sandbox, SandboxDraft, SandboxId, SandboxSpec, SandboxesPage,
     SeekSandbox, SeekTarget, StartedCliLogin, StepPoint, StopEvent, Timestamp, WatchPoint,
 };
 use dvm_run::{Client, Error};
@@ -1358,25 +1358,54 @@ async fn a_deletion_whose_answer_was_lost_is_done_once_nothing_is_left() {
     }
 }
 
+/// Each answer is cut short once. Asked again with the same key, dvm.run gives
+/// what it had made.
 #[tokio::test]
-async fn a_build_whose_answer_was_cut_short_failed_on_the_way() {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+async fn what_makes_a_machine_is_asked_for_again_with_its_key() {
+    use axum::response::{IntoResponse, Response};
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let client = Client::new(
-        format!("http://{}", listener.local_addr().unwrap()),
-        "dvm_test",
-    );
-    tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        let _ = socket.read(&mut [0; 4096]).await;
-        let cut = b"HTTP/1.1 201 Created\r\ncontent-length: 99\r\n\r\n{\"id\":";
-        socket.write_all(cut).await.unwrap();
+    let build = serde_json::json!({
+        "id": 1, "installable": ".#tool", "source": null, "cpus": 1, "memory_mib": 1024,
+        "state": {"kind": "preparing"}, "inputs": null, "recording": null, "started_from": null,
+        "derivation": null, "reused": null, "outputs": [], "earlier": null, "artifact": null,
+        "created_at": 0, "ended_at": null, "version": 1,
     });
+    let build = serde_json::to_vec(&build).unwrap();
+    let made = serde_json::to_vec(&sandbox(RunState::Exited { code: 0 }).0).unwrap();
+    let asked: Arc<Mutex<Vec<(axum::http::Uri, axum::body::Bytes)>>> = Arc::default();
+    let answering = |answer: Vec<u8>| {
+        let asked = asked.clone();
+        post(
+            move |uri: axum::http::Uri, body: axum::body::Bytes| async move {
+                let mut asked = asked.lock().unwrap();
+                asked.push((uri, body));
+                if asked.len().is_multiple_of(2) {
+                    return answer.into_response();
+                }
+                let cut = [Ok(answer[..9].to_vec()), Err(std::io::Error::other("cut"))];
+                Response::new(Body::from_stream(stream::iter(cut)))
+            },
+        )
+    };
+    let router = Router::new()
+        .route("/api/builds", answering(build))
+        .route("/api/sandboxes", answering(made));
+    let client = controller(router).await;
     let build = serde_json::json!({"installable": ".#tool", "cpus": 1, "memory_mib": 1024});
     let build = serde_json::from_value(build).unwrap();
-    let answer = client.create_build(&build, Vec::new()).await;
-    assert!(matches!(answer, Err(Error::Network { .. })), "{answer:?}");
+    client.create_build(&build, vec![7]).await.unwrap();
+    client.create_sandbox("alpine").await.unwrap();
+    client.create_sandbox("alpine").await.unwrap();
+
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 6);
+    assert_eq!(asked[0].1[..], [7]);
+    let mut keys = HashSet::new();
+    for twice in asked.chunks(2) {
+        assert_eq!(twice[0], twice[1]);
+        let (_, key) = twice[0].0.query().unwrap().split_once("key=").unwrap();
+        assert!(keys.insert(key.to_owned()));
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -1409,7 +1438,7 @@ async fn non_idempotent_posts_retry_only_before_execution_and_a_503_is_asked_aga
     });
     let reset_client = Client::new(format!("http://{reset_addr}"), "dvm_test");
     assert!(matches!(
-        reset_client.create_sandbox("alpine").await,
+        reset_client.act(SandboxId::new(1), RunAction::Pause).await,
         Err(Error::Network { .. })
     ));
     assert_eq!(accepted.load(Ordering::SeqCst), 1);

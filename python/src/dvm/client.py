@@ -138,8 +138,8 @@ class AsyncClient:
 
     async def create_build(self, build: dict, source: bytes | None = None):
         """Queues a build. ``source`` is the gzipped tar a local installable
-        is of. Not retried once it may have reached dvm.run: a lost answer
-        can hide a build it made."""
+        is of. Asked again if its answer is lost, it still makes one
+        build."""
         return await _call(self._client.create_build, build, data=source)
 
     async def builds(self, before: int | None = None):

@@ -120,8 +120,7 @@ export class Client {
     call(this.#core.call_output(JSON.stringify([id, callId])));
 
   /** Queues a build. `source` is the gzipped tar a local installable is of.
-   * Not retried once it may have reached dvm.run: a lost answer can hide a
-   * build it made. */
+   * Asked again if its answer is lost, it still makes one build. */
   createBuild = (build: api.NewBuild, source?: Uint8Array): Promise<api.Build> =>
     call(this.#core.create_build(JSON.stringify([build]), undefined, source));
   builds = (before?: number): Promise<api.BuildsPage> => call(this.#core.builds(JSON.stringify([before])));

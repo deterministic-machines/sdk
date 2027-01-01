@@ -7,16 +7,18 @@ use tokio::sync::Mutex;
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::client::outlasting;
+use crate::client::request_key;
 use crate::{Controller, Error, Result};
 
 impl Controller {
     /// Queues a build. `source` is the gzipped tar a local installable is
-    /// of, and otherwise empty. Not retried once it may have reached
-    /// dvm.run: a lost answer can hide a build it made.
+    /// of, and otherwise empty. Asked again if its answer is lost, it still
+    /// makes one build.
     pub async fn create_build(&self, build: &NewBuild, source: Vec<u8>) -> Result<Build> {
         let build =
             serde_json::to_string(build).map_err(|error| Error::Unexpected(error.to_string()))?;
-        self.upload("/builds", &[("build", build)], source).await
+        self.upload("/builds", &[("build", build), request_key()?], source)
+            .await
     }
 
     pub async fn builds(&self, before: Option<BuildId>) -> Result<BuildsPage> {
