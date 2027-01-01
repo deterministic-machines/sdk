@@ -398,7 +398,7 @@ where
     }
 }
 
-fn is_outage(error: &Error) -> bool {
+pub(crate) fn is_outage(error: &Error) -> bool {
     match error {
         Error::Network { .. } => true,
         Error::Refused { status, .. } => retryable_status(*status, true),

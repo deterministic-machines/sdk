@@ -1,7 +1,6 @@
 """Interactive sandbox, replay, account and billing operations."""
 
 from dvm.connection import call as _call, connect
-from dvm.errors import ApiError, NetworkError
 from dvm.point import Output
 
 
@@ -10,19 +9,11 @@ class AsyncClient:
         self._client = connect(api_key, api_url)
 
     async def events(self, output: int | None = None, *, ci: bool = False):
-        """A fresh ready event and snapshot follow each reconnection."""
+        """A fresh ready event and snapshot follow each reconnection. Once it was
+        ready, only a refusal ends it: it goes on through an outage."""
         stream = await _call(self._client.events, {"output": output, "ci": ci})
-        yield await _call(stream.next)
         while True:
-            try:
-                event = await _call(stream.next)
-            except NetworkError:
-                continue
-            except ApiError as refusal:
-                if refusal.status not in (502, 503, 504):
-                    raise
-                continue
-            yield event
+            yield await _call(stream.next_through_outages)
 
     async def command_input(self, sandbox: int):
         return CommandInput(await _call(self._client.command_input, sandbox))

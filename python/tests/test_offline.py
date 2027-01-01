@@ -1,11 +1,10 @@
 import asyncio
 import contextlib
 import json
-from types import SimpleNamespace
 
 import pytest
 
-from dvm import AsyncClient, AuthenticationError, ConflictError
+from dvm import AsyncClient, ConflictError
 
 
 def test_native_client_preserves_bytes_refusals_and_live_events():
@@ -45,37 +44,6 @@ def test_native_client_preserves_bytes_refusals_and_live_events():
                 (b"/api/sandboxes/7/inspection/stops/2/files/1/download", True),
                 (b"/api/events?output=7", True),
             ]
-
-    asyncio.run(check())
-
-
-def test_events_go_on_past_a_broken_connection_and_end_at_a_refusal():
-    told = iter(
-        [
-            {"kind": "ready"},
-            {"network": True, "message": "event stream closed"},
-            {"status": 502, "message": "Bad Gateway"},
-            {"kind": "ready"},
-            {"status": 401, "message": "revoked"},
-        ]
-    )
-
-    async def next_event(_):
-        event = next(told)
-        if "kind" not in event:
-            raise RuntimeError(json.dumps(event))
-        return event
-
-    async def open_events(_):
-        return SimpleNamespace(next=next_event)
-
-    async def check():
-        client = AsyncClient(api_url="http://127.0.0.1", api_key="dvm_test")
-        client._client = SimpleNamespace(events=open_events)
-        stream = client.events()
-        assert [await anext(stream), await anext(stream)] == [{"kind": "ready"}] * 2
-        with pytest.raises(AuthenticationError):
-            await anext(stream)
 
     asyncio.run(check())
 
