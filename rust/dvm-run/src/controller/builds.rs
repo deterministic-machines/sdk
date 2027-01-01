@@ -2,7 +2,11 @@ use dvm_api::{Build, BuildId, BuildLogPart, BuildsPage, Frame, NewBuild};
 #[cfg(not(target_arch = "wasm32"))]
 use futures_util::{StreamExt, TryStreamExt, stream::BoxStream};
 use reqwest::Method;
+#[cfg(not(target_arch = "wasm32"))]
+use tokio::sync::Mutex;
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::client::outlasting;
 use crate::{Controller, Error, Result};
 
 impl Controller {
@@ -54,21 +58,66 @@ impl Controller {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    pub async fn download_build(&self, id: BuildId) -> Result<ArtifactDownload> {
-        let path = format!("/builds/{id}/artifact");
-        let bytes = self.download(&path).await?;
-        Ok(ArtifactDownload(bytes.boxed()))
+    pub fn download_build(&self, id: BuildId) -> ArtifactDownload<'_> {
+        ArtifactDownload {
+            controller: self,
+            path: format!("/builds/{id}/artifact"),
+            arriving: None,
+            taken: 0,
+        }
     }
 }
 
-/// A succeeded build's artifact, as it arrives.
+/// A succeeded build's artifact, as it arrives, through an outage of up to a
+/// minute.
 #[cfg(not(target_arch = "wasm32"))]
-pub struct ArtifactDownload(BoxStream<'static, Result<Vec<u8>>>);
+pub struct ArtifactDownload<'a> {
+    controller: &'a Controller,
+    path: String,
+    arriving: Option<Arriving>,
+    /// How many bytes [`Self::chunk`] has given.
+    taken: usize,
+}
+
+/// One answer's bytes, the first `known` of which an earlier one brought.
+#[cfg(not(target_arch = "wasm32"))]
+struct Arriving {
+    bytes: BoxStream<'static, Result<Vec<u8>>>,
+    known: usize,
+}
 
 #[cfg(not(target_arch = "wasm32"))]
-impl ArtifactDownload {
+impl ArtifactDownload<'_> {
     /// The next bytes, or `None` at the end.
     pub async fn chunk(&mut self) -> Result<Option<Vec<u8>>> {
-        self.0.try_next().await
+        let download = Mutex::new(self);
+        outlasting(|| async { download.lock().await.next().await }).await
+    }
+
+    async fn next(&mut self) -> Result<Option<Vec<u8>>> {
+        let arriving = match &mut self.arriving {
+            Some(arriving) => arriving,
+            none => none.insert(Arriving {
+                bytes: self.controller.download(&self.path).await?.boxed(),
+                known: self.taken,
+            }),
+        };
+        loop {
+            let mut bytes = match arriving.bytes.try_next().await {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) => return Ok(None),
+                Err(error) => {
+                    self.arriving = None;
+                    return Err(error);
+                }
+            };
+            let known = arriving.known.min(bytes.len());
+            arriving.known -= known;
+            if known < bytes.len() {
+                bytes.drain(..known);
+                self.taken += bytes.len();
+                return Ok(Some(bytes));
+            }
+        }
     }
 }

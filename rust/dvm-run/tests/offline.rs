@@ -3,10 +3,10 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use dvm_run::api::{
-    ApiError, ApiKey, BranchSandbox, BranchedFrom, ControllerEvent, CreatedApiKey, DvmStop,
-    FileName, FileStatus, FileTime, FileType, Following, Me, PathDirectoryEntry, Product, Run,
-    RunId, RunState, Sandbox, SandboxDraft, SandboxId, SandboxSpec, SandboxesPage, SeekSandbox,
-    SeekTarget, StartedCliLogin, StepPoint, StopEvent, Timestamp, WatchPoint,
+    ApiError, ApiKey, BranchSandbox, BranchedFrom, BuildId, ControllerEvent, CreatedApiKey,
+    DvmStop, FileName, FileStatus, FileTime, FileType, Following, Me, PathDirectoryEntry, Product,
+    Run, RunId, RunState, Sandbox, SandboxDraft, SandboxId, SandboxSpec, SandboxesPage,
+    SeekSandbox, SeekTarget, StartedCliLogin, StepPoint, StopEvent, Timestamp, WatchPoint,
 };
 use dvm_run::{Client, Error};
 use futures_util::{StreamExt, stream};
@@ -1814,4 +1814,35 @@ async fn events_go_on_through_outages_and_end_at_a_refusal() {
     }
     let refused = events.next_through_outages().await;
     assert!(matches!(refused, Err(Error::Authentication { .. })));
+}
+
+#[tokio::test]
+async fn a_download_goes_on_past_where_its_connection_broke() {
+    use axum::body::Bytes;
+
+    let asked = Arc::new(AtomicUsize::new(0));
+    let counted = asked.clone();
+    let router = Router::new().route(
+        "/api/builds/4/artifact",
+        get(move || async move {
+            if counted.fetch_add(1, Ordering::SeqCst) > 0 {
+                return Body::from("the whole artifact");
+            }
+            let arrived = [Ok(Bytes::from("the whole"))];
+            let broken = stream::once(async {
+                // What came before has to be sent first.
+                tokio::task::yield_now().await;
+                Err(std::io::Error::other("the connection broke"))
+            });
+            Body::from_stream(stream::iter(arrived).chain(broken))
+        }),
+    );
+    let client = controller(router).await;
+    let mut download = client.download_build(BuildId::new(4));
+    let mut artifact = Vec::new();
+    while let Some(bytes) = download.chunk().await.unwrap() {
+        artifact.extend(bytes);
+    }
+    assert_eq!(artifact, b"the whole artifact");
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
 }
