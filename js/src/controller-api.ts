@@ -300,7 +300,7 @@ export type ContinueSandbox = { stop_number: number, collect_events?: boolean, w
  * follows the changes, and fetches nothing more while it does. Its query is a
  * [`Following`].
  */
-export type ControllerEvent = { "kind": "ready" } | { "kind": "run", run: Run, } | { "kind": "deleted", sandbox: SandboxId, } | { "kind": "ci_run", run: CiRun, } | { "kind": "inspection", inspection: SandboxInspection, } | { "kind": "stage", run: RunId, stage: RunStage, } | { "kind": "output", run: RunId, stream: OutputStream, offset: number, chunk: ByteChunk, } | { "kind": "call", run: RunId, call: SandboxCall, } | { "kind": "exec", run: RunId, exec: ExecEvent, } | { "kind": "thread", run: RunId, origin: ThreadOrigin, } | { "kind": "stats", run: RunId,
+export type ControllerEvent = { "kind": "ready" } | { "kind": "run", run: Run, } | { "kind": "deleted", sandbox: SandboxId, } | { "kind": "build_deleted", build: BuildId, } | { "kind": "ci_run", run: CiRun, } | { "kind": "inspection", inspection: SandboxInspection, } | { "kind": "stage", run: RunId, stage: RunStage, } | { "kind": "output", run: RunId, stream: OutputStream, offset: number, chunk: ByteChunk, } | { "kind": "call", run: RunId, call: SandboxCall, } | { "kind": "exec", run: RunId, exec: ExecEvent, } | { "kind": "thread", run: RunId, origin: ThreadOrigin, } | { "kind": "stats", run: RunId,
 /**
  * Whether `samples` are all there are.
  */

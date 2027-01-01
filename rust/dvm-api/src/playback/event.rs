@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ByteChunk, CiRun, ExecEvent, OutputStream, Run, RunId, SandboxCall, SandboxId,
+    BuildId, ByteChunk, CiRun, ExecEvent, OutputStream, Run, RunId, SandboxCall, SandboxId,
     SandboxInspection, StatsSample, ThreadOrigin,
 };
 
@@ -73,6 +73,9 @@ pub enum ControllerEvent {
     Run { run: Run },
     /// A sandbox of the user's, and its recording, were deleted.
     Deleted { sandbox: SandboxId },
+    /// A build of the user's was deleted. Its sandboxes are told of by
+    /// themselves, before.
+    BuildDeleted { build: BuildId },
     /// A run of a workflow as it is now: made, given its title, or one of its
     /// jobs waits, started or ended. Only told if [`Following::ci`].
     CiRun { run: CiRun },
