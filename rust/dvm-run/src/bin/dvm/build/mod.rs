@@ -192,7 +192,7 @@ async fn save(
     file: &mut File,
 ) -> Result<()> {
     let mut hash = Sha256::new();
-    let mut download = client.download_build(build.id).await?;
+    let mut download = client.download_build(build.id);
     while let Some(bytes) = download.chunk().await? {
         hash.update(&bytes);
         file.write_all(&bytes)?;
