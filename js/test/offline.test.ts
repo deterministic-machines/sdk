@@ -22,6 +22,10 @@ test("the Wasm client preserves bytes, refusal details and the live event stream
           stderr_bytes: 0, answers: { from: 23, to: 127 }, recent_from: 65, revision: 3,
         }]));
         break;
+      case "/api/sandboxes/calls":
+        assert.equal(request.method, "POST");
+        response.end(JSON.stringify([{ sandbox: 7, calls: [] }]));
+        break;
       case "/api/sandboxes/7/output?offset=123&stderr_offset=42":
         response.end(encodeFrame({ stdout: 2, stderr: 1, more: true, cut: true }, Uint8Array.of(255, 0, 10)));
         break;
@@ -46,6 +50,7 @@ test("the Wasm client preserves bytes, refusal details and the live event stream
   assert.ok(address && typeof address !== "string");
   const client = await Client.open({ apiUrl: `http://127.0.0.1:${address.port}`, apiKey: "dvm_test" });
   assert.equal((await client.sandboxCalls(7))[0]?.recent_from, 65);
+  assert.deepEqual(await client.changedCalls([{ sandbox: 7, after: 3 }]), [{ sandbox: 7, calls: [] }]);
   assert.deepEqual(await client.sandboxOutputAfter(7, 123, 42), {
     stdout: Uint8Array.of(255, 0),
     stderr: Uint8Array.of(10),

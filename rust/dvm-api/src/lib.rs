@@ -98,6 +98,8 @@ pub fn export_typescript(config: &ts_rs::Config) -> Result<(), ts_rs::ExportErro
     PythonFrame::export_all(config)?;
     QueueReason::export_all(config)?;
     RunStage::export_all(config)?;
+    CallsSeen::export_all(config)?;
+    ChangedCalls::export_all(config)?;
     SandboxCall::export_all(config)?;
     SandboxFilm::export_all(config)?;
     SandboxForm::export_all(config)?;

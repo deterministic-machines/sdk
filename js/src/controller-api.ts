@@ -183,10 +183,21 @@ export type CallOutput = { stdout: ByteChunk, stderr: ByteChunk, truncated: bool
 export type CallRequest = { "kind": "run", program: SandboxProgram, cwd: string | null, user: string | null, env: Array<string>, stdin: boolean, cpus?: number | null, } | { "kind": "write", path: string, mode: number | null, } | { "kind": "read", path: string, } | { "kind": "stop_service" };
 
 /**
+ * Asks for the calls of `sandbox` that changed since the one of revision
+ * `after`: 0 for all.
+ */
+export type CallsSeen = { sandbox: SandboxId, after: number, };
+
+/**
  * CPUs and memory: what a runner hands out, and what a run takes of it
  * ([`SandboxSpec::footprint`](crate::SandboxSpec::footprint)).
  */
 export type Capacity = { cpus: number, memory_mib: number, };
+
+/**
+ * The calls of `sandbox` that changed, as they are now.
+ */
+export type ChangedCalls = { sandbox: SandboxId, calls: Array<SandboxCall>, };
 
 /**
  * A job of a [`CiRun`], as GitHub tells of it.
@@ -710,7 +721,12 @@ export type SandboxCall = { id: number, service?: string | null, request: CallRe
  * Frame boundary within `answers` from which a terminal can resume
  * without fetching the entire command. Absent on older recordings.
  */
-recent_from?: number, revision: number, };
+recent_from?: number,
+/**
+ * Grows as the call changes. No call of its sandbox that changed before has
+ * a higher one.
+ */
+revision: number, };
 
 /**
  * A prebuilt Compose project, without host paths or build instructions.

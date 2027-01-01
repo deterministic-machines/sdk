@@ -183,6 +183,7 @@ expose! { Client(sdk::Client) as c {
     ci_runs(before:Option<u64>) => json(c.ci_runs(before).await?),
     ci_job(id:SandboxId) => json(c.ci_job(id).await?),
     sandbox_calls(id:SandboxId) => json(c.sandbox_calls(id).await?),
+    changed_calls(seen:Vec<CallsSeen>) => json(c.changed_calls(&seen).await?),
     call_output(id:SandboxId,call:u64) => json(c.call_output(id,call).await?),
     seek(id:SandboxId,seek:SeekSandbox,after:Option<u64>) => json(c.seek(id,&seek,after).await?),
     inspection(id:SandboxId) => json(c.inspection(id).await?),

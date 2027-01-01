@@ -116,6 +116,11 @@ export class Client {
   /** All calls in input order, including those still running. */
   sandboxCalls = (id: number): Promise<api.SandboxCall[]> =>
     call(this.#core.sandbox_calls(JSON.stringify([id])));
+  /** The calls that changed of up to 256 sandboxes, once any did; none if none
+   * does for a while. What doesn't fit in an answer comes with the next. A
+   * sandbox that can't be seen has none. */
+  changedCalls = (seen: readonly api.CallsSeen[], signal?: AbortSignal): Promise<api.ChangedCalls[]> =>
+    call(this.#core.changed_calls(JSON.stringify([seen]), signal), signal);
   callOutput = (id: number, callId: number): Promise<api.CallOutput> =>
     call(this.#core.call_output(JSON.stringify([id, callId])));
 
