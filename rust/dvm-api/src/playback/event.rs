@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ByteChunk, CiRun, ExecEvent, OutputStream, Run, RunId, SandboxCall, SandboxInspection,
-    ThreadOrigin,
+    ByteChunk, CiRun, ExecEvent, OutputStream, Run, RunId, SandboxCall, SandboxId,
+    SandboxInspection, ThreadOrigin,
 };
 
 /// Why a queued run without a runner is waiting.
@@ -71,6 +71,8 @@ pub enum ControllerEvent {
     /// A run the user may see, as it is now: queued, sent to a runner,
     /// started, paused or resumed, ended.
     Run { run: Run },
+    /// A sandbox of the user's, and its recording, were deleted.
+    Deleted { sandbox: SandboxId },
     /// A run of a workflow as it is now: made, given its title, or one of its
     /// jobs waits, started or ended. Only told if [`Following::ci`].
     CiRun { run: CiRun },
