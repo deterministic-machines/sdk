@@ -98,13 +98,13 @@ async fn receive(client: &Client, id: SandboxId, call: u64, shell: bool) -> Resu
                 if bytes.is_empty() {
                     return Err("Missing command output".into());
                 }
-                let count = bytes.len().min((span.to - offset) as usize);
-                output.write(call, &bytes[..count])?;
-                offset += count as u64;
+                // All of it, also what no event told of yet: it isn't read again.
+                output.write(call, bytes)?;
+                offset += bytes.len() as u64;
                 output.stderr += page.stderr.bytes().len() as u64;
                 output.offset = Some(offset);
             }
-            if output.frames.buffered() != 0 {
+            if output.frames.buffered() as u64 > offset - span.to {
                 return Err("Incomplete command output".into());
             }
         }

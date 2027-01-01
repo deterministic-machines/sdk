@@ -37,7 +37,7 @@ test("only this command's bytes are read, once, across split pages and overlappi
   assert.equal(seen.length, 2);
 });
 
-test("the advertised end limits read-ahead and a new answer resumes at that end", async () => {
+test("what is read past the advertised end waits for it to be told, and isn't read again", async () => {
   const bytes = Buffer.concat([first, last]);
   const calls: number[] = [];
   const client = {
@@ -54,7 +54,7 @@ test("the advertised end limits read-ahead and a new answer resumes at that end"
   assert.deepEqual(seen, ["stdout"]);
   await output.through({ from: 0, to: bytes.length });
   assert.deepEqual(seen, ["stdout", "stderr"]);
-  assert.deepEqual(calls, [0, first.length]);
+  assert.deepEqual(calls, [0]);
 });
 
 test("cancellation stops a page between writes and partial or missing frames fail closed", async () => {
@@ -101,12 +101,12 @@ test("a terminal resumes at a frame boundary and follows new answers once", asyn
   await output.resume({ answers, recent_from: start });
   await output.through(answers);
   await output.through({ from: 0, to: start + bytes.length });
-  assert.deepEqual(offsets, [start, answers.to]);
+  assert.deepEqual(offsets, [start]);
   assert.deepEqual(seen, [0, 255, 1, 12]);
 
   const older = open();
   await older.resume({ answers });
-  assert.equal(offsets.length, 2);
+  assert.equal(offsets.length, 1);
   await older.through({ from: 0, to: start + bytes.length });
-  assert.deepEqual(offsets, [start, answers.to, answers.to]);
+  assert.deepEqual(offsets, [start, answers.to]);
 });
