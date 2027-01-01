@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ByteChunk, SandboxProgram, Timestamp};
+use crate::{ByteChunk, SandboxId, SandboxProgram, Timestamp};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
@@ -27,7 +27,33 @@ pub struct SandboxCall {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional))]
     pub recent_from: Option<u64>,
+    /// Grows as the call changes. No call of its sandbox that changed before has
+    /// a higher one.
     pub revision: u64,
+}
+
+/// Asks for the calls of `sandbox` that changed since the one of revision
+/// `after`: 0 for all.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+pub struct CallsSeen {
+    pub sandbox: SandboxId,
+    pub after: u64,
+}
+
+/// The calls of `sandbox` that changed, as they are now.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+pub struct ChangedCalls {
+    pub sandbox: SandboxId,
+    pub calls: Vec<SandboxCall>,
+}
+
+impl CallsSeen {
+    /// The most sandboxes one request may ask of.
+    pub const MOST: usize = 256;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

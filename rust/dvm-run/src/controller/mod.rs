@@ -292,6 +292,13 @@ impl Controller {
     pub async fn sandbox_calls(&self, id: SandboxId) -> Result<Vec<SandboxCall>> {
         self.get(&format!("/sandboxes/{id}/calls")).await
     }
+    /// The calls that changed of up to [`CallsSeen::MOST`] sandboxes, once any
+    /// did; none if none does for a while. What doesn't fit in an answer comes
+    /// with the next. A sandbox that can't be seen has none.
+    pub async fn changed_calls(&self, seen: &[CallsSeen]) -> Result<Vec<ChangedCalls>> {
+        self.json_idempotent(Method::POST, "/sandboxes/calls", &[], Some(&seen))
+            .await
+    }
     pub async fn call_output(&self, id: SandboxId, call: u64) -> Result<CallOutput> {
         self.get(&format!("/sandboxes/{id}/calls/{call}/output"))
             .await
