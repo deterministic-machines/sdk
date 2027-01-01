@@ -20,7 +20,7 @@ pub struct CommandResult {
 }
 
 use crate::calls::SandboxCalls;
-use crate::client::outlasting;
+use crate::client::{is_outage, outlasting};
 use crate::{Error, Result};
 
 #[derive(Debug, Default)]
@@ -376,7 +376,7 @@ impl Channel {
                     }
                     let mut operations = session.operations.lock().unwrap();
                     if !operations.awaited() {
-                        operations.reader = Reader::Resting(answers);
+                        operations.reader = Reader::Resting(std::mem::take(&mut answers));
                         return Ok(());
                     }
                 }
@@ -390,7 +390,14 @@ impl Channel {
         if let Err(error) = result
             && let Some(session) = session.upgrade()
         {
-            session.operations.lock().unwrap().fail(error);
+            let mut operations = session.operations.lock().unwrap();
+            if is_outage(&error) {
+                // The sandbox goes on: the next operation reads on from here.
+                operations.fail_pending(error);
+                operations.reader = Reader::Resting(answers);
+            } else {
+                operations.fail(error);
+            }
         }
     }
 
