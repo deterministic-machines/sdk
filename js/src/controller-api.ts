@@ -796,8 +796,9 @@ cpus?: number | null, } & ({ "argv": Array<string> } | { "script": string });
  * A sandbox's screen: the framebuffer file of the first Xvfb it ran with
  * `-fbdir <dir>`, `<dir>/Xvfb_screen0`, an XWD image; Xvfb's thread,
  * which alone draws it; and when it started, in ns since the run's start.
+ * The path is in the root of a `service`, as a [`ThreadOrigin`] says it.
  */
-export type SandboxScreen = { path: string, thread: number, starts_ns: number, };
+export type SandboxScreen = { path: string, service?: number, thread: number, starts_ns: number, };
 
 export type SandboxSpec = { product: Product, name: string, image: string, compose?: SandboxCompose | null, entrypoint: string | null, command: Array<string>, environment: Array<EnvironmentVariable>, cpus: number, memory_mib: number, seed: number, network: SandboxNetwork,
 /**

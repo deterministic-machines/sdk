@@ -2,29 +2,42 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ExecEvent, RunId};
+use crate::{ExecEvent, RunId, ThreadOrigin};
 
 /// A sandbox's screen: the framebuffer file of the first Xvfb it ran with
 /// `-fbdir <dir>`, `<dir>/Xvfb_screen0`, an XWD image; Xvfb's thread,
 /// which alone draws it; and when it started, in ns since the run's start.
+/// The path is in the root of a `service`, as a [`ThreadOrigin`] says it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
 pub struct SandboxScreen {
     pub path: String,
+    #[serde(default, skip_serializing_if = "is_main")]
+    pub service: u32,
     pub thread: u64,
     pub starts_ns: u64,
+}
+
+fn is_main(service: &u32) -> bool {
+    *service == 0
 }
 
 impl SandboxScreen {
     /// The first, as it is the display the sandbox started with; a later
     /// Xvfb is another display, or the same one started again in the same
-    /// file.
-    pub fn of(execs: &[ExecEvent]) -> Option<Self> {
-        execs
-            .iter()
+    /// file. It's taken to be in the main service if no origin says.
+    pub fn of<'a>(
+        execs: impl IntoIterator<Item = &'a ExecEvent>,
+        origins: impl IntoIterator<Item = &'a ThreadOrigin>,
+    ) -> Option<Self> {
+        let screen = execs
+            .into_iter()
             .filter_map(Self::of_exec)
-            .min_by_key(|screen| screen.starts_ns)
+            .min_by_key(|screen| screen.starts_ns)?;
+        let origin = origins.into_iter().find(|of| of.thread == screen.thread);
+        let service = origin.map_or(0, |origin| origin.service);
+        Some(Self { service, ..screen })
     }
 
     fn of_exec(exec: &ExecEvent) -> Option<Self> {
@@ -41,6 +54,7 @@ impl SandboxScreen {
             .collect();
         Some(Self {
             path: format!("/{}", names.join("/")),
+            service: 0,
             thread: exec.thread,
             starts_ns: exec.since_start_ns,
         })
@@ -207,14 +221,15 @@ mod tests {
             exec(&["/usr/bin/Xvfb", ":4"], 5, 41),
         ];
         assert_eq!(
-            SandboxScreen::of(&execs),
+            SandboxScreen::of(&execs, &[]),
             Some(SandboxScreen {
                 path: "/var/fb/Xvfb_screen0".to_owned(),
+                service: 0,
                 thread: 16,
                 starts_ns: 20,
             })
         );
-        assert_eq!(SandboxScreen::of(&execs[..2]), None);
+        assert_eq!(SandboxScreen::of(&execs[..2], &[]), None);
     }
 
     #[test]
