@@ -172,8 +172,13 @@ fn api_run(state: RunState) -> Run {
         evaluation: None,
     }
 }
-async fn sandbox(State(streams): State<Streams>) -> Json<dvm_run::api::Sandbox> {
+async fn sandbox(
+    State(streams): State<Streams>,
+) -> Result<Json<dvm_run::api::Sandbox>, StatusCode> {
     let input = streams.input.lock().unwrap();
+    if input.away() {
+        return Err(StatusCode::BAD_GATEWAY);
+    }
     let draft = SandboxDraft {
         image: "alpine:3.20".into(),
         name: "test".into(),
@@ -193,16 +198,19 @@ async fn sandbox(State(streams): State<Streams>) -> Json<dvm_run::api::Sandbox> 
         },
         ..SandboxDraft::default()
     };
-    Json(dvm_run::api::Sandbox {
+    Ok(Json(dvm_run::api::Sandbox {
         id: SandboxId::new(1),
         owner: None,
         spec: SandboxSpec::try_from(draft).unwrap(),
         run: api_run(input.state.clone()),
         branched_from: None,
         build: None,
-    })
+    }))
 }
 impl Input {
+    fn away(&self) -> bool {
+        self.away_until.is_some_and(|until| Instant::now() < until)
+    }
     /// How much of `bytes`, at `offset`, is already in, as the controller
     /// takes a retry; `None` if the input went another way.
     fn overlap(&self, offset: u64, bytes: &[u8]) -> Option<usize> {
@@ -288,13 +296,19 @@ async fn input(
     }
     Ok(Json(SandboxInputState { length }))
 }
-async fn stop(State(streams): State<Streams>) -> Json<Run> {
+async fn stop(State(streams): State<Streams>) -> Result<Json<Run>, StatusCode> {
     let mut input = streams.input.lock().unwrap();
+    if input.away() {
+        return Err(StatusCode::BAD_GATEWAY);
+    }
+    if !input.state.is_active() {
+        return Err(StatusCode::CONFLICT);
+    }
     input.stops += 1;
     let asked = api_run(input.state.clone());
     input.state = RunState::Stopped;
     streams.send_output.send(output(Vec::new(), false)).unwrap();
-    Json(asked)
+    Ok(Json(asked))
 }
 async fn output_after(
     State(streams): State<Streams>,
@@ -302,7 +316,7 @@ async fn output_after(
 ) -> Response {
     {
         let input = streams.input.lock().unwrap();
-        if input.away_until.is_some_and(|until| Instant::now() < until) {
+        if input.away() {
             return StatusCode::BAD_GATEWAY.into_response();
         }
         assert_eq!(query["offset"], input.output_offset);
@@ -678,4 +692,18 @@ async fn a_command_outlasts_a_short_outage_and_not_a_long_one() {
             assert_eq!(following.wait().await.unwrap().exit_code, 0);
         }
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scope_that_ends_in_an_outage_stops_its_sandbox() {
+    let fixture = Fixture::new(0, RunState::Running, false).await;
+    let ended = fixture
+        .sandbox
+        .scope(async |_| {
+            let until = Instant::now() + Duration::from_secs(30);
+            fixture.streams.input.lock().unwrap().away_until = Some(until);
+            Ok(())
+        })
+        .await;
+    assert_eq!(fixture.streams.input.lock().unwrap().stops, 1, "{ended:?}");
 }

@@ -277,7 +277,7 @@ export class Sandbox extends Commands<core.SandboxHandle> implements AsyncDispos
   }
 
   async [Symbol.asyncDispose](): Promise<void> {
-    if ((await this.state()).isActive) await this.stop();
+    await this.stop();
   }
 }
 

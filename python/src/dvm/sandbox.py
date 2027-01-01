@@ -309,8 +309,7 @@ class AsyncSandbox(_Commands):
 
     async def __aexit__(self, *_: object) -> None:
         try:
-            if (await self.state()).is_active:
-                await self.stop()
+            await self.stop()
         finally:
             await self.close()
 
