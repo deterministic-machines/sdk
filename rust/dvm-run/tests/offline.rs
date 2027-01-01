@@ -1750,6 +1750,7 @@ async fn only_silence_times_out() {
 
 #[tokio::test(start_paused = true)]
 async fn what_goes_on_at_dvm_run_is_waited_for_through_an_outage() {
+    use axum::body::Bytes;
     use axum::extract::Request;
     use axum::middleware::{Next, from_fn};
     use axum::response::IntoResponse;
@@ -1769,7 +1770,10 @@ async fn what_goes_on_at_dvm_run_is_waited_for_through_an_outage() {
         ("/api/cli-logins/key", 6),
         ("/api/sandboxes/2", 6),
         ("/api/sandboxes/1/file-changes/9", 6),
+        ("/api/sandboxes/1/input", 6),
     ])));
+    let typed = Arc::new(Mutex::new(Vec::<Bytes>::new()));
+    let input = typed.clone();
     let router = Router::new()
         .route("/api/cli-logins/key", post(async || Json(created)))
         .route(
@@ -1783,6 +1787,17 @@ async fn what_goes_on_at_dvm_run_is_waited_for_through_an_outage() {
         .route(
             "/api/sandboxes/1/points/seek",
             post(|| async { Json(sample_stop(7, 10, 500, "openat")) }),
+        )
+        .route(
+            "/api/sandboxes/1/input",
+            post(move |bytes: Bytes| async move {
+                let mut input = input.lock().unwrap();
+                if !bytes.is_empty() {
+                    input.push(bytes);
+                }
+                let length: usize = input.iter().map(Bytes::len).sum();
+                Json(serde_json::json!({"length": length}))
+            }),
         )
         .route(
             "/api/sandboxes/1/fs/changes",
@@ -1821,6 +1836,9 @@ async fn what_goes_on_at_dvm_run_is_waited_for_through_an_outage() {
     branch.ready().await.unwrap();
     let point = sandbox.seek_end().await.unwrap();
     assert_eq!(point.file_changes("/a").await.unwrap(), b"PAR1");
+    let shell = client.command_input(SandboxId::new(1));
+    shell.keys(3, b"x".to_vec()).await.unwrap();
+    assert_eq!(typed.lock().unwrap().len(), 1);
 }
 
 #[tokio::test(start_paused = true)]

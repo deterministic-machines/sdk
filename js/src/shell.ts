@@ -42,7 +42,7 @@ function join(packets: Uint8Array[], length: number) {
   return bytes;
 }
 
-type Writer = Pick<CommandInput, "stdin">;
+type Writer = Pick<CommandInput, "keys">;
 
 export class ShellInput {
   private writer: Writer;
@@ -100,11 +100,11 @@ export class ShellInput {
         }
         const bytes = join(this.pending.splice(0, count), length);
         try {
-          await this.writer.stdin(this.id, bytes);
+          await this.writer.keys(this.id, bytes);
         } catch (e) {
           if (!(e instanceof ConflictError) || this.closed) throw e;
           this.writer = this.connect();
-          await this.writer.stdin(this.id, bytes);
+          await this.writer.keys(this.id, bytes);
         }
       }
     } catch (e) {

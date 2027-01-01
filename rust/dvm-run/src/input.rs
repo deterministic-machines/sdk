@@ -6,6 +6,7 @@ use dvm_api::{
 };
 use tokio::sync::Mutex;
 
+use crate::client::{is_outage, outlasting};
 use crate::{Client, Error, Result, calls::SandboxCalls};
 
 /// A single writer for a sandbox whose answers are followed on the event stream.
@@ -106,6 +107,17 @@ impl Input {
 
     pub async fn stdin(&self, id: u64, bytes: Vec<u8>) -> Result<()> {
         self.send(Request::stdin(id, Some(bytes))).await.map(drop)
+    }
+
+    /// Writes what's typed at a command's terminal, which goes on through an
+    /// outage. If others wrote meanwhile, it may be lost in one, where
+    /// [`stdin`](Self::stdin) would fail.
+    pub async fn keys(&self, id: u64, bytes: Vec<u8>) -> Result<()> {
+        match self.stdin(id, bytes).await {
+            // It's kept until it's in: sent again, it would go in twice.
+            Err(error) if is_outage(&error) => outlasting(|| self.flush()).await,
+            answer => answer,
+        }
     }
 
     pub async fn close_stdin(&self, id: u64) -> Result<()> {

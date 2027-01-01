@@ -298,6 +298,12 @@ export class CommandInput {
   async stdin(id: number, bytes: Uint8Array): Promise<void> {
     return call((await this.#input).stdin(JSON.stringify([id]), undefined, bytes));
   }
+  /** Writes what's typed at a command's terminal, which goes on through an
+   * outage. If others wrote meanwhile, it may be lost in one, where `stdin`
+   * would fail. */
+  async keys(id: number, bytes: Uint8Array): Promise<void> {
+    return call((await this.#input).keys(JSON.stringify([id]), undefined, bytes));
+  }
   async closeStdin(id: number): Promise<void> {
     return call((await this.#input).close_stdin(JSON.stringify([id])));
   }

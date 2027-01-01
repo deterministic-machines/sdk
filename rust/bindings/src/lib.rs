@@ -277,6 +277,7 @@ expose! { Input(sdk::Input) as input {
     run_first(run:SandboxRun) => json(input.run_first(run).await?),
     close_stdin(id:u64) => json(input.close_stdin(id).await?),
     stdin(id:u64) [data] => json(input.stdin(id,data.unwrap_or_default()).await?),
+    keys(id:u64) [data] => json(input.keys(id,data.unwrap_or_default()).await?),
     flush() => json(input.flush().await?),
 }}
 
