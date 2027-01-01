@@ -668,6 +668,14 @@ async fn a_command_outlasts_a_short_outage_and_not_a_long_one() {
         } else {
             assert!(matches!(result, Err(Error::Refused { status: 502, .. })));
             assert!(start.elapsed() < Duration::from_secs(70));
+
+            tokio::time::sleep_until(start + Duration::from_secs(away)).await;
+            let following = fixture.start("following");
+            let (following, id) = tokio::time::timeout(Duration::from_secs(60), following)
+                .await
+                .expect("the sandbox takes commands again");
+            fixture.emit(&[json!({"id": id, "exited": {"code": 0}})]);
+            assert_eq!(following.wait().await.unwrap().exit_code, 0);
         }
     }
 }
