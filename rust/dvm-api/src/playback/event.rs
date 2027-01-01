@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     ByteChunk, CiRun, ExecEvent, OutputStream, Run, RunId, SandboxCall, SandboxInspection,
+    ThreadOrigin,
 };
 
 /// Why a queued run without a runner is waiting.
@@ -91,6 +92,9 @@ pub enum ControllerEvent {
     Call { run: RunId, call: SandboxCall },
     /// An `execve` observed live during the followed recording.
     Exec { run: RunId, exec: ExecEvent },
+    /// A thread that started a process during the followed recording; and
+    /// another before the process that it makes, or its own `execve`.
+    Thread { run: RunId, origin: ThreadOrigin },
     /// A runner connected or went, or took or gave back room for a run.
     Runners,
     /// A kind added since this was built.

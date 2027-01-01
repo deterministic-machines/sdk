@@ -57,6 +57,10 @@ pub struct SandboxTimeline {
     pub input: Vec<InputMark>,
     #[serde(default)]
     pub execs: Vec<ExecEvent>,
+    /// Of each thread; if they're too many, of those made first. None of a
+    /// recording that doesn't tell.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub origins: Vec<ThreadOrigin>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional))]
     pub log_bytes: Option<u64>,
@@ -136,6 +140,30 @@ pub struct ExecEvent {
     pub argv: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub truncated: bool,
+}
+
+/// Of which process a thread is, and who made it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
+pub struct ThreadOrigin {
+    /// When dvm heard of it, which may be a little after it began but never
+    /// after its first `execve`.
+    pub since_start_ns: u64,
+    pub thread: u64,
+    /// The first thread of its process, which no other process of the
+    /// recording ever has. It stays over an `execve`.
+    pub process: u64,
+    /// 0 for the main one of a Compose sandbox, whose others count on in the
+    /// order of their names.
+    pub service: u32,
+    /// Its process's, as the service counts them. The `process` of an
+    /// [`ExecEvent`] and of a [`CoreSpan`] is this one too.
+    pub pid: u32,
+    /// The thread that made it, unless the sandbox started with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub maker: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -269,6 +297,7 @@ mod tests {
                 },
             ],
             execs: Vec::new(),
+            origins: Vec::new(),
             log_bytes: Some(123),
             log_parts: Some(LogParts::default()),
             cores: None,
@@ -292,6 +321,7 @@ mod tests {
         let timeline: SandboxTimeline = serde_json::from_str(kept).unwrap();
         assert!(timeline.input.is_empty());
         assert!(timeline.execs.is_empty());
+        assert!(timeline.origins.is_empty());
         assert_eq!(timeline.log_bytes, None);
         assert_eq!(timeline.log_parts, None);
         assert_eq!(timeline.cores, None);

@@ -300,7 +300,7 @@ export type ContinueSandbox = { stop_number: number, collect_events?: boolean, w
  * follows the changes, and fetches nothing more while it does. Its query is a
  * [`Following`].
  */
-export type ControllerEvent = { "kind": "ready" } | { "kind": "run", run: Run, } | { "kind": "ci_run", run: CiRun, } | { "kind": "inspection", inspection: SandboxInspection, } | { "kind": "stage", run: RunId, stage: RunStage, } | { "kind": "output", run: RunId, stream: OutputStream, offset: number, chunk: ByteChunk, } | { "kind": "call", run: RunId, call: SandboxCall, } | { "kind": "exec", run: RunId, exec: ExecEvent, } | { "kind": "runners" };
+export type ControllerEvent = { "kind": "ready" } | { "kind": "run", run: Run, } | { "kind": "ci_run", run: CiRun, } | { "kind": "inspection", inspection: SandboxInspection, } | { "kind": "stage", run: RunId, stage: RunStage, } | { "kind": "output", run: RunId, stream: OutputStream, offset: number, chunk: ByteChunk, } | { "kind": "call", run: RunId, call: SandboxCall, } | { "kind": "exec", run: RunId, exec: ExecEvent, } | { "kind": "thread", run: RunId, origin: ThreadOrigin, } | { "kind": "runners" };
 
 /**
  * A stretch a thread of a process ran on a core: dvm's numbers, those its
@@ -810,7 +810,12 @@ export type SandboxStarted = { pid: number, argv: Array<string>, };
 
 export type SandboxStdin = { close?: boolean, };
 
-export type SandboxTimeline = { length_us: number, bucket_us: number, threads: Array<ThreadLane>, left_out: LeftOutThreads, output: Array<OutputMark>, input: Array<InputMark>, execs: Array<ExecEvent>, log_bytes?: number, log_parts?: LogParts, cores?: CoreTimeline, desktop_presses?: Array<DesktopPress>, };
+export type SandboxTimeline = { length_us: number, bucket_us: number, threads: Array<ThreadLane>, left_out: LeftOutThreads, output: Array<OutputMark>, input: Array<InputMark>, execs: Array<ExecEvent>,
+/**
+ * Of each thread; if they're too many, of those made first. None of a
+ * recording that doesn't tell.
+ */
+origins?: Array<ThreadOrigin>, log_bytes?: number, log_parts?: LogParts, cores?: CoreTimeline, desktop_presses?: Array<DesktopPress>, };
 
 /**
  * `POST /api/sandboxes/{id}/upgrade`: reboot `id` on `release`, which
@@ -887,6 +892,35 @@ export type ThreadEvent = { kind: ThreadEventKind, operation: number, at_us: num
 export type ThreadEventKind = "expired" | "timeout";
 
 export type ThreadLane = { thread: number, first_us: number, last_us: number, activity: Array<LaneActivity>, events: Array<ThreadEvent>, };
+
+/**
+ * Of which process a thread is, and who made it.
+ */
+export type ThreadOrigin = {
+/**
+ * When dvm heard of it, which may be a little after it began but never
+ * after its first `execve`.
+ */
+since_start_ns: number, thread: number,
+/**
+ * The first thread of its process, which no other process of the
+ * recording ever has. It stays over an `execve`.
+ */
+process: number,
+/**
+ * 0 for the main one of a Compose sandbox, whose others count on in the
+ * order of their names.
+ */
+service: number,
+/**
+ * Its process's, as the service counts them. The `process` of an
+ * [`ExecEvent`] and of a [`CoreSpan`] is this one too.
+ */
+pid: number,
+/**
+ * The thread that made it, unless the sandbox started with it.
+ */
+maker?: number, };
 
 /**
  * A point in time: milliseconds since the Unix epoch, UTC.

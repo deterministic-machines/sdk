@@ -117,6 +117,7 @@ pub fn export_typescript(config: &ts_rs::Config) -> Result<(), ts_rs::ExportErro
     ThreadEvent::export_all(config)?;
     ThreadEventKind::export_all(config)?;
     ThreadLane::export_all(config)?;
+    ThreadOrigin::export_all(config)?;
     UserCredit::export_all(config)?;
     WaitlistDetails::export_all(config)?;
     Waitlisted::export_all(config)?;
