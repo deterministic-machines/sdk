@@ -5,6 +5,7 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use bytes::Bytes;
 use dvm_api::ApiError;
 use futures_util::future::{Either, select};
 use futures_util::{Stream, StreamExt, TryStreamExt, stream};
@@ -56,6 +57,24 @@ pub struct Controller {
 }
 
 pub(crate) type Query<'a> = &'a [(&'a str, String)];
+
+/// What a request sends, as what, and how long that and the wait for the answer
+/// may take.
+struct Payload {
+    content_type: &'static str,
+    bytes: Bytes,
+    limit: Duration,
+}
+
+impl Payload {
+    fn bytes(bytes: Vec<u8>) -> Self {
+        Self {
+            content_type: "application/octet-stream",
+            bytes: bytes.into(),
+            limit: QUIET_LIMIT,
+        }
+    }
+}
 
 impl Client {
     /// dvm.run at `DVM_API_URL`, else `https://api.dvm.run`, with the key
@@ -166,7 +185,10 @@ impl Controller {
             .map(serde_json::to_vec)
             .transpose()
             .map_err(|error| Error::Unexpected(format!("{path}'s body: {error}")))?;
-        let payload = encoded.as_deref().map(|bytes| ("application/json", bytes));
+        let payload = encoded.map(|bytes| Payload {
+            content_type: "application/json",
+            ..Payload::bytes(bytes)
+        });
         let bytes = self.send(method, path, query, payload, idempotent).await?;
         let slice = if bytes.is_empty() {
             &b"null"[..]
@@ -193,7 +215,7 @@ impl Controller {
                 Method::POST,
                 path,
                 &query,
-                Some(("application/octet-stream", body)),
+                Some(Payload::bytes(body.to_vec())),
                 true,
                 unanswered,
             )
@@ -279,19 +301,24 @@ impl Controller {
         arriving(self.request(Method::GET, path, &[]), path).await
     }
 
+    /// A `POST` with a key of its own (`request_key`), so that it's safe to send
+    /// again.
     pub(crate) async fn upload<T: DeserializeOwned>(
         &self,
         path: &str,
         query: Query<'_>,
         body: Vec<u8>,
     ) -> Result<T> {
-        let request = self
-            .request(Method::POST, path, query)
-            .timeout(UPLOAD_LIMIT)
-            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
-            .body(body);
-        let answer = pieces(accepted(request, path).await?, path);
-        parsed(path, &answer.try_concat().await?)
+        let payload = Payload {
+            limit: UPLOAD_LIMIT,
+            ..Payload::bytes(body)
+        };
+        let sent = self.send(Method::POST, path, query, Some(payload), true);
+        let answer = within(UPLOAD_LIMIT, sent).await;
+        parsed(
+            path,
+            &answer.unwrap_or_else(|| Err(silent(path, UPLOAD_LIMIT)))?,
+        )
     }
 
     async fn send(
@@ -299,7 +326,7 @@ impl Controller {
         method: Method,
         path: &str,
         query: Query<'_>,
-        body: Option<(&'static str, &[u8])>,
+        body: Option<Payload>,
         idempotent: bool,
     ) -> Result<Vec<u8>> {
         self.attempts(method, path, query, body, idempotent, &mut false)
@@ -313,7 +340,7 @@ impl Controller {
         method: Method,
         path: &str,
         query: Query<'_>,
-        body: Option<(&'static str, &[u8])>,
+        body: Option<Payload>,
         idempotent: bool,
         unanswered: &mut bool,
     ) -> Result<Vec<u8>> {
@@ -323,12 +350,13 @@ impl Controller {
             .chain(std::iter::once(None))
         {
             let mut request = self.request(method.clone(), path, query);
-            if let Some((content_type, payload)) = body {
+            if let Some(payload) = &body {
                 request = request
-                    .header(reqwest::header::CONTENT_TYPE, content_type)
-                    .body(payload.to_vec());
+                    .header(reqwest::header::CONTENT_TYPE, payload.content_type)
+                    .body(payload.bytes.clone());
             }
-            let sent = within(QUIET_LIMIT, request.send()).await;
+            let limit = body.as_ref().map_or(QUIET_LIMIT, |payload| payload.limit);
+            let sent = within(limit, request.send()).await;
             let response = match sent.map_or(Err(None), |sent| sent.map_err(Some)) {
                 Ok(response) => response,
                 Err(error) => {
@@ -378,6 +406,14 @@ impl Controller {
     }
 }
 
+/// Names a request that makes a machine: sent again with it, as after its answer
+/// was lost, the request is answered with what it had made.
+pub(crate) fn request_key() -> Result<(&'static str, String)> {
+    let mut key = [0; 16];
+    getrandom::fill(&mut key).map_err(|error| Error::Unexpected(error.to_string()))?;
+    Ok(("key", format!("{:032x}", u128::from_ne_bytes(key))))
+}
+
 /// What `ask` is answered, asked again through an outage of up to a minute.
 /// Every wait for what goes on at dvm.run asks through this, as it goes on
 /// there all the same. `ask` must be safe to repeat.
@@ -418,7 +454,7 @@ async fn arriving(
 ) -> Result<impl Stream<Item = Result<Vec<u8>>> + use<>> {
     let response = within(QUIET_LIMIT, accepted(request, path))
         .await
-        .unwrap_or_else(|| Err(silent(path)))?;
+        .unwrap_or_else(|| Err(silent(path, QUIET_LIMIT)))?;
     Ok(pieces(response, path))
 }
 
@@ -432,16 +468,16 @@ fn pieces(response: reqwest::Response, path: &str) -> impl Stream<Item = Result<
                 Some(piece) => piece?
                     .map(Vec::from)
                     .map_err(|error| Error::network(format!("reading {path}"), error)),
-                None => Err(silent(&path)),
+                None => Err(silent(&path, QUIET_LIMIT)),
             };
             Some((piece, (bytes, path)))
         },
     )
 }
 
-fn silent(path: &str) -> Error {
+fn silent(path: &str, limit: Duration) -> Error {
     Error::Network {
-        context: format!("{path} was silent for {} s", QUIET_LIMIT.as_secs()),
+        context: format!("{path} was silent for {} s", limit.as_secs()),
         source: None,
     }
 }

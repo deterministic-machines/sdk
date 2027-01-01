@@ -409,12 +409,14 @@ name = "dvm-run"
 version = "0.10.0"
 dependencies = [
  "axum",
+ "bytes",
  "clap",
  "dvm-api",
  "eventsource-stream",
  "flate2",
  "futures-util",
  "gethostname",
+ "getrandom 0.4.4",
  "gloo-timers",
  "percent-encoding",
  "reqwest",
