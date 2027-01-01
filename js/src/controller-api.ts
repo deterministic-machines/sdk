@@ -300,7 +300,20 @@ export type ContinueSandbox = { stop_number: number, collect_events?: boolean, w
  * follows the changes, and fetches nothing more while it does. Its query is a
  * [`Following`].
  */
-export type ControllerEvent = { "kind": "ready" } | { "kind": "run", run: Run, } | { "kind": "deleted", sandbox: SandboxId, } | { "kind": "ci_run", run: CiRun, } | { "kind": "inspection", inspection: SandboxInspection, } | { "kind": "stage", run: RunId, stage: RunStage, } | { "kind": "output", run: RunId, stream: OutputStream, offset: number, chunk: ByteChunk, } | { "kind": "call", run: RunId, call: SandboxCall, } | { "kind": "exec", run: RunId, exec: ExecEvent, } | { "kind": "thread", run: RunId, origin: ThreadOrigin, } | { "kind": "runners" };
+export type ControllerEvent = { "kind": "ready" } | { "kind": "run", run: Run, } | { "kind": "deleted", sandbox: SandboxId, } | { "kind": "ci_run", run: CiRun, } | { "kind": "inspection", inspection: SandboxInspection, } | { "kind": "stage", run: RunId, stage: RunStage, } | { "kind": "output", run: RunId, stream: OutputStream, offset: number, chunk: ByteChunk, } | { "kind": "call", run: RunId, call: SandboxCall, } | { "kind": "exec", run: RunId, exec: ExecEvent, } | { "kind": "thread", run: RunId, origin: ThreadOrigin, } | { "kind": "stats", run: RunId,
+/**
+ * Whether `samples` are all there are.
+ */
+whole: boolean,
+/**
+ * When the samples were taken that were told of before and are no
+ * longer kept: of a long run, only some are.
+ */
+gone: Array<number>,
+/**
+ * Each takes the place of the one before of the same time, if any.
+ */
+samples: Array<StatsSample>, } | { "kind": "runners" };
 
 /**
  * A stretch a thread of a process ran on a core: dvm's numbers, those its
@@ -443,7 +456,11 @@ output?: RunId,
 /**
  * The runs of the user's GitHub Actions workflows.
  */
-ci?: boolean, };
+ci?: boolean,
+/**
+ * The machine's counters in the run that `output` names.
+ */
+stats?: boolean, };
 
 /**
  * What `POST /api/sandboxes/check` answers of a [`SandboxForm`].

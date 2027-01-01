@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     ByteChunk, CiRun, ExecEvent, OutputStream, Run, RunId, SandboxCall, SandboxId,
-    SandboxInspection, ThreadOrigin,
+    SandboxInspection, StatsSample, ThreadOrigin,
 };
 
 /// Why a queued run without a runner is waiting.
@@ -97,6 +97,20 @@ pub enum ControllerEvent {
     /// A thread that started a process during the followed recording; and
     /// another before the process that it makes, or its own `execve`.
     Thread { run: RunId, origin: ThreadOrigin },
+    /// The machine's counters in the followed run: all there are so far once the
+    /// stream starts, which takes the place of any told of before; then, as
+    /// more are sampled, what changed of them. Only told if
+    /// [`Following::stats`].
+    Stats {
+        run: RunId,
+        /// Whether `samples` are all there are.
+        whole: bool,
+        /// When the samples were taken that were told of before and are no
+        /// longer kept: of a long run, only some are.
+        gone: Vec<u64>,
+        /// Each takes the place of the one before of the same time, if any.
+        samples: Vec<StatsSample>,
+    },
     /// A runner connected or went, or took or gave back room for a run.
     Runners,
     /// A kind added since this was built.
@@ -120,6 +134,10 @@ pub struct Following {
     #[cfg_attr(feature = "typescript", ts(as = "Option<bool>", optional))]
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub ci: bool,
+    /// The machine's counters in the run that `output` names.
+    #[cfg_attr(feature = "typescript", ts(as = "Option<bool>", optional))]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub stats: bool,
 }
 
 #[cfg(test)]
