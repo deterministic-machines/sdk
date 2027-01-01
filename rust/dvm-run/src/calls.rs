@@ -38,10 +38,10 @@ impl SandboxCalls {
     /// Ends it, as `docker kill` does, and waits until it has ended. One
     /// that already ended stays as it is.
     pub(crate) async fn stop(&self) -> Result<()> {
-        match self.client.act(self.id, RunAction::Stop).await {
+        match outlasting(|| self.client.act(self.id, RunAction::Stop)).await {
             Ok(_) => {}
             Err(refused @ Error::Conflict { .. }) => {
-                if self.state().await?.is_active() {
+                if outlasting(|| self.state()).await?.is_active() {
                     return Err(refused);
                 }
             }

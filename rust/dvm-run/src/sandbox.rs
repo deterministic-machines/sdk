@@ -447,20 +447,13 @@ impl Sandbox {
 
     /// Stops it at scope end, including cancellation, if it hasn't ended.
     pub async fn scope<T>(&self, operation: impl AsyncFnOnce(&Self) -> Result<T>) -> Result<T> {
-        let mut cleanup = FinishScopeOnDrop(Some(self.clone()));
+        let mut cleanup = StopOnDrop(Some(self.calls.clone()));
         let result = operation(self).await;
-        let stopped = self.finish_scope().await;
+        let stopped = self.stop().await;
         cleanup.0 = None;
         let value = result?;
         stopped?;
         Ok(value)
-    }
-
-    async fn finish_scope(&self) -> Result<()> {
-        if self.state().await?.is_active() {
-            self.stop().await?;
-        }
-        Ok(())
     }
 
     async fn act(&self, action: RunAction) -> Result<()> {
@@ -545,19 +538,8 @@ impl Drop for StopOnDrop {
             return;
         };
         crate::runtime::spawn(Box::pin(async move {
-            let _ = calls.client.act(calls.id, RunAction::Stop).await;
+            let _ = calls.stop().await;
         }));
-    }
-}
-
-struct FinishScopeOnDrop(Option<Sandbox>);
-impl Drop for FinishScopeOnDrop {
-    fn drop(&mut self) {
-        if let Some(sandbox) = self.0.take() {
-            crate::runtime::spawn(Box::pin(async move {
-                let _ = sandbox.finish_scope().await;
-            }));
-        }
     }
 }
 
