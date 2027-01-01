@@ -2,6 +2,9 @@
 
 use std::future::IntoFuture;
 use std::process::{Command, Output};
+use std::sync::{Arc, Mutex};
+
+use serde_json::{Value, json};
 
 fn run(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_dvm"))
@@ -151,21 +154,88 @@ async fn boots_suggests_only_a_pastable_upgrade_and_upgrade_asks_for_that_releas
 
 #[tokio::test(flavor = "multi_thread")]
 async fn exec_goes_on_past_a_dropped_event_stream() {
-    use axum::routing::{get, post};
-    use axum::{Json, Router};
-    use serde_json::json;
-    use std::sync::Arc;
+    use axum::routing::get;
     use std::sync::atomic::{AtomicBool, Ordering};
 
     let dropped = Arc::new(AtomicBool::new(false));
-    let ended = json!({"kind": "call", "run": 7, "call": {
+    let router = sandbox_7().route(
+        "/api/events",
+        get(async move || {
+            let again = dropped.swap(true, Ordering::SeqCst);
+            events(again.then(|| call_of_7(None, true)))
+        }),
+    );
+    let exec = exec_on_7(router).await;
+    let said = String::from_utf8_lossy(&exec.stderr);
+    assert_eq!(exec.status.code(), Some(3), "{said}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn exec_reads_output_once_though_many_events_tell_of_it() {
+    use axum::extract::Query;
+    use axum::routing::get;
+    use dvm_run::api::{ByteChunk, OutputAfter, RunOutput, encode_frame};
+
+    #[derive(serde::Deserialize)]
+    struct From {
+        offset: usize,
+    }
+    let lines = ["one\n", "two\n", "three\n"]
+        .map(|line| encode_frame(&json!({"id": 0, "stdout": true}), line.as_bytes()));
+    let ends = (1..=lines.len()).map(|count| lines[..count].concat().len());
+    let told: Vec<_> = ends.map(|end| call_of_7(Some(end), false)).collect();
+    let written = lines.concat();
+    let told = [told, vec![call_of_7(Some(written.len()), true)]].concat();
+    let reads = Arc::new(Mutex::new(Vec::new()));
+    let asked = reads.clone();
+    let router = sandbox_7()
+        .route("/api/events", get(async move || events(told)))
+        .route(
+            "/api/sandboxes/7/output",
+            get(async move |Query(from): Query<From>| {
+                asked.lock().unwrap().push(from.offset);
+                let output = RunOutput {
+                    stdout: ByteChunk::new(written[from.offset..].to_vec()),
+                    stderr: ByteChunk::new(Vec::new()),
+                };
+                let page = OutputAfter {
+                    output,
+                    more: true,
+                    cut: false,
+                };
+                page.to_frame()
+            }),
+        );
+    let exec = exec_on_7(router).await;
+    let said = String::from_utf8_lossy(&exec.stderr);
+    assert_eq!(exec.status.code(), Some(3), "{said}");
+    assert_eq!(*reads.lock().unwrap(), [0]);
+    assert_eq!(exec.stdout, b"one\ntwo\nthree\n");
+}
+
+/// The command of sandbox 7, its answers told up to `end`.
+fn call_of_7(end: Option<usize>, exited: bool) -> Value {
+    json!({"kind": "call", "run": 7, "call": {
         "id": 0, "input_offset": 0, "revision": 1,
         "request": {"kind": "run", "program": {"argv": ["true"]}, "env": [], "stdin": false},
-        "requested_at": 0, "started_at": 0, "ended_at": 0,
-        "outcome": {"kind": "exited", "code": 3},
-        "sent_bytes": 0, "stdout_bytes": 0, "stderr_bytes": 0, "answers": null,
-    }});
-    let router = Router::new()
+        "requested_at": 0, "started_at": 0, "ended_at": exited.then_some(0),
+        "outcome": exited.then(|| json!({"kind": "exited", "code": 3})),
+        "sent_bytes": 0, "stdout_bytes": 0, "stderr_bytes": 0,
+        "answers": end.map(|end| json!({"from": 0, "to": end})),
+    }})
+}
+
+fn events(told: impl IntoIterator<Item = Value>) -> impl axum::response::IntoResponse {
+    let told = [json!({"kind": "ready"})].into_iter().chain(told);
+    let events: String = told.map(|event| format!("data: {event}\n\n")).collect();
+    ([("content-type", "text/event-stream")], events)
+}
+
+fn sandbox_7() -> axum::Router {
+    use axum::routing::{get, post};
+    use axum::{Json, Router};
+
+    Router::new()
         .route(
             "/api/sandboxes/7",
             get(|| async {
@@ -189,27 +259,19 @@ async fn exec_goes_on_past_a_dropped_event_stream() {
             "/api/sandboxes/7/input",
             post(|| async { Json(json!({"length": 0})) }),
         )
-        .route(
-            "/api/events",
-            get(async move || {
-                let mut events = "data: {\"kind\":\"ready\"}\n\n".to_owned();
-                if dropped.swap(true, Ordering::SeqCst) {
-                    events += &format!("data: {ended}\n\n");
-                }
-                ([("content-type", "text/event-stream")], events)
-            }),
-        );
+}
+
+async fn exec_on_7(router: axum::Router) -> Output {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(axum::serve(listener, router).into_future());
-    let exec = tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         Command::new(env!("CARGO_BIN_EXE_dvm"))
             .args(["--api-url", &url, "exec", "7", "--", "true"])
             .env("DVM_API_KEY", "dvm_test")
             .output()
             .unwrap()
-    });
-    let exec = exec.await.unwrap();
-    let said = String::from_utf8_lossy(&exec.stderr);
-    assert_eq!(exec.status.code(), Some(3), "{said}");
+    })
+    .await
+    .unwrap()
 }

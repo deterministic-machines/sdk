@@ -22,6 +22,8 @@ export class CommandOutput {
   #offset?: number;
   #stderr = 0;
   #end = 0;
+  /** What came with a page past the end told so far. */
+  #ahead: Uint8Array = new Uint8Array();
   #reading?: Promise<void>;
 
   constructor(
@@ -59,16 +61,20 @@ export class CommandOutput {
     const reader = new FrameReader();
     try {
       while (offset < this.#end) {
-        const { stdout, stderr } = await this.#client.sandboxOutputAfter(
-          this.#sandbox,
-          offset,
-          this.#stderr,
-          this.#signal,
-        );
-        this.#signal?.throwIfAborted();
-        this.#stderr += stderr.length;
-        if (!stdout.length) throw new DvmError("Missing command output");
-        const page = stdout.subarray(0, this.#end - offset);
+        if (!this.#ahead.length) {
+          const { stdout, stderr } = await this.#client.sandboxOutputAfter(
+            this.#sandbox,
+            offset,
+            this.#stderr,
+            this.#signal,
+          );
+          this.#signal?.throwIfAborted();
+          this.#stderr += stderr.length;
+          if (!stdout.length) throw new DvmError("Missing command output");
+          this.#ahead = stdout;
+        }
+        const page = this.#ahead.subarray(0, this.#end - offset);
+        this.#ahead = this.#ahead.subarray(page.length);
         reader.push(page);
         offset += page.length;
         for (let frame = reader.next(); frame; frame = reader.next()) {
