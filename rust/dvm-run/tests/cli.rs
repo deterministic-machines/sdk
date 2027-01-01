@@ -213,6 +213,93 @@ async fn exec_reads_output_once_though_many_events_tell_of_it() {
     assert_eq!(exec.stdout, b"one\ntwo\nthree\n");
 }
 
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_typed_in_an_outage_reaches_the_shell_once() {
+    use axum::Json;
+    use axum::body::Bytes;
+    use axum::http::StatusCode;
+    use axum::routing::{get, post};
+    use dvm_run::api::{ByteChunk, OutputAfter, RunOutput, encode_frame};
+    use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+    use std::io::Write;
+    use tokio::sync::Notify;
+
+    // More than one request is tried again for.
+    const REFUSALS: usize = 7;
+
+    #[derive(Default)]
+    struct Sent {
+        pieces: Vec<Bytes>,
+        refused: usize,
+    }
+    let sent = Arc::new(Mutex::new(Sent::default()));
+    let (opened, typed) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let (sending, opening, typing) = (sent.clone(), opened.clone(), typed.clone());
+    let input = async move |bytes: Bytes| {
+        let mut sent = sending.lock().unwrap();
+        if bytes.ends_with(b"x") && sent.refused < REFUSALS {
+            sent.refused += 1;
+            return Err(StatusCode::BAD_GATEWAY);
+        }
+        if !bytes.is_empty() {
+            sent.pieces.push(bytes);
+        }
+        match sent.pieces.len() {
+            // The command and the terminal's size.
+            2 => opening.notify_one(),
+            3 => typing.notify_one(),
+            _ => (),
+        }
+        let length: usize = sent.pieces.iter().map(Bytes::len).sum();
+        Ok(Json(json!({"length": length})))
+    };
+    let said = encode_frame(&json!({"id": 0, "stdout": true}), b"x");
+    let end = said.len();
+    let output = OutputAfter {
+        output: RunOutput {
+            stdout: ByteChunk::new(said),
+            stderr: ByteChunk::new(Vec::new()),
+        },
+        more: true,
+        cut: false,
+    };
+    let router = sandbox_7()
+        .route("/api/sandboxes/7/input", post(input))
+        .route(
+            "/api/sandboxes/7/output",
+            get(async move || output.to_frame()),
+        )
+        .route(
+            "/api/events",
+            get(async move || {
+                typed.notified().await;
+                events([call_of_7(Some(end), true)])
+            }),
+        );
+    let flags = OpenptFlags::RDWR | OpenptFlags::NOCTTY;
+    let mut terminal = std::fs::File::from(openpt(flags).unwrap());
+    grantpt(&terminal).unwrap();
+    unlockpt(&terminal).unwrap();
+    let screen = ptsname(&terminal, Vec::new()).unwrap();
+    let screen = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open(screen.to_str().unwrap())
+        .unwrap();
+    let shell = dvm_on_7(router, &["shell", "7"], move |command| {
+        command.stdin(screen.try_clone().unwrap()).stdout(screen);
+    });
+    let typing = async {
+        opened.notified().await;
+        terminal.write_all(b"x").unwrap();
+    };
+    let (shell, ()) = tokio::join!(shell, typing);
+    let said = String::from_utf8_lossy(&shell.stderr);
+    assert_eq!(shell.status.code(), Some(3), "{said}");
+    assert_eq!(sent.lock().unwrap().pieces.len(), 3);
+}
+
 /// The command of sandbox 7, its answers told up to `end`.
 fn call_of_7(end: Option<usize>, exited: bool) -> Value {
     json!({"kind": "call", "run": 7, "call": {
@@ -232,45 +319,53 @@ fn events(told: impl IntoIterator<Item = Value>) -> impl axum::response::IntoRes
 }
 
 fn sandbox_7() -> axum::Router {
-    use axum::routing::{get, post};
+    use axum::routing::get;
     use axum::{Json, Router};
 
-    Router::new()
-        .route(
-            "/api/sandboxes/7",
-            get(|| async {
-                Json(json!({
-                    "id": 7, "owner": null, "branched_from": null,
-                    "spec": {
-                        "name": "alpine", "image": "alpine:3.20", "entrypoint": null,
-                        "command": [], "environment": [], "cpus": 1, "memory_mib": 1024,
-                        "seed": 0, "network": {"mode": "public"},
-                    },
-                    "run": {
-                        "id": 7, "state": {"kind": "running"}, "runner": null,
-                        "created_at": 0, "started_at": 0, "ended_at": null,
-                        "has_timeline": false, "inspectable": false, "branchable": false,
-                        "outdated": false, "version": 1,
-                    },
-                }))
-            }),
-        )
-        .route(
-            "/api/sandboxes/7/input",
-            post(|| async { Json(json!({"length": 0})) }),
-        )
+    Router::new().route(
+        "/api/sandboxes/7",
+        get(|| async {
+            Json(json!({
+                "id": 7, "owner": null, "branched_from": null,
+                "spec": {
+                    "name": "alpine", "image": "alpine:3.20", "entrypoint": null,
+                    "command": [], "environment": [], "cpus": 1, "memory_mib": 1024,
+                    "seed": 0, "network": {"mode": "public"},
+                },
+                "run": {
+                    "id": 7, "state": {"kind": "running"}, "runner": null,
+                    "created_at": 0, "started_at": 0, "ended_at": null,
+                    "has_timeline": false, "inspectable": false, "branchable": false,
+                    "outdated": false, "version": 1,
+                },
+            }))
+        }),
+    )
 }
 
 async fn exec_on_7(router: axum::Router) -> Output {
+    let input = axum::routing::post(|| async { axum::Json(json!({"length": 0})) });
+    let router = router.route("/api/sandboxes/7/input", input);
+    dvm_on_7(router, &["exec", "7", "--", "true"], |_| ()).await
+}
+
+/// What `dvm` answers on `router`, once `configure` gave it its streams.
+async fn dvm_on_7(
+    router: axum::Router,
+    arguments: &'static [&str],
+    configure: impl FnOnce(&mut Command) + Send + 'static,
+) -> Output {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(axum::serve(listener, router).into_future());
     tokio::task::spawn_blocking(move || {
-        Command::new(env!("CARGO_BIN_EXE_dvm"))
-            .args(["--api-url", &url, "exec", "7", "--", "true"])
-            .env("DVM_API_KEY", "dvm_test")
-            .output()
-            .unwrap()
+        let mut command = Command::new(env!("CARGO_BIN_EXE_dvm"));
+        command
+            .args(["--api-url", &url])
+            .args(arguments)
+            .env("DVM_API_KEY", "dvm_test");
+        configure(&mut command);
+        command.output().unwrap()
     })
     .await
     .unwrap()

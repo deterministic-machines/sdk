@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::io::{self, Write};
 use std::num::NonZeroU32;
 
@@ -67,8 +68,15 @@ async fn send(client: &Client, id: SandboxId, call: u64) -> Result<u8> {
     let writer = client.command_input(id);
     let mut buffer = [0; 32 * 1024 + 2];
     loop {
-        let packet = terminal.next(&mut buffer).await?;
-        writer.stdin(call, packet.to_vec()).await?;
+        let packet = Cell::new(Some(terminal.next(&mut buffer).await?.to_vec()));
+        outlasting(|| async {
+            match packet.take() {
+                Some(packet) => writer.stdin(call, packet).await,
+                // The writer has it until it's in: again, it would go in twice.
+                None => writer.flush().await,
+            }
+        })
+        .await?;
     }
 }
 
