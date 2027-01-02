@@ -281,13 +281,13 @@ impl Sandbox {
 
     /// The tree of branches it is in.
     pub async fn history(&self) -> Result<SandboxHistory> {
-        self.calls.client.sandbox_history(self.calls.id).await
+        outlasting(|| self.calls.client.sandbox_history(self.calls.id)).await
     }
 
     /// The boots of the machine this recording belongs to, and the newer
     /// release it can upgrade to, `upgrade_to`, when one is offered.
     pub async fn boots(&self) -> Result<SandboxBoots> {
-        self.calls.client.sandbox_boots(self.calls.id).await
+        outlasting(|| self.calls.client.sandbox_boots(self.calls.id)).await
     }
 
     /// Reboot the running session from its saved files on the same release.
@@ -295,7 +295,7 @@ impl Sandbox {
     /// stays on its original recording and can no longer write to it.
     /// Once accepted, a reboot continues even if the caller stops waiting.
     pub async fn reboot(&self) -> Result<Sandbox> {
-        let next = self.calls.client.reboot_sandbox(self.calls.id).await?;
+        let next = outlasting(|| self.calls.client.reboot_sandbox(self.calls.id)).await?;
         self.next_boot(next).await
     }
 
@@ -303,7 +303,7 @@ impl Sandbox {
     /// `upgrade_to`, as [`Sandbox::reboot`] does. dvm.run never picks one.
     pub async fn upgrade(&self, release: &str) -> Result<Sandbox> {
         let client = &self.calls.client;
-        let next = client.upgrade_sandbox(self.calls.id, release).await?;
+        let next = outlasting(|| client.upgrade_sandbox(self.calls.id, release)).await?;
         self.next_boot(next).await
     }
 
@@ -317,10 +317,8 @@ impl Sandbox {
     /// place of any before. It must have ended. dvm.run never evaluates one
     /// itself, and a branch starts without its parent's evaluation.
     pub async fn set_evaluation(&self, evaluation: &Evaluation) -> Result<Run> {
-        self.calls
-            .client
-            .set_evaluation(self.calls.id, evaluation)
-            .await
+        let client = &self.calls.client;
+        outlasting(|| client.set_evaluation(self.calls.id, evaluation)).await
     }
 
     /// Where it is: queued, running, paused, exited, stopped, failed.
@@ -339,19 +337,22 @@ impl Sandbox {
     /// Where its connections out may go from now on; those open stay.
     pub async fn set_network(&self, network: &SandboxNetwork) -> Result<()> {
         let client = &self.calls.client;
-        self.change(client.set_network(self.calls.id, network))
+        self.change(|| client.set_network(self.calls.id, network))
             .await
     }
 
     /// Whether it keeps running from now on while none of its commands does.
     pub async fn set_keep_running(&self, keep_running: bool) -> Result<()> {
         let client = &self.calls.client;
-        self.change(client.set_keep_running(self.calls.id, keep_running))
+        self.change(|| client.set_keep_running(self.calls.id, keep_running))
             .await
     }
 
-    async fn change(&self, asked: impl Future<Output = Result<dvm_api::Sandbox>>) -> Result<()> {
-        let changed = self.calls.while_live(asked).await?;
+    async fn change<Asked>(&self, ask: impl Fn() -> Asked) -> Result<()>
+    where
+        Asked: Future<Output = Result<dvm_api::Sandbox>>,
+    {
+        let changed = self.calls.while_live(outlasting(ask)).await?;
         *self.spec.lock().unwrap() = changed.spec;
         Ok(())
     }
@@ -422,7 +423,7 @@ impl Sandbox {
     /// Raw process output. A command sandbox's stdout is server answer frames.
     pub async fn output(&self) -> Result<RunOutput> {
         let path = format!("{}/output", self.calls.path);
-        self.calls.client.output(&path).await
+        outlasting(|| self.calls.client.output(&path)).await
     }
 
     pub fn seek(&self, target: SeekTarget) -> SeekBuilder {
@@ -512,7 +513,7 @@ impl Branch {
     /// The sandbox once it runs live, as [`Sandbox::branch`] returns one,
     /// or why it never will.
     pub async fn ready(self) -> Result<Sandbox> {
-        let made = outlasting(|| self.0.calls.sandbox()).await?;
+        let made = self.0.calls.sandbox().await?;
         Sandbox::started(self.0, made, None).await
     }
 

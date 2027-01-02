@@ -42,6 +42,10 @@ impl TryFrom<InputQuery> for SandboxInput {
 #[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
 pub struct SandboxInputState {
     pub length: u64,
+    /// How much of the sandbox's stdout is whole answers so far: what's asked
+    /// from now on is answered after that.
+    #[serde(default)]
+    pub answered: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

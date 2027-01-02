@@ -83,11 +83,10 @@ impl Default for Reader {
     }
 }
 
-/// The answers, and how far they are read.
+/// The answers, and how far the stdout is read for them.
 #[derive(Debug, Default)]
 struct Answers {
     offset: u64,
-    stderr_offset: u64,
     decoder: FrameDecoder,
 }
 
@@ -271,7 +270,8 @@ impl Session {
         data: &[u8],
     ) -> Result<Operation> {
         loop {
-            let operation = self.channel.register(self.channel.ready(writer).await?)?;
+            let id = self.channel.ready(writer).await?;
+            let operation = self.channel.register(id, writer.answered())?;
             match self.send(writer, operation.id, action, data).await {
                 Ok(None) => return Ok(operation),
                 Ok(Some(moved)) => action = moved,
@@ -322,7 +322,8 @@ impl Session {
 }
 
 impl Channel {
-    fn register(self: &Arc<Self>, id: u64) -> Result<Operation> {
+    /// Before it's asked: it's answered after the `answered` of the stdout.
+    fn register(self: &Arc<Self>, id: u64, answered: u64) -> Result<Operation> {
         let mut operations = self.operations.lock().unwrap();
         if let Some(error) = &operations.failure {
             return Err(error.clone());
@@ -330,6 +331,12 @@ impl Channel {
         let (send, state) = watch::channel(OperationState::default());
         operations.pending.insert(id, send);
         if let Reader::Resting(answers) = &mut operations.reader {
+            if answers.offset < answered {
+                *answers = Answers {
+                    offset: answered,
+                    ..Answers::default()
+                };
+            }
             let read = Self::read(
                 self.calls.clone(),
                 Arc::downgrade(self),
@@ -348,6 +355,7 @@ impl Channel {
         if let Some(error) = &self.operations.lock().unwrap().failure {
             return Err(error.clone());
         }
+        writer.give_up();
         writer.ready(&self.calls).await
     }
 
@@ -355,14 +363,9 @@ impl Channel {
         let result = async {
             let path = format!("{}/output", calls.path);
             loop {
-                let ask = || {
-                    calls
-                        .client
-                        .output_after(&path, answers.offset, answers.stderr_offset)
-                };
+                let ask = || calls.client.output_after(&path, answers.offset, u64::MAX);
                 let output = outlasting(ask).await?;
                 answers.offset += output.output.stdout.bytes().len() as u64;
-                answers.stderr_offset += output.output.stderr.bytes().len() as u64;
                 answers.decoder.push(output.output.stdout.bytes());
                 {
                     let Some(session) = session.upgrade() else {
@@ -393,7 +396,7 @@ impl Channel {
             let mut operations = session.operations.lock().unwrap();
             if is_outage(&error) {
                 // The sandbox goes on: the next operation reads on from here.
-                operations.fail_pending(error);
+                operations.fail_pending(error.meaning("the sandbox goes on with it"));
                 operations.reader = Reader::Resting(answers);
             } else {
                 operations.fail(error);

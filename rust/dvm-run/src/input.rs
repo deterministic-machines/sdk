@@ -1,12 +1,12 @@
 use std::collections::VecDeque;
 
 use dvm_api::{
-    MAX_HEADER, SandboxId, SandboxInput, SandboxRequest, SandboxRequestAction, SandboxRun,
-    SandboxStdin, encode_frame,
+    MAX_HEADER, SandboxId, SandboxInput, SandboxInputState, SandboxRequest, SandboxRequestAction,
+    SandboxRun, SandboxStdin, encode_frame,
 };
 use tokio::sync::Mutex;
 
-use crate::client::{is_outage, outlasting};
+use crate::client::{MAY_BE_DONE, Patience, is_outage, outlasting};
 use crate::{Client, Error, Result, calls::SandboxCalls};
 
 /// A single writer for a sandbox whose answers are followed on the event stream.
@@ -114,8 +114,8 @@ impl Input {
     /// [`stdin`](Self::stdin) would fail.
     pub async fn keys(&self, id: u64, bytes: Vec<u8>) -> Result<()> {
         match self.stdin(id, bytes).await {
-            // It's kept until it's in: sent again, it would go in twice.
-            Err(error) if is_outage(&error) => outlasting(|| self.flush()).await,
+            // Others wrote after an answer was lost.
+            Err(error) if is_outage(&error) && self.queue.lock().await.is_empty() => Ok(()),
             answer => answer,
         }
     }
@@ -143,6 +143,10 @@ impl Input {
 }
 
 impl Queue {
+    fn is_empty(&self) -> bool {
+        self.waiting.is_empty() && self.writer.frame.is_empty()
+    }
+
     async fn drain(
         &mut self,
         calls: &SandboxCalls,
@@ -170,6 +174,8 @@ impl Queue {
 #[derive(Debug, Default)]
 pub(crate) struct Writer {
     offset: Option<u64>,
+    /// How much of the sandbox's stdout was whole answers, as last told.
+    answered: u64,
     frame: Vec<u8>,
     sent: usize,
     /// An attempt at the chunk at `sent` may have gone in unanswered.
@@ -188,7 +194,8 @@ impl Writer {
     pub(crate) async fn ready(&mut self, calls: &SandboxCalls) -> Result<u64> {
         loop {
             if self.offset.is_none() {
-                self.offset = Some(calls.append(0, &[], &mut false).await?);
+                let ask = async || calls.append(0, &[], &mut false).await;
+                self.place(outlasting(ask).await?);
             }
             match self.flush(calls).await {
                 Ok(()) => return Ok(self.offset.unwrap()),
@@ -197,6 +204,16 @@ impl Writer {
                 Err(error) => return Err(error),
             }
         }
+    }
+
+    /// How much of the sandbox's stdout has no answer to what's sent next.
+    pub(crate) fn answered(&self) -> u64 {
+        self.answered
+    }
+
+    fn place(&mut self, state: SandboxInputState) {
+        self.offset = Some(state.length);
+        self.answered = state.answered;
     }
 
     /// Sends `request` at [`Self::ready`]'s offset. It's given back when other
@@ -224,17 +241,30 @@ impl Writer {
                 let unanswered = self.unanswered;
                 self.abandon();
                 if unanswered {
-                    return Err(Error::Network {
-                        context: "the sandbox's input went on after an answer was lost; the request may have gone in".into(),
+                    let lost = Error::Network {
+                        context: "the sandbox's input went on after an answer was lost".into(),
                         source: None,
-                    });
+                    };
+                    return Err(lost.meaning(MAY_BE_DONE));
                 }
                 if self.ready(calls).await? == start {
                     return Err(refused);
                 }
                 Ok(Some(request))
             }
+            Err(error) if self.unanswered || self.sent > 0 => Err(error.meaning(MAY_BE_DONE)),
             Err(error) => Err(error),
+        }
+    }
+
+    /// What's left of a request that failed, or whose caller didn't wait for it,
+    /// isn't sent any more, unless only some of it may be in: then its rest goes
+    /// before whatever's sent next.
+    pub(crate) fn give_up(&mut self) {
+        let long = self.frame.len() > SandboxInput::MAX_CHUNK_BYTES;
+        let partly_in = self.sent > 0 || self.unanswered && long;
+        if !self.frame.is_empty() && !partly_in {
+            self.abandon();
         }
     }
 
@@ -246,8 +276,10 @@ impl Writer {
         *self = Self::default();
     }
 
-    // Keep the exact chunk until answered, even if the future is cancelled.
+    // Keep the exact chunk until answered, even if the future is cancelled. The
+    // same chunk sent again goes in once.
     async fn flush(&mut self, calls: &SandboxCalls) -> Result<()> {
+        let mut patience = Patience::default();
         while self.sent < self.frame.len() {
             let end = self
                 .frame
@@ -262,7 +294,14 @@ impl Writer {
                 )
                 .await;
             self.unanswered = unanswered;
-            self.offset = Some(answer?);
+            match answer {
+                Err(error) if is_outage(&error) => {
+                    patience.after(error).await?;
+                    continue;
+                }
+                answer => self.place(answer?),
+            }
+            patience = Patience::default();
             self.unanswered = false;
             self.sent = end;
         }
@@ -273,15 +312,18 @@ impl Writer {
 }
 
 impl SandboxCalls {
-    async fn append(&self, offset: u64, bytes: &[u8], unanswered: &mut bool) -> Result<u64> {
-        let state = self
-            .while_live(self.client.input(
-                &format!("{}/input", self.path),
-                &SandboxInput { offset },
-                bytes,
-                unanswered,
-            ))
-            .await?;
-        Ok(state.length)
+    async fn append(
+        &self,
+        offset: u64,
+        bytes: &[u8],
+        unanswered: &mut bool,
+    ) -> Result<SandboxInputState> {
+        self.while_live(self.client.input(
+            &format!("{}/input", self.path),
+            &SandboxInput { offset },
+            bytes,
+            unanswered,
+        ))
+        .await
     }
 }

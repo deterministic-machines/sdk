@@ -101,6 +101,11 @@ impl FrameDecoder {
         self.pending.extend_from_slice(bytes);
     }
 
+    /// How much of the stream was taken: the next frame starts there.
+    pub fn taken(&self) -> u64 {
+        self.offset + self.start as u64
+    }
+
     /// Bytes pushed but not yet taken as frames.
     pub fn buffered(&self) -> usize {
         self.pending.len() - self.start
@@ -166,6 +171,7 @@ impl FrameDecoder {
     }
 
     fn end(&mut self, error: FrameError) -> FrameError {
+        self.offset = self.taken();
         self.pending = Vec::new();
         self.start = 0;
         self.ended = true;

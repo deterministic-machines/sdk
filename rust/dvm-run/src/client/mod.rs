@@ -19,7 +19,7 @@ mod credentials;
 #[cfg(not(target_arch = "wasm32"))]
 mod login;
 use crate::error::{Error, Result};
-use crate::runtime::{sleep, within};
+use crate::runtime::{Task, sleep, within};
 #[cfg(not(target_arch = "wasm32"))]
 pub use credentials::{credentials_path, save_key};
 #[cfg(not(target_arch = "wasm32"))]
@@ -40,6 +40,8 @@ const RETRY_DELAYS: [Duration; 4] = [
 ];
 const OUTAGE_PAUSE: Duration = Duration::from_secs(1);
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(5);
+/// What an answer that never came means, of what isn't asked again.
+pub(crate) const MAY_BE_DONE: &str = "it may have been done";
 
 /// dvm.run's API, at an address, as the user whose key it bears. Cheap to
 /// clone: clones share their connections.
@@ -329,8 +331,14 @@ impl Controller {
         body: Option<Payload>,
         idempotent: bool,
     ) -> Result<Vec<u8>> {
-        self.attempts(method, path, query, body, idempotent, &mut false)
-            .await
+        let mut unanswered = false;
+        let answer = self
+            .attempts(method, path, query, body, idempotent, &mut unanswered)
+            .await;
+        answer.map_err(|error| match unanswered && !idempotent {
+            true => error.meaning(MAY_BE_DONE),
+            false => error,
+        })
     }
 
     /// Sets `unanswered` when an attempt may have been taken without its
@@ -421,15 +429,30 @@ pub async fn outlasting<T, F>(ask: impl Fn() -> F) -> Result<T>
 where
     F: Future<Output = Result<T>>,
 {
-    let mut limit = None;
+    let mut patience = Patience::default();
     loop {
-        let failure = match ask().await {
-            Err(error) if is_outage(&error) => error,
+        match ask().await {
+            Err(error) if is_outage(&error) => patience.after(error).await?,
             answer => return answer,
-        };
-        let limit = limit.get_or_insert_with(|| Box::pin(sleep(QUIET_LIMIT)));
-        if let Either::Left(_) = select(limit, pin!(sleep(OUTAGE_PAUSE))).await {
-            return Err(failure);
+        }
+    }
+}
+
+/// How long something is asked again for, from the first time that fails on: a
+/// minute.
+#[derive(Default)]
+pub(crate) struct Patience(Option<Task<()>>);
+
+impl Patience {
+    /// Waits for when to ask again; `outage`, if that's no more.
+    pub(crate) async fn after(&mut self, outage: Error) -> Result<()> {
+        let limit = self.0.get_or_insert_with(|| Box::pin(sleep(QUIET_LIMIT)));
+        match select(limit, pin!(sleep(OUTAGE_PAUSE))).await {
+            Either::Left(_) => {
+                let tried = format!("tried for {} s", QUIET_LIMIT.as_secs());
+                Err(outage.meaning(&tried))
+            }
+            Either::Right(_) => Ok(()),
         }
     }
 }
