@@ -499,6 +499,34 @@ async fn files_are_cut_into_bounded_pieces_and_read_back() {
 }
 
 #[tokio::test]
+async fn a_long_upload_lets_other_requests_between_its_pieces() {
+    let mut fixture = Fixture::new(0, RunState::Running, false).await;
+    let data = vec![7; 4 * 1024 * 1024];
+    let writing = tokio::spawn(fixture.sandbox.write_file("/long", &data).into_future());
+    let write_id = fixture.next().await.1.id;
+    let starting = tokio::spawn(fixture.sandbox.start("short").into_future());
+    let mut pieces = 1;
+    let run_id = loop {
+        let (_, request, _) = fixture.next().await;
+        match request.action {
+            SandboxRequestAction::Write(piece) => {
+                assert!(!piece.last, "the command waited for the whole file");
+                pieces += 1;
+            }
+            _ => break request.id,
+        }
+    };
+    fixture.emit(&[json!({"id": run_id, "started": {"pid": 1, "argv": ["short"]}})]);
+    starting.await.unwrap().unwrap();
+    while pieces < 4 {
+        assert_eq!(fixture.next().await.1.id, write_id);
+        pieces += 1;
+    }
+    fixture.emit(&[json!({"id": write_id, "written": true})]);
+    writing.await.unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn program_sandboxes_refuse_locally_and_backpressure_is_not_retried() {
     let fixture = Fixture::new(0, RunState::Running, true).await;
     assert!(matches!(

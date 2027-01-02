@@ -178,25 +178,15 @@ impl Session {
             });
             (action, data)
         };
-        let operation = {
-            let mut writer = self.channel.writer.lock().await;
-            let (action, data) = piece(0);
-            let operation = self.open(&mut writer, action, data).await?;
-            let rest = async {
-                for index in 1..count {
-                    operation.check()?;
-                    let (action, data) = piece(index);
-                    self.post(&mut writer, operation.id, action, data).await?;
-                }
-                Ok(())
-            }
-            .await;
-            if let Err(error) = rest {
+        let (action, data) = piece(0);
+        let operation = self.open(action, data).await?;
+        for index in 1..count {
+            let (action, data) = piece(index);
+            if let Err(error) = self.post(&operation, action, data).await {
                 self.channel.forget(operation.id);
                 return Err(error);
             }
-            operation
-        };
+        }
         operation.wait(false).await
     }
 
@@ -210,15 +200,8 @@ impl Session {
     }
 
     pub(crate) async fn signal(&self, operation: &Operation, number: i32) -> Result<()> {
-        let mut writer = self.channel.writer.lock().await;
-        operation.check()?;
-        self.post(
-            &mut writer,
-            operation.id,
-            SandboxRequestAction::Signal(number),
-            &[],
-        )
-        .await
+        self.post(operation, SandboxRequestAction::Signal(number), &[])
+            .await
     }
 
     pub(crate) async fn stdin(
@@ -227,52 +210,27 @@ impl Session {
         bytes: &[u8],
         close: bool,
     ) -> Result<()> {
-        let mut writer = self.channel.writer.lock().await;
-        operation.check()?;
-        if close {
-            return self
-                .post(
-                    &mut writer,
-                    operation.id,
-                    SandboxRequestAction::Stdin(SandboxStdin { close: true }),
-                    &[],
-                )
-                .await;
+        let action = || SandboxRequestAction::Stdin(SandboxStdin { close });
+        if bytes.is_empty() {
+            return self.post(operation, action(), &[]).await;
         }
-        let size = Self::PIECE_SIZE;
-        for index in 0..bytes.len().max(1).div_ceil(size) {
-            operation.check()?;
-            let at = index * size;
-            let data = bytes
-                .get(at..(at + size).min(bytes.len()))
-                .unwrap_or_default();
-            self.post(
-                &mut writer,
-                operation.id,
-                SandboxRequestAction::Stdin(SandboxStdin { close: false }),
-                data,
-            )
-            .await?;
+        for piece in bytes.chunks(Self::PIECE_SIZE) {
+            self.post(operation, action(), piece).await?;
         }
         Ok(())
     }
 
     async fn begin(&self, action: SandboxRequestAction) -> Result<Operation> {
-        let mut writer = self.channel.writer.lock().await;
-        self.open(&mut writer, action, &[]).await
+        self.open(action, &[]).await
     }
 
     /// Sends a new operation's first request, its ID where it goes.
-    async fn open(
-        &self,
-        writer: &mut Writer,
-        mut action: SandboxRequestAction,
-        data: &[u8],
-    ) -> Result<Operation> {
+    async fn open(&self, mut action: SandboxRequestAction, data: &[u8]) -> Result<Operation> {
+        let mut writer = self.channel.writer.lock().await;
         loop {
-            let id = self.channel.ready(writer).await?;
+            let id = self.channel.ready(&mut writer).await?;
             let operation = self.channel.register(id, writer.answered())?;
-            match self.send(writer, operation.id, action, data).await {
+            match self.send(&mut writer, operation.id, action, data).await {
                 Ok(None) => return Ok(operation),
                 Ok(Some(moved)) => action = moved,
                 Err(error) => {
@@ -285,16 +243,19 @@ impl Session {
         }
     }
 
+    /// Sends one more request of an operation. Others' go between two of them,
+    /// so that they wait for a piece of a long upload and not for all of it.
     async fn post(
         &self,
-        writer: &mut Writer,
-        id: u64,
+        operation: &Operation,
         mut action: SandboxRequestAction,
         data: &[u8],
     ) -> Result<()> {
+        let mut writer = self.channel.writer.lock().await;
+        operation.check()?;
         loop {
-            self.channel.ready(writer).await?;
-            match self.send(writer, id, action, data).await? {
+            self.channel.ready(&mut writer).await?;
+            match self.send(&mut writer, operation.id, action, data).await? {
                 None => return Ok(()),
                 Some(moved) => action = moved,
             }
