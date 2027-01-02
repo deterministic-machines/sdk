@@ -790,7 +790,12 @@ export type SandboxId = number;
  */
 export type SandboxInput = { offset: number, };
 
-export type SandboxInputState = { length: number, };
+export type SandboxInputState = { length: number,
+/**
+ * How much of the sandbox's stdout is whole answers so far: what's asked
+ * from now on is answered after that.
+ */
+answered: number, };
 
 export type SandboxInspection = { sandbox: SandboxId, state: RunState, version: number, stop_count: number, latest_stop?: InspectionStop, watch_points: Array<WatchPoint>, collecting_events: boolean, stop_reason: string | null, returns: number, seeking_to?: SeekTarget, snapshots?: InspectionSnapshots, };
 

@@ -78,3 +78,7 @@ The SDKs retry after 0.1, 0.25, 0.5, and 1 second on `408` and `429`, and
 on `502`, `503`, and `504` for requests that are safe to repeat. A
 `Retry-After` header is honored up to 5 seconds. They wait up to 60 seconds
 for a response.
+
+What you ask of a sandbox goes on through an outage for a minute, if it's safe
+to repeat. The error then says how long it was tried. If something isn't
+repeated and its answer was lost, the error says that it may have been done.

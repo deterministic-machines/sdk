@@ -88,6 +88,16 @@ impl Error {
         }
     }
 
+    /// Of an outage, with `what` it means for what was asked.
+    pub(crate) fn meaning(mut self, what: &str) -> Self {
+        if let Self::Network { context: said, .. } | Self::Refused { reason: said, .. } = &mut self
+        {
+            said.push_str("; ");
+            said.push_str(what);
+        }
+        self
+    }
+
     pub(crate) fn network(context: impl Into<String>, source: reqwest::Error) -> Self {
         Self::Network {
             context: context.into(),

@@ -4,6 +4,7 @@ use dvm_api::{
     PathDirectoryEntry, SeekSandbox, SeekTarget, StepPoint, WatchPoint, WatchPoints,
 };
 use reqwest::Method;
+use serde::de::DeserializeOwned;
 
 impl SandboxCalls {
     pub(crate) async fn seek(
@@ -15,14 +16,12 @@ impl SandboxCalls {
             target,
             watches: encode_watches(watches)?,
         };
-        self.client
-            .json_idempotent(
-                Method::POST,
-                &format!("{}/points/seek", self.path),
-                &[],
-                Some(&body),
-            )
-            .await
+        let path = format!("{}/points/seek", self.path);
+        outlasting(|| {
+            self.client
+                .json_idempotent(Method::POST, &path, &[], Some(&body))
+        })
+        .await
     }
 
     pub(crate) async fn step(
@@ -35,14 +34,12 @@ impl SandboxCalls {
             event: stop.event,
             watches: encode_watches(watches)?,
         };
-        self.client
-            .json_idempotent(
-                Method::POST,
-                &format!("{}/points/step", self.path),
-                &[],
-                Some(&body),
-            )
-            .await
+        let path = format!("{}/points/step", self.path);
+        outlasting(|| {
+            self.client
+                .json_idempotent(Method::POST, &path, &[], Some(&body))
+        })
+        .await
     }
 
     pub(crate) async fn stat(
@@ -53,14 +50,7 @@ impl SandboxCalls {
     ) -> Result<FileStatus> {
         let mut query = fs_query(stop, path);
         query.push(("follow_symlinks", follow.to_string()));
-        self.client
-            .json(
-                Method::GET,
-                &format!("{}/fs/stat", self.path),
-                &query,
-                None::<&()>,
-            )
-            .await
+        self.at_stop("stat", &query).await
     }
 
     pub(crate) async fn list_dir(
@@ -68,35 +58,23 @@ impl SandboxCalls {
         stop: &DvmStop,
         path: &str,
     ) -> Result<Vec<PathDirectoryEntry>> {
-        self.client
-            .json(
-                Method::GET,
-                &format!("{}/fs/list", self.path),
-                &fs_query(stop, path.to_owned()),
-                None::<&()>,
-            )
-            .await
+        self.at_stop("list", &fs_query(stop, path.to_owned())).await
     }
 
     pub(crate) async fn read_file(&self, stop: &DvmStop, path: &str) -> Result<Vec<u8>> {
-        self.client
-            .get_bytes(
-                &format!("{}/fs/read", self.path),
-                &fs_query(stop, path.to_owned()),
-            )
-            .await
+        let query = fs_query(stop, path.to_owned());
+        let path = format!("{}/fs/read", self.path);
+        outlasting(|| self.client.get_bytes(&path, &query)).await
     }
 
     pub(crate) async fn file_changes(&self, stop: &DvmStop, path: &str) -> Result<Vec<u8>> {
-        let mut made: FileChangesExport = self
-            .client
-            .json_idempotent(
-                Method::POST,
-                &format!("{}/fs/changes", self.path),
-                &fs_query(stop, path.to_owned()),
-                None::<&()>,
-            )
-            .await?;
+        let query = fs_query(stop, path.to_owned());
+        let changes = format!("{}/fs/changes", self.path);
+        let mut made: FileChangesExport = outlasting(|| {
+            self.client
+                .json_idempotent(Method::POST, &changes, &query, None::<&()>)
+        })
+        .await?;
         while made.state.grows() {
             made = outlasting(|| {
                 self.client
@@ -110,7 +88,18 @@ impl SandboxCalls {
                 reason,
             });
         }
-        self.client.download_changes(self.id, made.id).await
+        outlasting(|| self.client.download_changes(self.id, made.id)).await
+    }
+
+    /// What `fs/` tells of a stop's files.
+    async fn at_stop<T: DeserializeOwned>(
+        &self,
+        what: &str,
+        query: &[(&'static str, String)],
+    ) -> Result<T> {
+        let path = format!("{}/fs/{what}", self.path);
+        let ask = || self.client.json(Method::GET, &path, query, None::<&()>);
+        outlasting(ask).await
     }
 }
 

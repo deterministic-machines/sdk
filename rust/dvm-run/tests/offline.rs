@@ -763,7 +763,12 @@ fn branching(
                     commands.send((input.offset, request.header.id)).unwrap();
                 }
                 let length = 123 + body.len() as u64;
-                async move { Json(SandboxInputState { length }) }
+                async move {
+                    Json(SandboxInputState {
+                        length,
+                        answered: 0,
+                    })
+                }
             }),
         )
         .route(
@@ -958,6 +963,7 @@ fn rebooting(reboots: Arc<AtomicUsize>, inputs: tokio::sync::mpsc::UnboundedSend
                             return Err(StatusCode::CONFLICT);
                         }
                         Ok(Json(SandboxInputState {
+                            answered: 0,
                             length: input.offset + body.len() as u64,
                         }))
                     }
@@ -1236,6 +1242,7 @@ async fn idempotent_calls_retry_transient_transport_body_and_gateway_errors() {
                             return StatusCode::BAD_GATEWAY.into_response();
                         }
                         Json(dvm_run::api::SandboxInputState {
+                            answered: 0,
                             length: query.offset + body.len() as u64,
                         })
                         .into_response()

@@ -265,8 +265,11 @@ async fn input(
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Result<Json<SandboxInputState>, (StatusCode, Json<ApiError>)> {
-    let (length, stall) = {
+    let (length, answered, stall) = {
         let mut input = streams.input.lock().unwrap();
+        if input.away() {
+            return Err(refusal(StatusCode::BAD_GATEWAY, "away"));
+        }
         assert_eq!(headers["content-type"], "application/octet-stream");
         if !bytes.is_empty() {
             input.posts += 1;
@@ -289,12 +292,13 @@ async fn input(
             assert_eq!(chunk.offset, 0);
             input.probes += 1;
         }
-        (input.length, input.stall && !bytes.is_empty())
+        let stall = input.stall && !bytes.is_empty();
+        (input.length, input.output_offset, stall)
     };
     if stall {
         std::future::pending::<()>().await;
     }
-    Ok(Json(SandboxInputState { length }))
+    Ok(Json(SandboxInputState { length, answered }))
 }
 async fn stop(State(streams): State<Streams>) -> Result<Json<Run>, StatusCode> {
     let mut input = streams.input.lock().unwrap();
@@ -692,6 +696,33 @@ async fn a_command_outlasts_a_short_outage_and_not_a_long_one() {
             assert_eq!(following.wait().await.unwrap().exit_code, 0);
         }
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_a_handle_asks_outlasts_a_short_outage_and_says_how_long_it_tried() {
+    let mut fixture = Fixture::new(0, RunState::Running, false).await;
+    fixture.start("before").await;
+    let away = |seconds| {
+        let until = Instant::now() + Duration::from_secs(seconds);
+        fixture.streams.input.lock().unwrap().away_until = Some(until);
+    };
+    away(30);
+    assert_eq!(fixture.sandbox.state().await.unwrap(), RunState::Running);
+    away(600);
+    let state = fixture.sandbox.state().await.unwrap_err().to_string();
+    assert_eq!(state, "502: Bad Gateway; tried for 60 s");
+    let started = fixture.sandbox.start("long").await.unwrap_err().to_string();
+    assert_eq!(started, "502: away; tried for 60 s; it may have been done");
+    away(30);
+    fixture.start("short").await;
+}
+
+/// It read all that the sandbox ever said before.
+#[tokio::test(start_paused = true)]
+async fn a_new_handle_reads_from_where_its_first_command_is_asked() {
+    let mut fixture = Fixture::new(0, RunState::Running, false).await;
+    fixture.streams.input.lock().unwrap().output_offset = 1 << 30;
+    fixture.start("work").await;
 }
 
 #[tokio::test(start_paused = true)]

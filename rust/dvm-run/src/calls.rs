@@ -22,7 +22,7 @@ impl SandboxCalls {
     }
 
     pub(crate) async fn wait(&self) -> Result<i32> {
-        let mut run = outlasting(|| self.sandbox()).await?.run;
+        let mut run = self.sandbox().await?.run;
         loop {
             if let RunState::Exited { code } = run.state {
                 return Ok(code);
@@ -41,7 +41,7 @@ impl SandboxCalls {
         match outlasting(|| self.client.act(self.id, RunAction::Stop)).await {
             Ok(_) => {}
             Err(refused @ Error::Conflict { .. }) => {
-                if outlasting(|| self.state()).await?.is_active() {
+                if self.state().await?.is_active() {
                     return Err(refused);
                 }
             }
@@ -68,7 +68,7 @@ impl SandboxCalls {
     }
 
     pub(crate) async fn sandbox(&self) -> Result<dvm_api::Sandbox> {
-        self.client.sandbox(self.id).await
+        outlasting(|| self.client.sandbox(self.id)).await
     }
 
     /// Once its process runs, and a branch's past the switch to live, which
