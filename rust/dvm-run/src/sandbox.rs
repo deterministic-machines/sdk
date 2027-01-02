@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use dvm_api::{
     BranchMany, BranchSandbox, BranchedFrom, EnvironmentVariable, Evaluation, Product, Run,
-    RunAction, RunOutput, RunState, SandboxBoots, SandboxDraft, SandboxHistory, SandboxId,
-    SandboxNetwork, SandboxSpec, SeekTarget,
+    RunOutput, RunState, SandboxBoots, SandboxDraft, SandboxHistory, SandboxId, SandboxNetwork,
+    SandboxSpec, SeekTarget,
 };
 
 use crate::command::{CommandLine, RunBuilder, StartBuilder, WriteFileBuilder, no_commands};
@@ -327,11 +327,11 @@ impl Sandbox {
     }
 
     pub async fn pause(&self) -> Result<()> {
-        self.act(RunAction::Pause).await
+        self.calls.pause().await
     }
 
     pub async fn resume(&self) -> Result<()> {
-        self.act(RunAction::Resume).await
+        self.calls.resume().await
     }
 
     /// Where its connections out may go from now on; those open stay.
@@ -455,14 +455,6 @@ impl Sandbox {
         let value = result?;
         stopped?;
         Ok(value)
-    }
-
-    async fn act(&self, action: RunAction) -> Result<()> {
-        let calls = &self.calls;
-        calls
-            .while_live(calls.client.act(calls.id, action))
-            .await
-            .map(drop)
     }
 }
 

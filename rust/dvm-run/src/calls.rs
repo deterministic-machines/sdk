@@ -50,6 +50,34 @@ impl SandboxCalls {
         Ok(())
     }
 
+    /// Pauses it, through an outage of up to a minute.
+    pub(crate) async fn pause(&self) -> Result<()> {
+        self.bring_to(RunState::Paused, RunAction::Pause).await
+    }
+
+    /// Has it go on, as [`Self::pause`] pauses it.
+    pub(crate) async fn resume(&self) -> Result<()> {
+        self.bring_to(RunState::Running, RunAction::Resume).await
+    }
+
+    /// Brings it to `state` by `action`. If an attempt's answer was lost, that
+    /// the next one is refused as it's there already means that it was done.
+    async fn bring_to(&self, state: RunState, action: RunAction) -> Result<()> {
+        let path = format!("{}/{action}", self.path);
+        self.while_live(async {
+            let mut unanswered = false;
+            let answer = self
+                .client
+                .repeated(&path, &[], None, &mut unanswered)
+                .await;
+            match answer {
+                Err(Error::Conflict { .. }) if unanswered && self.state().await? == state => Ok(()),
+                answer => answer.map(drop),
+            }
+        })
+        .await
+    }
+
     /// What `call` answers; if it's refused because the sandbox ended, that
     /// it ended, and how.
     pub(crate) async fn while_live<T>(&self, call: impl Future<Output = Result<T>>) -> Result<T> {

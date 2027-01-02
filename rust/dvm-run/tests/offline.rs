@@ -1415,6 +1415,51 @@ async fn what_makes_a_machine_is_asked_for_again_with_its_key() {
     }
 }
 
+/// A deploy comes as it's paused, and another before it's to go on.
+#[tokio::test(start_paused = true)]
+async fn a_sandbox_is_paused_and_resumed_through_a_deploy() {
+    use axum::response::IntoResponse;
+
+    let state = Arc::new(Mutex::new(RunState::Running));
+    let shown = state.clone();
+    let asked = Arc::new(AtomicUsize::new(0));
+    let asks = asked.clone();
+    let act = move |axum::extract::Path(action): axum::extract::Path<RunAction>| async move {
+        let ask = asks.fetch_add(1, Ordering::SeqCst);
+        // Each call's first six: one more than a single call to `Client` asks.
+        let away = (1..7).contains(&ask) || (8..14).contains(&ask);
+        if away {
+            return StatusCode::BAD_GATEWAY.into_response();
+        }
+        let mut state = state.lock().unwrap();
+        match state.after(action) {
+            Ok(after) => *state = after,
+            Err(refused) => {
+                let message = serde_json::json!({"message": refused.to_string()});
+                return (StatusCode::CONFLICT, Json(message)).into_response();
+            }
+        }
+        match ask {
+            0 => StatusCode::BAD_GATEWAY.into_response(),
+            _ => Json(run(state.clone())).into_response(),
+        }
+    };
+    let router = Router::new()
+        .route(
+            "/api/sandboxes/1",
+            get(move || async move { sandbox(shown.lock().unwrap().clone()) }),
+        )
+        .route("/api/sandboxes/1/{action}", post(act));
+    let client = controller(router).await;
+    let paused = client.connect_sandbox(SandboxId::new(1)).await.unwrap();
+    paused.pause().await.unwrap();
+    assert_eq!(asked.load(Ordering::SeqCst), 8);
+    paused.resume().await.unwrap();
+    assert_eq!(asked.load(Ordering::SeqCst), 15);
+    // No answer was lost: it wasn't this call that did it.
+    assert!(matches!(paused.resume().await, Err(Error::Conflict { .. })));
+}
+
 /// dvm.run as it is between two deploys: a gateway answers for it, `outage`
 /// times. Each request for a sandbox goes on `asked`.
 fn deployed(outage: usize, asked: Arc<Mutex<Vec<String>>>) -> Router {
@@ -1528,14 +1573,6 @@ async fn non_idempotent_posts_retry_only_before_execution_and_a_503_is_asked_aga
             }),
         )
         .route(
-            "/api/sandboxes/2",
-            get(|| async {
-                let mut value = sandbox(RunState::Running);
-                value.0.id = SandboxId::new(2);
-                value
-            }),
-        )
-        .route(
             "/api/sandboxes/2/pause",
             post(move || {
                 pause_502_count.fetch_add(1, Ordering::SeqCst);
@@ -1567,9 +1604,8 @@ async fn non_idempotent_posts_retry_only_before_execution_and_a_503_is_asked_aga
     s1.pause().await.unwrap();
     assert_eq!(pause_429.load(Ordering::SeqCst), 2);
 
-    let s2 = client.connect_sandbox(SandboxId::new(2)).await.unwrap();
     assert!(matches!(
-        s2.pause().await,
+        client.act(SandboxId::new(2), RunAction::Pause).await,
         Err(Error::Refused { status: 502, .. })
     ));
     assert_eq!(pause_502.load(Ordering::SeqCst), 1);

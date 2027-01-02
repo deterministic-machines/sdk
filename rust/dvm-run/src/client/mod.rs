@@ -316,24 +316,33 @@ impl Controller {
         body: Payload,
     ) -> Result<T> {
         let query = [query, &[request_key()?]].concat();
-        let (mut unanswered, mut patience) = (false, Patience::default());
+        let bytes = self.repeated(path, &query, Some(body), &mut false).await?;
+        parsed(path, &bytes)
+    }
+
+    /// What a `POST` that's safe to repeat is answered, sent again through an
+    /// outage of up to a minute. Sets `unanswered` as [`Self::attempts`] does.
+    pub(crate) async fn repeated(
+        &self,
+        path: &str,
+        query: Query<'_>,
+        body: Option<Payload>,
+        unanswered: &mut bool,
+    ) -> Result<Vec<u8>> {
+        let mut patience = Patience::default();
         loop {
-            let body = Some(body.clone());
             let answer = self
-                .attempts(Method::POST, path, &query, body, true, &mut unanswered)
+                .attempts(Method::POST, path, query, body.clone(), true, unanswered)
                 .await;
             match answer {
-                Ok(bytes) => return parsed(path, &bytes),
                 Err(error) if is_outage(&error) => {
-                    patience
-                        .after(error)
-                        .await
-                        .map_err(|error| match unanswered {
-                            true => error.meaning(MAY_BE_DONE),
-                            false => error,
-                        })?;
+                    let waited = patience.after(error).await;
+                    waited.map_err(|error| match *unanswered {
+                        true => error.meaning(MAY_BE_DONE),
+                        false => error,
+                    })?;
                 }
-                Err(refused) => return Err(refused),
+                answer => return answer,
             }
         }
     }
