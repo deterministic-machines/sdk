@@ -138,8 +138,8 @@ class AsyncClient:
 
     async def create_build(self, build: dict, source: bytes | None = None):
         """Queues a build. ``source`` is the gzipped tar a local installable
-        is of. Asked again if its answer is lost, it still makes one
-        build."""
+        is of. Asked again through an outage of up to a minute, it still
+        makes one build."""
         return await _call(self._client.create_build, build, data=source)
 
     async def builds(self, before: int | None = None):

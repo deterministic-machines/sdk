@@ -62,7 +62,8 @@ pub(crate) type Query<'a> = &'a [(&'a str, String)];
 
 /// What a request sends, as what, and how long that and the wait for the answer
 /// may take.
-struct Payload {
+#[derive(Clone)]
+pub(crate) struct Payload {
     content_type: &'static str,
     bytes: Bytes,
     limit: Duration,
@@ -75,6 +76,15 @@ impl Payload {
             bytes: bytes.into(),
             limit: QUIET_LIMIT,
         }
+    }
+
+    pub(crate) fn json(path: &str, body: &impl Serialize) -> Result<Self> {
+        let bytes = serde_json::to_vec(body)
+            .map_err(|error| Error::Unexpected(format!("{path}'s body: {error}")))?;
+        Ok(Self {
+            content_type: "application/json",
+            ..Self::bytes(bytes)
+        })
     }
 }
 
@@ -183,14 +193,7 @@ impl Controller {
         body: Option<&impl Serialize>,
         idempotent: bool,
     ) -> Result<T> {
-        let encoded = body
-            .map(serde_json::to_vec)
-            .transpose()
-            .map_err(|error| Error::Unexpected(format!("{path}'s body: {error}")))?;
-        let payload = encoded.map(|bytes| Payload {
-            content_type: "application/json",
-            ..Payload::bytes(bytes)
-        });
+        let payload = body.map(|body| Payload::json(path, body)).transpose()?;
         let bytes = self.send(method, path, query, payload, idempotent).await?;
         let slice = if bytes.is_empty() {
             &b"null"[..]
@@ -303,9 +306,40 @@ impl Controller {
         arriving(self.request(Method::GET, path, &[]), path).await
     }
 
-    /// A `POST` with a key of its own (`request_key`), so that it's safe to send
-    /// again.
-    pub(crate) async fn upload<T: DeserializeOwned>(
+    /// Asks at `path` for a machine, through an outage of up to a minute. The
+    /// request has a key of its own, so that it makes one however often it's
+    /// sent.
+    pub(crate) async fn make<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: Query<'_>,
+        body: Payload,
+    ) -> Result<T> {
+        let query = [query, &[request_key()?]].concat();
+        let (mut unanswered, mut patience) = (false, Patience::default());
+        loop {
+            let body = Some(body.clone());
+            let answer = self
+                .attempts(Method::POST, path, &query, body, true, &mut unanswered)
+                .await;
+            match answer {
+                Ok(bytes) => return parsed(path, &bytes),
+                Err(error) if is_outage(&error) => {
+                    patience
+                        .after(error)
+                        .await
+                        .map_err(|error| match unanswered {
+                            true => error.meaning(MAY_BE_DONE),
+                            false => error,
+                        })?;
+                }
+                Err(refused) => return Err(refused),
+            }
+        }
+    }
+
+    /// As [`Self::make`], of what's in `body`, which may take long to send.
+    pub(crate) async fn make_from<T: DeserializeOwned>(
         &self,
         path: &str,
         query: Query<'_>,
@@ -315,12 +349,9 @@ impl Controller {
             limit: UPLOAD_LIMIT,
             ..Payload::bytes(body)
         };
-        let sent = self.send(Method::POST, path, query, Some(payload), true);
-        let answer = within(UPLOAD_LIMIT, sent).await;
-        parsed(
-            path,
-            &answer.unwrap_or_else(|| Err(silent(path, UPLOAD_LIMIT)))?,
-        )
+        within(UPLOAD_LIMIT, self.make(path, query, payload))
+            .await
+            .unwrap_or_else(|| Err(silent(path, UPLOAD_LIMIT).meaning(MAY_BE_DONE)))
     }
 
     async fn send(
@@ -416,7 +447,7 @@ impl Controller {
 
 /// Names a request that makes a machine: sent again with it, as after its answer
 /// was lost, the request is answered with what it had made.
-pub(crate) fn request_key() -> Result<(&'static str, String)> {
+fn request_key() -> Result<(&'static str, String)> {
     let mut key = [0; 16];
     getrandom::fill(&mut key).map_err(|error| Error::Unexpected(error.to_string()))?;
     Ok(("key", format!("{:032x}", u128::from_ne_bytes(key))))
