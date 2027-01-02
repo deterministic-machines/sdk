@@ -375,8 +375,13 @@ impl SandboxSpec {
     pub fn footprint(&self) -> Capacity {
         Capacity {
             cpus: self.cpus,
-            memory_mib: u64::from(self.memory_mib) + Self::DVM_OWN_MEMORY_MIB,
+            memory_mib: Self::memory_footprint_mib(self.memory_mib),
         }
+    }
+
+    /// What a sandbox of `memory_mib` takes of its host's.
+    pub fn memory_footprint_mib(memory_mib: u32) -> u64 {
+        u64::from(memory_mib) + Self::DVM_OWN_MEMORY_MIB
     }
 
     fn check_name(name: &str) -> Result<(), SpecError> {
