@@ -31,11 +31,11 @@ impl SandboxScreen {
         execs: impl IntoIterator<Item = &'a ExecEvent>,
         origins: impl IntoIterator<Item = &'a ThreadOrigin>,
     ) -> Option<Self> {
-        let screen = execs
+        let (screen, event) = execs
             .into_iter()
-            .filter_map(Self::of_exec)
-            .min_by_key(|screen| screen.starts_ns)?;
-        let origin = origins.into_iter().find(|of| of.thread == screen.thread);
+            .filter_map(|exec| Some((Self::of_exec(exec)?, exec.event)))
+            .min_by_key(|(screen, _)| screen.starts_ns)?;
+        let origin = ThreadOrigin::of_event(origins, screen.thread, event);
         let service = origin.map_or(0, |origin| origin.service);
         Some(Self { service, ..screen })
     }
@@ -230,6 +230,26 @@ mod tests {
             })
         );
         assert_eq!(SandboxScreen::of(&execs[..2], &[]), None);
+    }
+
+    #[test]
+    fn a_screen_is_in_the_service_of_the_thread_that_had_its_number_then() {
+        let origin = |begins, service| ThreadOrigin {
+            since_start_ns: begins,
+            thread: 16,
+            begins,
+            process: 16 + begins,
+            service,
+            pid: 1,
+            maker: None,
+        };
+        let started = ExecEvent {
+            event: 95,
+            ..exec(&["Xvfb", ":1", "-fbdir", "/var/fb"], 20, 16)
+        };
+        let origins = [origin(0, 1), origin(91, 2), origin(200, 3)];
+        let screen = SandboxScreen::of([&started], &origins).unwrap();
+        assert_eq!(screen.service, 2);
     }
 
     #[test]
