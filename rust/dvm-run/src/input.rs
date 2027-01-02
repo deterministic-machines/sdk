@@ -252,15 +252,18 @@ impl Writer {
                 }
                 Ok(Some(request))
             }
-            Err(error) if self.unanswered => Err(error.meaning(MAY_BE_DONE)),
+            Err(error) if self.unanswered || self.sent > 0 => Err(error.meaning(MAY_BE_DONE)),
             Err(error) => Err(error),
         }
     }
 
-    /// What just failed isn't sent any more, unless only some of it may be in:
-    /// then its rest goes before whatever's sent next.
+    /// What's left of a request that failed, or whose caller didn't wait for it,
+    /// isn't sent any more, unless only some of it may be in: then its rest goes
+    /// before whatever's sent next.
     pub(crate) fn give_up(&mut self) {
-        if self.sent == 0 && self.frame.len() <= SandboxInput::MAX_CHUNK_BYTES {
+        let long = self.frame.len() > SandboxInput::MAX_CHUNK_BYTES;
+        let partly_in = self.sent > 0 || self.unanswered && long;
+        if !self.frame.is_empty() && !partly_in {
             self.abandon();
         }
     }

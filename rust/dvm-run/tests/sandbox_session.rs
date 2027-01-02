@@ -35,6 +35,8 @@ struct Input {
     stall: bool,
     lose: bool,
     away_until: Option<Instant>,
+    /// Refuses input before it takes any of it.
+    busy: bool,
 }
 #[derive(Clone)]
 struct Streams {
@@ -81,6 +83,7 @@ impl Fixture {
                 stall: false,
                 lose: false,
                 away_until: None,
+                busy: false,
             })),
             requests,
             output: Arc::new(AsyncMutex::new(output)),
@@ -269,6 +272,9 @@ async fn input(
         let mut input = streams.input.lock().unwrap();
         if input.away() {
             return Err(refusal(StatusCode::BAD_GATEWAY, "away"));
+        }
+        if input.busy {
+            return Err(refusal(StatusCode::TOO_MANY_REQUESTS, "busy"));
         }
         assert_eq!(headers["content-type"], "application/octet-stream");
         if !bytes.is_empty() {
@@ -715,6 +721,27 @@ async fn what_a_handle_asks_outlasts_a_short_outage_and_says_how_long_it_tried()
     assert_eq!(started, "502: away; tried for 60 s; it may have been done");
     away(30);
     fixture.start("short").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_was_given_up_isnt_sent_with_the_next_request() {
+    let mut fixture = Fixture::new(0, RunState::Running, false).await;
+    fixture.start("before").await;
+    let input = || fixture.streams.input.lock().unwrap();
+    input().away_until = Some(Instant::now() + Duration::from_secs(600));
+    let cancelled = fixture.sandbox.start("cancelled").into_future();
+    let waited = tokio::time::timeout(Duration::from_secs(10), cancelled).await;
+    assert!(waited.is_err());
+    input().away_until = None;
+    input().busy = true;
+    let long = vec![0; 3 * SandboxInput::MAX_CHUNK_BYTES];
+    let refused = fixture.sandbox.write_file("/refused", long).await;
+    let refused = refused.unwrap_err().to_string();
+    assert_eq!(refused, "429: busy; tried for 60 s");
+    input().busy = false;
+    let _next = tokio::spawn(fixture.sandbox.start("next").into_future());
+    let (_, request, _) = fixture.next().await;
+    assert!(is_run(&request, "next"), "{request:?}");
 }
 
 /// It read all that the sandbox ever said before.

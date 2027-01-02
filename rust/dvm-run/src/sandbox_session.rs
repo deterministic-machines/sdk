@@ -314,10 +314,10 @@ impl Session {
             service,
             action,
         };
-        let moved = writer.post(&self.channel.calls, request, data).await;
-        // Or the next request would bring it along.
-        let moved = moved.inspect_err(|_| writer.give_up())?;
-        Ok(moved.map(|moved| moved.action))
+        Ok(writer
+            .post(&self.channel.calls, request, data)
+            .await?
+            .map(|moved| moved.action))
     }
 }
 
@@ -355,6 +355,7 @@ impl Channel {
         if let Some(error) = &self.operations.lock().unwrap().failure {
             return Err(error.clone());
         }
+        writer.give_up();
         writer.ready(&self.calls).await
     }
 
