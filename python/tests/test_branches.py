@@ -125,7 +125,7 @@ class _Handler(BaseHTTPRequestHandler):
         if stop := re.fullmatch(r"/api/sandboxes/(\d+)/stop", self.path):
             self.server.stop_asked(int(stop[1]))
             return self._json(_run(int(stop[1]), {"kind": "stopped"}, 3))
-        if self.path == "/api/sandboxes/1/branches":
+        if urlsplit(self.path).path == "/api/sandboxes/1/branches":
             self.server.asked.append(json.loads(body))
             return self._json({"sandboxes": self.server.batches.pop(0)}, 201)
         if self.path == "/api/sandboxes/1/points/seek":

@@ -158,25 +158,17 @@ impl Controller {
         };
         self.make(route, &[], Payload::json(route, draft)?).await
     }
+    /// Asked again through an outage of up to a minute, it still makes one
+    /// branch.
     pub async fn branch_sandbox(&self, id: SandboxId, at: &BranchSandbox) -> Result<Sandbox> {
-        self.json(
-            Method::POST,
-            &format!("/sandboxes/{id}/branch"),
-            &[],
-            Some(at),
-        )
-        .await
+        let path = format!("/sandboxes/{id}/branch");
+        self.make(&path, &[], Payload::json(&path, at)?).await
     }
-    /// Not retried once it may have reached dvm.run: a lost answer can
-    /// hide a batch it made.
+    /// Asked again through an outage of up to a minute, it still makes one
+    /// batch.
     pub async fn branch_many(&self, id: SandboxId, request: &BranchMany) -> Result<BranchBatch> {
-        self.json(
-            Method::POST,
-            &format!("/sandboxes/{id}/branches"),
-            &[],
-            Some(request),
-        )
-        .await
+        let path = format!("/sandboxes/{id}/branches");
+        self.make(&path, &[], Payload::json(&path, request)?).await
     }
     pub async fn sandbox_history(&self, id: SandboxId) -> Result<SandboxHistory> {
         self.get(&format!("/sandboxes/{id}/history")).await

@@ -69,7 +69,7 @@ export class Client {
     call(this.#core.enqueue(JSON.stringify([draft])));
   branchSandbox = (id: number, at: api.BranchSandbox): Promise<api.Sandbox> =>
     call(this.#core.branch_sandbox(JSON.stringify([id, at])));
-  /** Not retried once it may have reached dvm.run: a lost answer can hide a batch it made. */
+  /** Asked again through an outage of up to a minute, it still makes one batch. */
   branchMany = (id: number, request: api.BranchMany): Promise<api.BranchBatch> =>
     call(this.#core.branch_many(JSON.stringify([id, request])));
   sandboxHistory = (id: number): Promise<api.SandboxHistory> =>
