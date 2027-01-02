@@ -930,7 +930,11 @@ export type ThreadEvent = { kind: ThreadEventKind, operation: number, at_us: num
 
 export type ThreadEventKind = "expired" | "timeout";
 
-export type ThreadLane = { thread: number, first_us: number, last_us: number, activity: Array<LaneActivity>, events: Array<ThreadEvent>, };
+export type ThreadLane = { thread: number,
+/**
+ * As its [`ThreadOrigin`] says it.
+ */
+begins?: number, first_us: number, last_us: number, activity: Array<LaneActivity>, events: Array<ThreadEvent>, };
 
 /**
  * Of which process a thread is, and who made it.
@@ -940,10 +944,19 @@ export type ThreadOrigin = {
  * When dvm heard of it, which may be a little after it began but never
  * after its first `execve`.
  */
-since_start_ns: number, thread: number,
+since_start_ns: number,
 /**
- * The first thread of its process, which no other process of the
- * recording ever has. It stays over an `execve`.
+ * Its number, which a thread made once it ended can have again.
+ */
+thread: number,
+/**
+ * Its first event, past those of the threads that had its number before.
+ * 0 for the first.
+ */
+begins?: number,
+/**
+ * Names its process, as it does no other of the recording. It stays over
+ * an `execve`.
  */
 process: number,
 /**
@@ -957,7 +970,8 @@ service: number,
  */
 pid: number,
 /**
- * The thread that made it, unless the sandbox started with it.
+ * The thread that made it, unless the sandbox started with it: of those
+ * with this number, the last one made before it.
  */
 maker?: number, };
 

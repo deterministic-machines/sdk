@@ -150,9 +150,14 @@ pub struct ThreadOrigin {
     /// When dvm heard of it, which may be a little after it began but never
     /// after its first `execve`.
     pub since_start_ns: u64,
+    /// Its number, which a thread made once it ended can have again.
     pub thread: u64,
-    /// The first thread of its process, which no other process of the
-    /// recording ever has. It stays over an `execve`.
+    /// Its first event, past those of the threads that had its number before.
+    /// 0 for the first.
+    #[serde(default, skip_serializing_if = "is_first")]
+    pub begins: u64,
+    /// Names its process, as it does no other of the recording. It stays over
+    /// an `execve`.
     pub process: u64,
     /// 0 for the main one of a Compose sandbox, whose others count on in the
     /// order of their names.
@@ -160,10 +165,30 @@ pub struct ThreadOrigin {
     /// Its process's, as the service counts them. The `process` of an
     /// [`ExecEvent`] and of a [`CoreSpan`] is this one too.
     pub pid: u32,
-    /// The thread that made it, unless the sandbox started with it.
+    /// The thread that made it, unless the sandbox started with it: of those
+    /// with this number, the last one made before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional))]
     pub maker: Option<u64>,
+}
+
+fn is_first(begins: &u64) -> bool {
+    *begins == 0
+}
+
+impl ThreadOrigin {
+    /// Of the thread that has an event, as an [`ExecEvent`] and a screen name
+    /// it: of those with its number, the last that began by then.
+    pub fn of_event<'a>(
+        origins: impl IntoIterator<Item = &'a Self>,
+        thread: u64,
+        event: u64,
+    ) -> Option<&'a Self> {
+        origins
+            .into_iter()
+            .filter(|origin| origin.thread == thread && origin.begins <= event)
+            .max_by_key(|origin| origin.begins)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,6 +204,9 @@ pub struct LeftOutThreads {
 #[cfg_attr(feature = "typescript", ts(export_to = "controller-api.ts"))]
 pub struct ThreadLane {
     pub thread: u64,
+    /// As its [`ThreadOrigin`] says it.
+    #[serde(default, skip_serializing_if = "is_first")]
+    pub begins: u64,
     pub first_us: u64,
     pub last_us: u64,
     pub activity: Vec<LaneActivity>,
