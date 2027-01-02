@@ -7,7 +7,7 @@ mod builds;
 #[cfg(not(target_arch = "wasm32"))]
 pub use builds::ArtifactDownload;
 
-use crate::client::{Query, outlasting, request_key};
+use crate::client::{Payload, Query, outlasting};
 use crate::{Controller, Error, Result};
 
 #[derive(Serialize, Deserialize)]
@@ -147,8 +147,8 @@ impl Controller {
         self.json(Method::POST, "/sandboxes/check", &[], Some(form))
             .await
     }
-    /// Queue a run without waiting for a runner. Asked again if its answer is
-    /// lost, it still makes one sandbox.
+    /// Queue a run without waiting for a runner. Asked again through an outage
+    /// of up to a minute, it still makes one sandbox.
     pub async fn enqueue(&self, draft: &SandboxDraft) -> Result<Sandbox> {
         // An older controller would silently ignore the additional services.
         let route = if draft.compose.is_some() {
@@ -156,8 +156,7 @@ impl Controller {
         } else {
             "/sandboxes"
         };
-        self.json_idempotent(Method::POST, route, &[request_key()?], Some(draft))
-            .await
+        self.make(route, &[], Payload::json(route, draft)?).await
     }
     pub async fn branch_sandbox(&self, id: SandboxId, at: &BranchSandbox) -> Result<Sandbox> {
         self.json(

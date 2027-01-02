@@ -1415,6 +1415,53 @@ async fn what_makes_a_machine_is_asked_for_again_with_its_key() {
     }
 }
 
+/// dvm.run as it is between two deploys: a gateway answers for it, `outage`
+/// times. Each request for a sandbox goes on `asked`.
+fn deployed(outage: usize, asked: Arc<Mutex<Vec<String>>>) -> Router {
+    use axum::response::IntoResponse;
+
+    let create = move |uri: axum::http::Uri| async move {
+        let mut asked = asked.lock().unwrap();
+        asked.push(uri.query().unwrap().to_owned());
+        match asked.len() > outage {
+            true => sandbox(RunState::Running).into_response(),
+            false => StatusCode::BAD_GATEWAY.into_response(),
+        }
+    };
+    Router::new().route("/api/sandboxes", post(create))
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_sandbox_is_made_once_through_a_deploy() {
+    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+    // Two calls' worth, and a third's first.
+    let client = controller(deployed(11, asked.clone())).await;
+    client.create_sandbox("alpine").await.unwrap();
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 12);
+    assert!(asked.iter().all(|query| *query == asked[0]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_creation_given_up_on_says_whether_it_may_have_been_done() {
+    let client = controller(deployed(usize::MAX, Arc::default())).await;
+    let lost = client.create_sandbox("alpine").await.unwrap_err();
+    assert!(
+        lost.to_string()
+            .ends_with("tried for 60 s; it may have been done"),
+        "{lost}"
+    );
+
+    let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = closed.local_addr().unwrap();
+    drop(closed);
+    let client = Client::new(format!("http://{address}"), "dvm_test");
+    let build = serde_json::json!({"installable": ".#tool", "cpus": 1, "memory_mib": 1024});
+    let build = serde_json::from_value(build).unwrap();
+    let unsent = client.create_build(&build, vec![7]).await.unwrap_err();
+    assert!(unsent.to_string().ends_with("tried for 60 s"), "{unsent}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn non_idempotent_posts_retry_only_before_execution_and_a_503_is_asked_again() {
     use axum::response::IntoResponse;
