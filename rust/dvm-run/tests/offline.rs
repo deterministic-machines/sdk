@@ -581,13 +581,15 @@ async fn a_branch_is_answered_once_it_switched_to_live_and_a_refusal_keeps_its_r
 }
 
 #[tokio::test]
-async fn many_branches_are_one_request_never_retried_and_a_history_reads_as_sent() {
+async fn many_branches_are_made_once_though_an_answer_is_lost_and_a_history_reads_as_sent() {
     use dvm_run::api::{BranchBatch, BranchMany};
     use serde_json::{Value, json};
     use std::sync::Mutex;
 
     let bodies = Arc::new(Mutex::new(Vec::<Value>::new()));
     let recorded = bodies.clone();
+    let keys = Arc::new(Mutex::new(Vec::new()));
+    let named = keys.clone();
     let history = json!({
         "root": 1,
         "nodes": [
@@ -613,7 +615,8 @@ async fn many_branches_are_one_request_never_retried_and_a_history_reads_as_sent
         )
         .route(
             "/api/sandboxes/1/branches",
-            post(move |Json(body): Json<Value>| {
+            post(move |uri: axum::http::Uri, Json(body): Json<Value>| {
+                named.lock().unwrap().push(uri.query().unwrap().to_owned());
                 let mut bodies = recorded.lock().unwrap();
                 bodies.push(body);
                 let answer = match bodies.len() {
@@ -640,13 +643,6 @@ async fn many_branches_are_one_request_never_retried_and_a_history_reads_as_sent
         thread: 7,
         event: 10,
     };
-    assert!(matches!(
-        client
-            .branch_many(parent, &BranchMany { at, count: 2 })
-            .await,
-        Err(Error::Refused { status: 502, .. })
-    ));
-    assert_eq!(bodies.lock().unwrap().len(), 1);
     assert_eq!(
         client
             .branch_many(parent, &BranchMany { at, count: 2 })
@@ -672,6 +668,10 @@ async fn many_branches_are_one_request_never_retried_and_a_history_reads_as_sent
         *bodies.lock().unwrap(),
         [asked(10), asked(10), asked(10), asked(11)]
     );
+    let keys = std::mem::take(&mut *keys.lock().unwrap());
+    assert!(keys[0].starts_with("key="));
+    assert_eq!(keys[0], keys[1]);
+    assert_eq!(keys.iter().collect::<HashSet<_>>().len(), 3);
 
     let read = parent.history().await.unwrap();
     assert_eq!(

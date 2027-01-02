@@ -88,8 +88,8 @@ class AsyncClient:
         return await _call(self._client.branch_sandbox, sandbox, at)
 
     async def branch_many(self, sandbox: int, request: dict):
-        """Not retried once it may have reached dvm.run: a lost answer can
-        hide a batch it made."""
+        """Asked again through an outage of up to a minute, it still makes
+        one batch."""
         return await _call(self._client.branch_many, sandbox, request)
 
     async def sandbox_history(self, sandbox: int):
